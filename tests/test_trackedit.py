@@ -171,10 +171,22 @@ def test_following_survives_a_jump_that_would_lose_the_crossing_without_it():
 
 
 def test_an_edit_far_from_the_crossing_does_not_nudge_it():
-    exact = declare_crossing(plain(EIGHT))
-    far = follow_crossings(moved(exact, 3, 0.0, 1.0))
-    assert far.crossings == exact.crossings
-    assert far.start == exact.start
+    far = follow_crossings(moved(EIGHT, 3, 0.0, 1.0), EIGHT)
+    assert far.crossings == EIGHT.crossings  # the file's approximate (0, 0), untouched
+    assert far.start == EIGHT.start
+
+
+def test_many_tiny_steps_do_not_leave_the_declared_point_behind():
+    spec = EIGHT
+    for _ in range(60):  # a slow drag: each step moves the cut by a fraction of a metre
+        spec = follow_crossings(moved(spec, 1, 0.5, 0.3), spec)
+    (real,) = (
+        build_track(replace(spec, start=EIGHT.start)).crossings
+        if validate_spec(replace(spec, start=EIGHT.start)).ok
+        else (None,)
+    )
+    assert math.hypot(*spec.crossings[0]) > 8.0
+    assert "crossing_missing" not in [i.code for i in validate_spec(spec).issues]
 
 
 def test_when_the_cut_disappears_the_crossing_stays_and_is_a_problem():

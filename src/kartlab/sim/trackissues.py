@@ -151,9 +151,11 @@ def nearest_corners(spec: TrackSpec, *where: Point) -> tuple[int, ...]:
 
 
 def _locate(spec: TrackSpec, problem: Problem) -> Issue:
-    """The problem with its corners: the ones it names, or else those nearest its points."""
+    """The problem with its corners: the ones it names, or else those nearest its points
+    (not for a crossing or a bridge: the X is where it is, no corner is to blame)."""
     corners = problem.corners
-    if not corners and problem.points and spec.corners:
+    about_crossing = problem.code.startswith(("crossing_", "bridge_"))
+    if not corners and problem.points and spec.corners and not about_crossing:
         corners = nearest_corners(spec, *problem.points)
     return Issue(
         problem.message,

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from functools import lru_cache
 
 import numpy as np
 
@@ -35,6 +36,7 @@ from kartlab.sim.trackfile import (
 
 COORD_DECIMALS = 1  # declared points are kept to 0.1 m, so the JSON stays readable
 FOLLOW_TOLERANCE = 0.5  # a declared point this close to its real crossing is left alone (m)
+CUT_MOVED = 0.01  # a real cut that moved less than this has not moved (m)
 START_FOLLOW = 20.0  # a start line moves with the road if the road passed within this (m)
 
 __all__ = [
@@ -53,6 +55,18 @@ def _round(x: float, y: float) -> Point:
 
 
 def centerline(spec: TrackSpec) -> np.ndarray | None:
+    """See ``_centerline``; remembered for the last few designs, because a drag asks about
+    the design before and after each step (only corners and width matter)."""
+    return _centerline(spec.corners, spec.width)
+
+
+@lru_cache(maxsize=8)
+def _centerline(corners: tuple, width: float) -> np.ndarray | None:
+    spec = TrackSpec("", width, corners)
+    return _build_centerline(spec)
+
+
+def _build_centerline(spec: TrackSpec) -> np.ndarray | None:
     """The centerline of a design as the loader would build it, for finding where it crosses
     itself. It works for any design whose corners fit, crossing declared or not and whatever
     its ``start`` (the start line is placed automatically): None if it cannot be built."""
@@ -144,19 +158,21 @@ def flip_over(spec: TrackSpec, index: int) -> TrackSpec | None:
     return replace(spec, bridge=replace(spec.bridge, over=other))
 
 
-def follow_crossings(spec: TrackSpec) -> TrackSpec:
+def follow_crossings(spec: TrackSpec, before: TrackSpec | None = None) -> TrackSpec:
     """After an edit moved the road: move each declared crossing to the real crossing it names
     (the nearest within ``CROSSING_MATCH``) and the start line to where the road passes now.
 
-    A crossing whose cut has gone, or whose road cannot be built, stays where it is and the
-    validator reports it. Points already within ``FOLLOW_TOLERANCE`` of the road are not
-    touched, so an edit far from a crossing never nudges it."""
+    ``before`` is the design the edit started from. A crossing whose real cut did not move
+    is left exactly as it was, so an edit far from a crossing never
+    nudges it. A crossing whose cut has gone, or whose road cannot be built, stays where it
+    is and the validator reports it."""
     if not spec.crossings:
         return spec
     points = centerline(spec)
     if points is None:
         return spec
     found = find_crossings(points)
+    old = _real_cuts(before) if before is not None and before.crossings == spec.crossings else None
     moved = list(spec.crossings)
     used: set[int] = set()
     for i, (dx, dy) in enumerate(spec.crossings):
@@ -165,14 +181,29 @@ def follow_crossings(spec: TrackSpec) -> TrackSpec:
             continue
         used.add(near)
         c = found[near]
-        if math.hypot(c.x - dx, c.y - dy) > FOLLOW_TOLERANCE:
-            moved[i] = _round(c.x, c.y)
+        if old is not None and old[i] is not None:
+            if math.hypot(c.x - old[i][0], c.y - old[i][1]) <= CUT_MOVED:
+                continue  # the cut did not move: the declared point stays
+        elif math.hypot(c.x - dx, c.y - dy) <= FOLLOW_TOLERANCE:
+            continue
+        moved[i] = _round(c.x, c.y)
     start = spec.start
     if start is not None:
         start = _follow_start(points, start)
     if tuple(moved) == spec.crossings and start == spec.start:
         return spec
     return replace(spec, crossings=tuple(moved), start=start)
+
+
+def _real_cuts(spec: TrackSpec) -> list[Point | None]:
+    """For each declared crossing of ``spec``, where the road really crosses there (or None)."""
+    points = centerline(spec)
+    if points is None:
+        return [None] * len(spec.crossings)
+    found = find_crossings(points)
+    return [
+        (found[k].x, found[k].y) if k >= 0 else None for k in match_declared(found, spec.crossings)
+    ]
 
 
 def _follow_start(points: np.ndarray, start: Point) -> Point:
