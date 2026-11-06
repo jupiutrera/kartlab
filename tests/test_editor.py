@@ -412,7 +412,7 @@ def test_the_verdict_turns_red_on_a_self_crossing_edit_and_green_after_undo(make
     app.on_mouse_up(target, 1)
     app.settle()
     (issue,) = app.analysis.issues
-    assert "se cruza a sí mismo" in issue.message and len(issue.corners) == 4
+    assert issue.code == "polygon_cross" and len(issue.corners) == 4
     assert banner_color(app) == ed.INVALID
     app.undo()
     app.settle()
