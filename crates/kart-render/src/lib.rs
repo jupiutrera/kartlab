@@ -8,13 +8,23 @@
 //! `tests/golden/` and the tests compare with them pixel by pixel.
 
 pub mod bigtext;
+pub mod bridge;
 pub mod camera;
 pub mod draw;
+pub mod floor;
 pub mod font;
+pub mod hud;
 pub mod palette;
 pub mod rect;
+pub mod scene;
+pub mod sky;
+pub mod sparks;
+pub mod sprites;
 pub mod surface;
+pub mod texture;
+pub mod topdown;
 pub mod ui;
+pub mod visual;
 
 /// The logical resolution of the world and of the interface.
 pub const CANVAS_W: i32 = 320;

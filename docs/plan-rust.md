@@ -43,9 +43,16 @@ Escrito la noche del 23 de diciembre de 2026. El usuario pidió hacerlo todo sin
 
 ## D. Funciones nuevas
 
-Pasan por tres agentes: uno propone, otro critica y otro decide. Aquí se copia la decisión, con su criterio de aceptación.
+Pasaron por tres agentes: uno propuso, otro criticó y otro decidió. La especificación de cada una, con sus textos, límites y criterios de aceptación, está en `docs/funciones-nuevas.md`.
 
-- [ ] D0. Debate cerrado y lista escrita aquí.
+- [x] D0. Debate cerrado y lista escrita aquí.
+- [ ] D1. La IA aprende tu circuito.
+- [ ] D2. Rival: fantasma de la IA y medallas en la contrarreloj.
+- [ ] D3. Sabotear a la IA y ver qué mira.
+- [ ] D4. Sonido, solo efectos.
+- [ ] D5. Enjambre de 200 karts.
+- [ ] D6. Mapa de dónde pierdes contra la IA.
+- [ ] D7. Captura con F12.
 
 ## E. Acabado
 
