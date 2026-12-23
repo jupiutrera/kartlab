@@ -24,6 +24,9 @@ use super::{Activity, Event, Key, MouseButton, Pointer, Stage, WindowState};
 
 /// Room left on the desktop for the borders of the window and the taskbar (px).
 const MARGIN: (u32, u32) = (32, 80);
+/// A frame that takes this long is not a slow computer: the window was dragged, the program
+/// stopped or a circuit loaded.
+const STALL: Duration = Duration::from_millis(250);
 
 /// Open a window with `first` in it and stay until everything closes.
 pub fn run(first: Box<dyn Activity>, wishes: WindowState) -> Result<(), String> {
@@ -258,8 +261,12 @@ impl Host {
 
     fn frame(&mut self, events: &ActiveEventLoop) {
         let now = Instant::now();
-        self.stage
-            .frame(now.duration_since(self.last).as_secs_f64());
+        let passed = now.duration_since(self.last);
+        if passed > STALL {
+            self.rate = Rate::default();
+            self.stage.ctx.fps = None;
+        }
+        self.stage.frame(passed.as_secs_f64());
         self.last = now;
         if let Some(rate) = self.rate.tick(now) {
             self.stage.ctx.fps = Some(rate);

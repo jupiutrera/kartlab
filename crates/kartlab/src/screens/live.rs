@@ -641,7 +641,7 @@ impl LiveScreen {
     /// steady 30 beats an irregular 60. The 3D view does it by itself.
     fn watch_fps(&mut self, fps: Option<f64>) {
         let Some(fps) = fps.filter(|_| self.from_above) else {
-            return;
+            return self.fps.clear();
         };
         if self.fps.len() == FPS_SAMPLES {
             self.fps.pop_front();

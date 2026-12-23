@@ -137,8 +137,11 @@ impl VersionLibrary {
         }
         self.since_refresh = 0.0;
         let found = checkpoints(&self.run);
-        let changed = found != self.steps;
-        self.steps = found;
+        // With the folder gone, what was there can still be shown.
+        let changed = !found.is_empty() && found != self.steps;
+        if changed {
+            self.steps = found;
+        }
         changed
     }
 

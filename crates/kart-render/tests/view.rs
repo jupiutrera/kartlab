@@ -70,6 +70,13 @@ fn a_slow_computer_gets_the_light_mode() {
     view.auto_light = false;
     frames(&mut view, 130, 22.0, |_| {});
     assert!(!view.world.light_mode());
+
+    // Nor is a window that stopped for a moment: the rate is not known then.
+    let mut view = GameView::new(plateau(), CameraKind::Chase, Variant::Day);
+    frames(&mut view, 100, 22.0, |_| {});
+    view.finish(&mut canvas(), None, 2.0);
+    frames(&mut view, 100, 22.0, |_| {});
+    assert!(!view.world.light_mode());
 }
 
 /// A kart that skids on the grass at full throttle: marks and particles in every frame.
