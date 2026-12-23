@@ -66,6 +66,11 @@ jobs:
       - name: Instalar Rust
         run: rustup toolchain install
 
+      # El sonido compila contra ALSA en Linux
+      - name: Instalar ALSA
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+
       - name: Formato
         run: cargo fmt --check
 

@@ -1,0 +1,286 @@
+//! What the sound promises: it never saturates, never clicks, the engine follows the speed and
+//! mute is silence. Each sound is also written to `target/sounds/` to be listened to.
+
+use std::fs;
+use std::path::Path;
+use std::time::Instant;
+
+use kart_core::autopilot::Autopilot;
+use kart_core::drift::DriftState;
+use kart_core::kart::KartParams;
+use kart_core::race::{Racer, Start};
+use kart_core::tracksets::showcase_track;
+use kartlab::sound::synth::{PEAK, Synth};
+use kartlab::sound::{Cue, Ride, Sound};
+
+const RATE: usize = 48_000;
+
+const CUES: [(&str, Cue); 14] = [
+    ("mover", Cue::Move),
+    ("aceptar", Cue::Accept),
+    ("volver", Cue::Back),
+    ("cuenta", Cue::Count),
+    ("ya", Cue::Go),
+    ("vuelta", Cue::Lap),
+    ("ultima", Cue::LastLap),
+    ("record", Cue::Record),
+    ("meta", Cue::Finish),
+    ("turbo-corto", Cue::Boost(0.0)),
+    ("turbo-largo", Cue::Boost(1.0)),
+    ("golpe", Cue::Bump(0.6)),
+    ("golpe-fuerte", Cue::Bump(1.0)),
+    ("pared", Cue::Wall(1.0)),
+];
+
+const FULL_RIDE: Ride = Ride {
+    engine: true,
+    speed: 1.2,
+    throttle: 1.0,
+    drift: Some(1.0),
+    grass: true,
+};
+
+fn synth(volume: f32) -> Synth {
+    let mut synth = Synth::new(RATE as f32);
+    synth.set_volume(volume);
+    listen(&mut synth, 0.2); // the volume rises from zero
+    synth
+}
+
+fn listen(synth: &mut Synth, seconds: f64) -> Vec<f32> {
+    (0..(seconds * RATE as f64) as usize)
+        .map(|_| synth.sample())
+        .collect()
+}
+
+fn peak(samples: &[f32]) -> f32 {
+    samples.iter().fold(0.0, |top, s| s.abs().max(top))
+}
+
+fn jump(samples: &[f32]) -> f32 {
+    samples
+        .windows(2)
+        .fold(0.0, |top, pair| (pair[1] - pair[0]).abs().max(top))
+}
+
+fn loudness(samples: &[f32]) -> f32 {
+    (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt()
+}
+
+/// 16-bit mono.
+fn write_wav(name: &str, samples: &[f32]) {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("../sounds");
+    fs::create_dir_all(&folder).unwrap();
+    let size = samples.len() as u32 * 2;
+    let mut file = Vec::with_capacity(44 + size as usize);
+    file.extend(b"RIFF");
+    file.extend((36 + size).to_le_bytes());
+    file.extend(b"WAVEfmt ");
+    file.extend(16u32.to_le_bytes());
+    file.extend([1, 0, 1, 0]);
+    file.extend((RATE as u32).to_le_bytes());
+    file.extend((RATE as u32 * 2).to_le_bytes());
+    file.extend([2, 0, 16, 0]);
+    file.extend(b"data");
+    file.extend(size.to_le_bytes());
+    file.extend(
+        samples
+            .iter()
+            .flat_map(|s| ((s * 32767.0) as i16).to_le_bytes()),
+    );
+    fs::write(folder.join(format!("{name}.wav")), file).unwrap();
+}
+
+#[test]
+fn every_cue_sounds_ends_and_neither_saturates_nor_clicks() {
+    for (name, cue) in CUES {
+        let mut synth = synth(0.5);
+        synth.play(cue);
+        let sound = listen(&mut synth, 2.0);
+        write_wav(name, &sound);
+        assert!(peak(&sound) > 0.02, "{name} is heard");
+        assert!(
+            peak(&sound) < 0.5,
+            "{name} is not a shout: {}",
+            peak(&sound)
+        );
+        assert!(jump(&sound) < 0.12, "{name} clicks: {}", jump(&sound));
+        assert!(sound[0].abs() < 1e-3, "{name} starts from silence");
+        assert!(peak(&sound[RATE * 19 / 10..]) < 1e-4, "{name} ends");
+    }
+}
+
+#[test]
+fn everything_at_once_at_full_volume_does_not_saturate() {
+    let mut synth = synth(1.0);
+    synth.set_ride(FULL_RIDE);
+    let mut sound = Vec::new();
+    for _ in 0..4 {
+        for (_, cue) in CUES {
+            synth.play(cue);
+        }
+        sound.extend(listen(&mut synth, 0.25));
+    }
+    write_wav("todo", &sound);
+    assert!(peak(&sound) <= PEAK);
+    assert!(jump(&sound) < 0.45, "{}", jump(&sound));
+}
+
+/// The pitch, from the shortest distance at which the wave repeats itself.
+fn pitch(samples: &[f32]) -> f64 {
+    let window = &samples[..RATE / 4];
+    let likeness = |lag: usize| -> f64 {
+        let pairs = window[lag..].iter().zip(window);
+        pairs.map(|(a, b)| f64::from(a * b)).sum::<f64>() / (window.len() - lag) as f64
+    };
+    // The lowest note of the engine is half of 46 Hz.
+    let all: Vec<f64> = (0..RATE / 20).map(likeness).collect();
+    let peaks =
+        (RATE / 400..all.len() - 1).filter(|&k| all[k] >= all[k - 1] && all[k] > all[k + 1]);
+    // Two turns of the wave look as much alike as one: the first good match is the pitch.
+    RATE as f64 / peaks.clone().find(|&k| all[k] > 0.8 * all[0]).unwrap() as f64
+}
+
+#[test]
+fn the_engine_turns_faster_the_faster_the_kart_goes() {
+    let pitches: Vec<f64> = (0..=6)
+        .map(|step| {
+            let mut synth = synth(0.5);
+            let speed = step as f32 * 0.2;
+            synth.set_ride(Ride {
+                engine: true,
+                speed,
+                throttle: 1.0,
+                ..Ride::default()
+            });
+            listen(&mut synth, 1.0);
+            pitch(&listen(&mut synth, 0.3))
+        })
+        .collect();
+    assert!(
+        pitches.windows(2).all(|pair| pair[1] > pair[0] * 1.03),
+        "{pitches:?}"
+    );
+}
+
+#[test]
+fn the_engine_stays_under_the_effects() {
+    let mut engine = synth(0.5);
+    engine.set_ride(Ride {
+        engine: true,
+        speed: 1.0,
+        throttle: 1.0,
+        ..Ride::default()
+    });
+    listen(&mut engine, 1.0);
+    let engine = loudness(&listen(&mut engine, 0.5));
+    for cue in [
+        Cue::Count,
+        Cue::Go,
+        Cue::Lap,
+        Cue::Finish,
+        Cue::Bump(0.5),
+        Cue::Boost(0.5),
+    ] {
+        let mut synth = synth(0.5);
+        synth.play(cue);
+        let effect = loudness(&listen(&mut synth, 0.1));
+        assert!(effect > 1.4 * engine, "{cue:?}: {effect} over {engine}");
+    }
+}
+
+#[test]
+fn muted_is_exactly_zero_and_the_change_does_not_click() {
+    let mut quiet = synth(0.0);
+    quiet.set_ride(FULL_RIDE);
+    quiet.play(Cue::Finish);
+    assert!(listen(&mut quiet, 0.5).iter().all(|&s| s == 0.0));
+
+    let mut synth = synth(0.8);
+    synth.set_ride(FULL_RIDE);
+    synth.play(Cue::Finish);
+    let mut sound = listen(&mut synth, 0.3);
+    synth.set_volume(0.0);
+    sound.extend(listen(&mut synth, 0.3));
+    assert!(jump(&sound) < 0.4);
+    assert!(sound[RATE * 55 / 100..].iter().all(|&s| s == 0.0));
+}
+
+#[test]
+fn a_second_of_everything_costs_a_few_milliseconds() {
+    let mut synth = synth(0.5);
+    synth.set_ride(FULL_RIDE);
+    for (_, cue) in CUES {
+        synth.play(cue);
+    }
+    // The best of three: another program may be using the computer.
+    let cost = (0..3).map(|_| {
+        let start = Instant::now();
+        std::hint::black_box(listen(&mut synth, 1.0));
+        start.elapsed().as_secs_f64() * 1000.0
+    });
+    let cost = cost.fold(f64::INFINITY, f64::min);
+    println!("1 s of sound in {cost:.1} ms");
+    assert!(cost < 40.0, "{cost} ms");
+}
+
+#[test]
+fn twenty_seconds_of_driving() {
+    let track = showcase_track("harbor").unwrap();
+    let params = KartParams::default();
+    let pilot = Autopilot::new(&track, &params);
+    let mut racer = Racer::new(track, Start::default());
+    let mut drift = DriftState::default();
+    let mut synth = synth(0.5);
+    let mut sound = Vec::new();
+    for frame in 0..20 * 60 {
+        let (steer, throttle) = pilot.act(&racer);
+        // Hold the sweep in every other stretch of two seconds.
+        drift.hold = frame / 120 % 2 == 1;
+        let pushes = drift.push_id;
+        let charge = drift.charge();
+        racer.step_drifting(steer, throttle, &mut drift);
+        if drift.push_id > pushes {
+            synth.play(Cue::Boost(charge as f32));
+        }
+        synth.set_ride(Ride {
+            engine: true,
+            speed: (racer.speed() / params.max_speed) as f32,
+            throttle: throttle as f32,
+            drift: drift.active.then(|| drift.charge() as f32),
+            grass: racer.on_grass(),
+        });
+        sound.extend(listen(&mut synth, 1.0 / 60.0));
+    }
+    write_wav("conduccion", &sound);
+    assert!(drift.push_id >= 2, "the drive has pushes");
+    assert!(peak(&sound) < 0.5, "{}", peak(&sound));
+    assert!(jump(&sound) < 0.12, "{}", jump(&sound));
+}
+
+#[test]
+fn a_frame_that_says_nothing_has_no_engine() {
+    let mut sound = Sound::silent();
+    sound.ride(FULL_RIDE);
+    sound.end_frame();
+    assert!(sound.current_ride().engine);
+    sound.end_frame();
+    assert_eq!(sound.current_ride(), Ride::default());
+    sound.play(Cue::Lap);
+    assert_eq!(sound.heard, [Cue::Lap]);
+}
+
+#[test]
+fn the_real_speaker_opens_and_closes_without_a_word() {
+    // Volume 0: the tests never make noise. Without a sound card nothing happens either.
+    let start = Instant::now();
+    let mut sound = Sound::open(false, 5);
+    assert!(
+        start.elapsed().as_millis() < 20,
+        "opening it does not make the game wait"
+    );
+    sound.play(Cue::Finish);
+    sound.end_frame();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    drop(sound);
+}
