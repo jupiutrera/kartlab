@@ -4,6 +4,7 @@
 //! memory on Linux). There is no OpenGL, Vulkan or Direct3D anywhere.
 
 use std::num::NonZeroU32;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -21,17 +22,31 @@ use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{Cursor, CursorIcon, Fullscreen, Window, WindowId};
 
 use super::{Activity, Event, Key, MouseButton, Pointer, Stage, WindowState};
+use crate::sound::Sound;
 
 /// Room left on the desktop for the borders of the window and the taskbar (px).
 const MARGIN: (u32, u32) = (32, 80);
 
+/// How the program starts.
+pub struct Setup {
+    pub window: WindowState,
+    pub sound: Sound,
+    /// Where F12 saves pictures.
+    pub captures: PathBuf,
+}
+
 /// Open a window with `first` in it and stay until everything closes.
-pub fn run(first: Box<dyn Activity>, wishes: WindowState) -> Result<(), String> {
+pub fn run(first: Box<dyn Activity>, setup: Setup) -> Result<(), String> {
     let failed = |error: &dyn std::fmt::Display| format!("No se puede abrir la ventana: {error}");
     let events = EventLoop::new().map_err(|error| failed(&error))?;
     let mut stage = Stage::new(first, true);
     let title = std::mem::take(&mut stage.ctx.window.title);
-    stage.ctx.window = WindowState { title, ..wishes };
+    stage.ctx.window = WindowState {
+        title,
+        ..setup.window
+    };
+    stage.ctx.sound = setup.sound;
+    stage.captures = Some(setup.captures);
     let mut host = Host {
         stage,
         shown: None,
@@ -328,7 +343,7 @@ impl ApplicationHandler for Host {
                 }
                 return;
             }
-            WindowEvent::Focused(false) => Event::FocusLost,
+            WindowEvent::Focused(focused) => return self.stage.focus(focused),
             WindowEvent::CursorMoved { position, .. } => {
                 Event::MouseMove(to_canvas((position.x, position.y), size.width, size.height))
             }

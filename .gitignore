@@ -23,6 +23,9 @@ events.out.tfevents.*
 # Contrarreloj: la mejor vuelta de cada circuito
 records/
 
+# Lo que la IA ha aprendido de circuitos sueltos
+pilots/
+
 # Menú principal: ajustes del jugador y registros de los entrenamientos que lanza
 settings.json
 .settings.json.*.tmp
@@ -30,6 +33,7 @@ logs/
 
 # Vídeos y capturas generadas
 videos/
+capturas/
 *.mp4
 *.webm
 

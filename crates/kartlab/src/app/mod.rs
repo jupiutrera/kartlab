@@ -8,14 +8,22 @@
 pub mod input;
 pub mod window;
 
+use std::path::{Path, PathBuf};
+
 use kart_core::kart::DT;
 use kart_render::surface::Surface;
-use kart_render::{CANVAS_H, CANVAS_W};
+use kart_render::{CANVAS_H, CANVAS_W, ui};
+
+use crate::sound::{Ride, Sound};
 
 pub use input::{Event, Input, Key, MouseButton};
 
 /// A stall longer than this is not caught up: the game goes on from where it was (s).
 const MAX_FRAME: f64 = 0.1;
+/// How long the program's own messages stay (s).
+const MESSAGE_TIME: f64 = 1.6;
+/// Saved pictures are 1920x1080: whole pixels, and big enough to share.
+const CAPTURE_SCALE: i32 = 6;
 
 /// One thing on screen, from the moment it opens until it closes itself.
 pub trait Activity {
@@ -93,6 +101,9 @@ pub struct Context {
     /// Whether there is a player. Without one (tests, captures) everything that would be done in
     /// the background is done at once.
     pub interactive: bool,
+    pub sound: Sound,
+    /// What the program itself says on top of any screen, and until when.
+    message: Option<(String, f64)>,
     changes: Vec<Change>,
 }
 
@@ -105,6 +116,8 @@ impl Context {
             input: Input::default(),
             window: WindowState::default(),
             interactive,
+            sound: Sound::silent(),
+            message: None,
             changes: Vec::new(),
         }
     }
@@ -122,6 +135,15 @@ impl Context {
     /// Close everything without asking.
     pub fn quit(&mut self) {
         self.changes.push(Change::Quit);
+    }
+
+    /// What the program is saying on top of the screen.
+    pub fn message(&self) -> Option<&str> {
+        self.message.as_ref().map(|(text, _)| text.as_str())
+    }
+
+    fn say(&mut self, text: impl Into<String>) {
+        self.message = Some((text.into(), self.now + MESSAGE_TIME));
     }
 }
 
@@ -152,6 +174,10 @@ pub struct Stage {
     stack: Vec<Box<dyn Activity>>,
     pub canvas: Surface,
     pub ctx: Context,
+    /// Where F12 saves pictures; `None` turns the key off.
+    pub captures: Option<PathBuf>,
+    capture_next: bool,
+    focused: bool,
 }
 
 impl Stage {
@@ -161,6 +187,9 @@ impl Stage {
             stack: Vec::new(),
             canvas: Surface::new(CANVAS_W, CANVAS_H),
             ctx: Context::new(interactive),
+            captures: None,
+            capture_next: false,
+            focused: true,
         };
         stage.ctx.open(first);
         stage.apply_changes();
@@ -183,9 +212,23 @@ impl Stage {
 
     pub fn event(&mut self, event: &Event) {
         self.ctx.input.follow(event);
-        if *event == Event::KeyDown(Key::F(11)) {
-            self.ctx.window.fullscreen = !self.ctx.window.fullscreen;
-            return;
+        // The keys of the program itself, the same on every screen.
+        match event {
+            Event::KeyDown(Key::F(9)) => {
+                let sound = &mut self.ctx.sound;
+                let on = !sound.is_on();
+                sound.set(on, sound.volume());
+                return self.ctx.say(if on { "Sonido: Sí" } else { "Sonido: No" });
+            }
+            Event::KeyDown(Key::F(11)) => {
+                self.ctx.window.fullscreen = !self.ctx.window.fullscreen;
+                return;
+            }
+            Event::KeyDown(Key::F(12)) => {
+                self.capture_next = self.captures.is_some();
+                return;
+            }
+            _ => {}
         }
         if let Some(top) = self.stack.last_mut() {
             top.event(event, &mut self.ctx);
@@ -201,7 +244,42 @@ impl Stage {
         if let Some(top) = self.stack.last_mut() {
             top.frame(&mut self.canvas, &mut self.ctx);
         }
+        if !self.focused {
+            self.ctx.sound.ride(Ride::default());
+        }
+        self.ctx.sound.end_frame();
+        self.program_layer();
         self.apply_changes();
+    }
+
+    /// What the program adds to the finished picture of a screen: its message, which is never in
+    /// the pictures that F12 saves.
+    fn program_layer(&mut self) {
+        self.canvas.reset_clip();
+        if std::mem::take(&mut self.capture_next)
+            && let Some(folder) = &self.captures
+        {
+            let saved = save_capture(&self.canvas, folder);
+            self.ctx.say(match saved {
+                Ok(_) => "Captura guardada",
+                Err(_) => "No se pudo guardar la captura",
+            });
+        }
+        if let Some((text, until)) = &self.ctx.message {
+            if self.ctx.now < *until {
+                ui::caption(&mut self.canvas, text, CANVAS_W / 2, 6, ui::TEXT, ui::NIGHT);
+            } else {
+                self.ctx.message = None;
+            }
+        }
+    }
+
+    /// The window got or lost the keyboard. Without it nothing is held and the engine is quiet.
+    pub fn focus(&mut self, focused: bool) {
+        self.focused = focused;
+        if !focused {
+            self.event(&Event::FocusLost);
+        }
     }
 
     /// `count` frames of 1/60 s, or fewer if everything closes.
@@ -266,4 +344,19 @@ impl Stage {
             }
         }
     }
+}
+
+/// Save the picture as `<date>_<time>.png`, without writing over another one.
+fn save_capture(canvas: &Surface, folder: &Path) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(folder)?;
+    let name = chrono::Local::now().format("%Y-%m-%d_%H%M%S").to_string();
+    let path = (1..)
+        .map(|number| match number {
+            1 => folder.join(format!("{name}.png")),
+            _ => folder.join(format!("{name}-{number}.png")),
+        })
+        .find(|path| !path.exists())
+        .expect("there is always a free number");
+    canvas.magnified(CAPTURE_SCALE).save_png(&path)?;
+    Ok(path)
 }

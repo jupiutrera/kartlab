@@ -11,6 +11,8 @@ use kart_core::io::write_atomic;
 use kart_render::palette::Variant;
 use serde_json::{Map, Value};
 
+use crate::sound::MAX_VOLUME;
+
 pub const SCALES: std::ops::RangeInclusive<u32> = 1..=6;
 pub const CAMERAS: [&str; 4] = ["auto", "chase", "broadcast", "top"];
 pub const DEFAULT_TRACK: &str = "harbor";
@@ -38,6 +40,9 @@ pub struct Settings {
     pub race_rivals: usize,
     pub race_laps: u32,
     pub race_collisions: bool,
+    pub sound: bool,
+    /// From 0 to [`MAX_VOLUME`].
+    pub sound_volume: u8,
     /// Keys of the file that mean nothing here.
     pub unknown: Map<String, Value>,
 }
@@ -56,6 +61,8 @@ impl Default for Settings {
             race_rivals: 2,
             race_laps: 3,
             race_collisions: true,
+            sound: true,
+            sound_volume: MAX_VOLUME / 2,
             unknown: Map::new(),
         }
     }
@@ -136,13 +143,20 @@ impl Settings {
                 }
             }
             "race_collisions" => self.race_collisions = flag.unwrap_or(self.race_collisions),
+            "sound" => self.sound = flag.unwrap_or(self.sound),
+            "sound_volume" => {
+                let volume = integer.and_then(|n| u8::try_from(n).ok());
+                if let Some(volume) = volume.filter(|&n| n <= MAX_VOLUME) {
+                    self.sound_volume = volume;
+                }
+            }
             _ => return false,
         }
         true
     }
 
     pub fn to_json(&self) -> String {
-        let known: [(&str, Value); 11] = [
+        let known: [(&str, Value); 13] = [
             ("scale", self.scale.map_or("auto".into(), Value::from)),
             ("fullscreen", self.fullscreen.into()),
             ("light", self.light.key().into()),
@@ -154,6 +168,8 @@ impl Settings {
             ("race_rivals", self.race_rivals.into()),
             ("race_laps", self.race_laps.into()),
             ("race_collisions", self.race_collisions.into()),
+            ("sound", self.sound.into()),
+            ("sound_volume", self.sound_volume.into()),
         ];
         let unknown = self.unknown.iter().map(|(k, v)| (k.as_str(), v.clone()));
         let lines: Vec<String> = known
