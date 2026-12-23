@@ -225,8 +225,8 @@ impl Folders {
 struct JobFile {
     format: u32,
     pid: u32,
-    /// Seconds since 1970.
-    started_at: f64,
+    /// Milliseconds since 1970.
+    started_at: u64,
     name: String,
     total_steps: u64,
     config: PathBuf,
@@ -297,10 +297,9 @@ impl TrainingJob {
         now: SystemTime,
     ) -> Result<Self, String> {
         let config = load_config(config_path)?;
-        let started_at = now.duration_since(UNIX_EPOCH).unwrap_or_default();
-        let stem = folders
-            .logs
-            .join(format!("train-{}", started_at.as_millis()));
+        let since_1970 = now.duration_since(UNIX_EPOCH).unwrap_or_default();
+        let started_at = since_1970.as_millis() as u64;
+        let stem = folders.logs.join(format!("train-{started_at}"));
         let (log, stop) = (stem.with_extension("log"), stem.with_extension("stop"));
         let launch = |error: io::Error| format!("No se pudo lanzar el entrenamiento: {error}");
         fs::create_dir_all(&folders.logs).map_err(launch)?;
@@ -318,7 +317,7 @@ impl TrainingJob {
             job: JobFile {
                 format: JOB_FORMAT,
                 pid: child.id(),
-                started_at: started_at.as_secs_f64(),
+                started_at,
                 name: config.name,
                 total_steps: config.total_steps,
                 config: config_path.to_owned(),
@@ -435,8 +434,7 @@ impl TrainingJob {
         let found = printed.or_else(|| {
             let run = RunPaths::latest(&self.job.runs_dir)?;
             let made = fs::metadata(&run.root).ok()?.modified().ok()?;
-            let made = made.duration_since(UNIX_EPOCH).ok()?.as_secs_f64();
-            (made >= self.job.started_at - 2.0).then_some(run.root)
+            (made >= self.started() - Duration::from_secs(2)).then_some(run.root)
         })?;
         self.job.run = Some(found.clone());
         self.save(); // a later session needs to know the run too
@@ -450,8 +448,11 @@ impl TrainingJob {
     }
 
     pub fn elapsed(&self, now: SystemTime) -> Duration {
-        let started = UNIX_EPOCH + Duration::from_secs_f64(self.job.started_at.max(0.0));
-        now.duration_since(started).unwrap_or_default()
+        now.duration_since(self.started()).unwrap_or_default()
+    }
+
+    fn started(&self) -> SystemTime {
+        UNIX_EPOCH + Duration::from_millis(self.job.started_at)
     }
 
     /// «Entrenando demo-live, 120k de 400k, 3:12».

@@ -72,7 +72,7 @@ fn check_drive(name: &str, cap: Option<f64>, in_place: bool, slot: Option<(f64, 
                 close(
                     got,
                     expected,
-                    1e-3,
+                    1e-5,
                     &format!("{name} step {step} column {k}"),
                 );
             }

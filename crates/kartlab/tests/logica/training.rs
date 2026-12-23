@@ -36,11 +36,16 @@ fn wait(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
-struct StopOnDrop(PathBuf);
+/// Stops the trainer when a test ends, however it ends, and waits for it.
+struct StopOnDrop(TrainingJob);
 
 impl Drop for StopOnDrop {
     fn drop(&mut self) {
-        let _ = fs::write(&self.0, "stop\n");
+        self.0.request_stop(SystemTime::now());
+        let start = Instant::now();
+        while self.0.running() && start.elapsed() < Duration::from_secs(20) {
+            sleep(Duration::from_millis(50));
+        }
     }
 }
 
@@ -157,9 +162,9 @@ fn a_new_session_adopts_a_live_training_and_stops_it_cleanly() {
     let folders = Folders::in_root(&folder.0);
     let start = SystemTime::now();
     let endless = config(&folder, 30_000_000);
-    let mut first = TrainingJob::start(Path::new(PROGRAM), &endless, &folders, start).unwrap();
-    // Whatever happens in the test, the trainer is told to stop.
-    let _stop = StopOnDrop(first.stop_path().to_owned());
+    let job = TrainingJob::start(Path::new(PROGRAM), &endless, &folders, start).unwrap();
+    let mut guard = StopOnDrop(job);
+    let first = &mut guard.0;
     wait("some steps", || first.steps() > 0);
     assert!(live_run(&folders.runs, SystemTime::now()).is_some());
     let later = start + Duration::from_secs(192);
@@ -229,7 +234,7 @@ fn a_trainer_that_ignores_the_stop_file_is_ended_after_the_grace() {
 
 fn write_job(folders: &Folders, pid: u32, stop: &Path, format: u32) {
     let job = serde_json::json!({
-        "format": format, "pid": pid, "started_at": 1.7e9, "name": "previo",
+        "format": format, "pid": pid, "started_at": 1_700_000_000_000_u64, "name": "previo",
         "total_steps": 400_000, "config": "previo.yaml", "log": folders.logs.join("x.log"),
         "stop": stop, "runs_dir": folders.runs, "run": null,
     });
