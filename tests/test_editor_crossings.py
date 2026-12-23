@@ -19,7 +19,7 @@ from kartlab.sim.trackfile import (
     spec_to_json,
     validate_spec,
 )
-from kartlab.sim.trackissues import analyze
+from kartlab.sim.trackissues import Issue, analyze
 
 EIGHT = Path("tracks/ocho.json")
 BRIDGE = Path("tracks/ocho_puente.json")
@@ -205,6 +205,7 @@ def test_b_makes_the_bridge_and_o_swaps_the_branch_over(make_app, tmp_path):
     key(app, pygame.K_b)
     assert app.spec.bridge is not None and app.spec.bridge.crossing == 0
     assert app.spec.bridge.over == "second"
+    app.settle()  # the panel is one line only while there are problems
     assert app._crossing_note() == ["CRUCE 1: PUENTE", "ARRIBA: RAMA 2"]
     key(app, pygame.K_o)
     assert app.spec.bridge.over == "first"
@@ -392,6 +393,24 @@ def test_the_bridge_reasons_come_with_the_crossing(make_app, monkeypatch):
     (issue,) = app.analysis.issues
     assert issue.code == "bridge_too_short" and issue.crossing == 0
     assert "al menos 50 veces" in issue.message
+
+
+@pytest.mark.parametrize("chosen", [None, 0], ids=["no crossing chosen", "crossing chosen"])
+@pytest.mark.parametrize("reasons", [1, 3])
+def test_a_design_with_a_bridge_still_shows_why_it_is_invalid(make_app, chosen, reasons):
+    app = make_app(BRIDGE)
+    app.settle()
+    long = "El puente en (0, 0) mide 77 m con las rampas: el circuito debe ser mucho más largo"
+    issues = tuple(Issue(long, crossing=0, code="bridge_too_short") for _ in range(reasons))
+    app.analysis = replace(app.analysis, issues=issues)
+    app.sel_cross = chosen
+    app.draw()
+    assert app._issue_rows, "no reason is listed"
+    hints_top = app.panel_rect.bottom - len(app._hints()) * ed.ROW - 3
+    assert all(row.bottom <= hints_top for row, _ in app._issue_rows)
+    assert app._issue_rows[0][0].height >= 3 * ed.ui.LINE  # enough to read what it is about
+    app.on_mouse_down(app._issue_rows[0][0].center, 1, NO_MODS)
+    assert app.message == long  # the click shows it whole
 
 
 # -- test drive and files ------------------------------------------------------------------------

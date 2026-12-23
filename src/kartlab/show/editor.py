@@ -1765,16 +1765,22 @@ class EditorApp:
             ui.text(surface, hint, x, hints_top + k * ROW, ui.STONE_LIGHT)
 
     def _crossing_note(self) -> list[str]:
-        """The panel lines about crossings: the chosen one (type and branch over) or the count."""
+        """The panel lines about crossings: the chosen one (type and branch over) or the count.
+        One line only while there are problems: their reasons need the room."""
         spec, k = self.spec, self.sel_cross
+        short = bool(self.analysis.issues)
         if k is not None and k < len(spec.crossings):
             if spec.bridge is not None and spec.bridge.crossing == k:
                 above = 1 if spec.bridge.over == "first" else 2
+                if short:
+                    return [f"PUENTE {k + 1}: RAMA {above}"]
                 return [f"CRUCE {k + 1}: PUENTE", f"ARRIBA: RAMA {above}"]
             return [f"CRUCE {k + 1}: A NIVEL"]
         n = len(spec.crossings)
-        lines = [f"{n} CRUCE{'S' if n != 1 else ''}"]
-        return [*lines, "1 PUENTE"] if spec.bridge is not None else lines
+        count = f"{n} CRUCE{'S' if n != 1 else ''}"
+        if spec.bridge is None:
+            return [count]
+        return [f"{count}, PUENTE"] if short else [count, "1 PUENTE"]
 
     def _hints(self) -> tuple[str, ...]:
         if self.sel_cross is not None:
@@ -1792,19 +1798,22 @@ class EditorApp:
             message = "SIN PROBLEMAS" if self.verdict == "valid" else "COMPROBANDO…"
             ui.paragraph(surface, message, x, y, inner, ui.TEXT, pitch=ui.LINE)
             return
-        ui.icon(surface, "cross", x, y + 1, ui.RED)
-        ui.text(surface, "PROBLEMAS", x + 8, y + 1, ui.RED)
-        y += ui.LINE + 1
+        # No heading: the banner above already counts them, and with a bridge the panel has
+        # no line to spare. The first reason is always listed, cut to the room there is.
         for index, issue in enumerate(issues):
             lines = pixelfont.wrap(issue.message, inner - 8)
-            if len(lines) > 3:  # a long message is cut: clicking the row shows all of it
-                lines = [*lines[:2], pixelfont.ellipsize(lines[2] + " …", inner - 8)]
             offer = issue.is_cut  # the notice carries the way out: C makes the crossing
-            height = (len(lines) + offer) * ui.LINE + 1
-            if y + height > limit:
+            more = ui.LINE if index + 1 < len(issues) else 0  # for "and N more"
+            room = (limit - y - more - 1) // ui.LINE - offer
+            # One reason alone may fill the panel; several are cut at three lines each.
+            most = max(1, room if len(issues) == 1 else min(room, 3))
+            if index and room < min(len(lines), most):
                 rest = len(issues) - index
                 ui.text(surface, f"… Y {rest} MÁS", x, y + 1, ui.STONE_LIGHT)
                 break
+            if len(lines) > most:  # a long message is cut: clicking the row shows all of it
+                lines = [*lines[: most - 1], pixelfont.ellipsize(lines[most - 1] + " …", inner - 8)]
+            height = (len(lines) + offer) * ui.LINE + 1
             row = pygame.Rect(x - 2, y - 1, inner + 4, height)
             located = bool(issue.corners or issue.points)
             if self.mouse is not None and row.collidepoint(self.mouse) and located:
