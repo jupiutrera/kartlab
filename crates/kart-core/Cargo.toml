@@ -1,0 +1,15 @@
+[package]
+name = "kart-core"
+description = "KART LAB simulation: tracks, kart physics, ray sensors and the learning environment."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rustfft = "6"
+# Without `float_roundtrip` the last digit of a number read from a file can be wrong.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[lints]
+workspace = true
