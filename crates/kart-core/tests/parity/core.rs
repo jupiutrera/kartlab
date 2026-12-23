@@ -1,9 +1,5 @@
-//! The Rust simulation against the Python one it was ported from.
-//!
-//! `scripts/golden_core.py` recorded what the Python version does; these tests replay it. The
-//! tolerances only absorb rounding: the two versions add the same numbers in another order.
+//! Karts, tracks, whole drives and the environment.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use kart_core::autopilot::Autopilot;
@@ -18,19 +14,7 @@ use kart_core::track::{Crossing, Track, TrackParams, generate_track};
 use kart_core::tracksets::{eval_track, showcase_track};
 use serde_json::Value;
 
-fn golden(name: &str) -> Vec<Value> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/golden/{name}.json"));
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
-}
-
-fn numbers(value: &Value) -> Vec<f64> {
-    value
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v.as_f64().unwrap())
-        .collect()
-}
+use crate::{golden, numbers};
 
 fn rows(value: &Value) -> Vec<Vec<f64>> {
     value.as_array().unwrap().iter().map(numbers).collect()

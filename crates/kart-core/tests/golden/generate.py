@@ -1,6 +1,6 @@
 """Reference data for the Rust core: what the Python simulation does, to the last digit.
 
-``parity.rs`` and ``parity_files.rs`` replay every case and compare. Run it again only if the
+The ``parity`` tests replay every case and compare. Run it again only if the
 Python simulation changes on purpose:
 ``uv run python crates/kart-core/tests/golden/generate.py [part ...]``.
 """

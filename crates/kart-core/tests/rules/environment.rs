@@ -9,14 +9,11 @@ use kart_core::kart::{KartParams, KartState};
 use kart_core::math::modulo;
 use kart_core::race::Racer;
 use kart_core::rng::Rng;
-use kart_core::track::Track;
-use kart_core::tracksets::{eval_track, is_eval_seed, showcase_track};
+use kart_core::tracksets::{eval_track, is_eval_seed};
+
+use crate::harbor;
 
 const STILL: [f32; 2] = [0.0, 0.0];
-
-fn harbor() -> Arc<Track> {
-    showcase_track("harbor").unwrap()
-}
 
 /// On a fixed track from the start line, with nothing that ends the episode.
 fn endless() -> EnvConfig {

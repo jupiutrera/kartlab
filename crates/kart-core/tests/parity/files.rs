@@ -1,6 +1,4 @@
-//! Track files against the Python version: the same designs are valid, for the same reasons.
-//!
-//! `scripts/golden_core.py` recorded the designs (good and broken) and the verdicts.
+//! Track files: the same designs are valid, for the same reasons.
 
 use std::path::Path;
 
@@ -10,19 +8,7 @@ use kart_core::trackedit;
 use kart_core::trackfile::{TrackSpec, build_track, load_track_file};
 use serde_json::Value;
 
-fn golden(name: &str) -> Vec<Value> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/golden/{name}.json"));
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
-}
-
-fn numbers(value: &Value) -> Vec<f64> {
-    value
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v.as_f64().unwrap())
-        .collect()
-}
+use crate::{golden, numbers};
 
 fn near(got: f64, want: f64, tolerance: f64) -> bool {
     got == want || (got - want).abs() <= tolerance
