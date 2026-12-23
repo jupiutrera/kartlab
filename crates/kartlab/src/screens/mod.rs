@@ -5,5 +5,7 @@
 
 pub mod drive;
 pub mod live;
+pub mod losses;
 pub mod menu;
+pub mod swarm;
 pub mod viewer;

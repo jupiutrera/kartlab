@@ -3,10 +3,13 @@
 
 pub mod choices;
 pub mod drivers;
+pub mod rival;
 pub mod runs;
+pub mod sabotage;
 pub mod session;
 pub mod settings;
 pub mod standings;
+pub mod swarm;
 pub mod training;
 pub mod versions;
 

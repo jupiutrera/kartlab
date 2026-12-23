@@ -12,6 +12,7 @@ use kart_render::visual::KartVisual;
 use kart_train::network::Activations;
 use kart_train::policy::SavedPolicy;
 
+use super::sabotage::{Sabotage, looks_at};
 use crate::panels::brain::BrainData;
 
 /// Stuck or off the track this long: back to the start line (s).
@@ -102,6 +103,10 @@ pub struct PolicyDriver {
     pub last_obs: Vec<f32>,
     /// V(s) at each decision while tracking is on, about `VALUE_SECONDS` long.
     pub values: Vec<f64>,
+    /// The ray that matters most to the wheel right now, while tracking is on.
+    pub looks_at: Option<usize>,
+    /// What is being done to its senses.
+    pub sabotage: Sabotage,
     tracking: bool,
     acts: Activations,
     /// The throttle actually applied, after the limiter.
@@ -150,6 +155,8 @@ impl PolicyDriver {
             trail: Vec::with_capacity(TRAIL_LENGTH),
             last_obs: Vec::new(),
             values: Vec::new(),
+            looks_at: None,
+            sabotage: Sabotage::default(),
             tracking: false,
             acts: Activations::default(),
             throttle: 0.0,
@@ -198,6 +205,9 @@ impl PolicyDriver {
         if on != self.tracking {
             self.tracking = on;
             self.values.clear();
+            self.looks_at = None;
+            // What is done to it is only told in the panel.
+            self.sabotage.clear();
         }
     }
 
@@ -336,12 +346,16 @@ impl PolicyDriver {
             action: (self.action[0], self.action[1]),
             values: Some(&self.values),
             samples: self.value_samples(),
+            looks_at: self.looks_at,
+            sabotage: &self.sabotage,
         }
     }
 
     fn decide(&mut self) {
         self.last_obs.resize(self.env.config.observation_len(), 0.0);
         self.env.observe(&mut self.last_obs);
+        let rays = self.env.config.ray_count;
+        self.sabotage.spoil(&mut self.last_obs, rays);
         let action = self
             .version
             .policy
@@ -353,6 +367,8 @@ impl PolicyDriver {
                 self.values.remove(0);
             }
             self.values.push(value);
+            let policy = &self.version.policy.policy;
+            self.looks_at = Some(looks_at(policy, &self.last_obs, rays, &mut self.acts));
         }
         self.action = self.env.hold_action(action);
     }

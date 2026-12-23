@@ -159,6 +159,17 @@ Filtro entre la observación y la red, en el conductor del visor. No toca el ent
 - Sin sabotajes, trayectoria idéntica bit a bit a la de hoy (test).
 - Cada sabotaje, en Meseta y `eval:1-3` con semilla fija, baja el avance medio de 30 s. Se anota la tabla. **El que no lo baje se quita.**
 - Red construida a mano que solo depende del rayo k: se resalta k.
+
+Medido el 24 de diciembre de 2026 con el modelo de referencia (`cargo run --release --example sabotage_table -- runs/<run>`): metros avanzados en 30 s y veces que hubo que devolverlo a la meta. Los cuatro bajan el avance en los cuatro circuitos, así que se quedan todos.
+
+| | Meseta | eval:1 | eval:2 | eval:3 | Reinicios |
+|---|---|---|---|---|---|
+| Nada | 698 | 695 | 680 | 694 | 0 |
+| `CIEGO IZQUIERDA` | 77 | 30 | 30 | 28 | 14 |
+| `CIEGO DERECHA` | 346 | 80 | 77 | 153 | 4 |
+| `RUIDO` | 678 | 672 | 666 | 677 | 0 |
+| `REFLEJOS LENTOS` | 634 | 454 | 487 | 472 | 4 |
+
 - Captura con `CIEGO IZQUIERDA`.
 
 ---

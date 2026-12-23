@@ -4,8 +4,11 @@
 mod drivers;
 mod parity;
 mod race;
+mod rival;
+mod sabotage;
 mod session;
 mod settings;
+mod swarm;
 mod training;
 mod versions;
 
@@ -76,4 +79,13 @@ fn fixed_policy(steer: f32, throttle: f32) -> SavedPolicy {
 
 fn fixed(steer: f32, throttle: f32) -> Version {
     Version::new(fixed_policy(steer, throttle))
+}
+
+/// The linear policy of `policy.json`, which follows the road by its rays, but slow enough to
+/// stay on it lap after lap. `cruise` is the bias of its throttle: 2 is a lap of 79 s in the
+/// harbor and 2.4 one of 67 s; at the 2.5 of the file it ends up on the grass.
+fn careful_policy(cruise: f32) -> SavedPolicy {
+    let mut saved = SavedPolicy::load(&golden("policy.json")).unwrap();
+    *saved.policy.actor.params.last_mut().unwrap() = cruise;
+    saved
 }

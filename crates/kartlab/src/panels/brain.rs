@@ -9,10 +9,13 @@
 //! - Action (VOL, ACE, FRE): steering, throttle and brake, as held by the driver.
 //! - Value: V(s) at every decision over the last seconds.
 //! - Observation: the other numbers the network receives (speed, heading error, slip, wheel).
+//! - The ray that moves the wheel the most is white (MIRA), and those that sabotage blinds are
+//!   grey.
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
 use kart_render::draw::{self, Point};
+use kart_render::font::LINE;
 use kart_render::hud::Hud;
 use kart_render::palette::RAY_RAMP;
 use kart_render::rect::Rect;
@@ -20,6 +23,7 @@ use kart_render::surface::Surface;
 use kart_render::ui::{self, Text, ease_out, rgb};
 
 use crate::play::drivers::VALUE_SECONDS;
+use crate::play::sabotage::Sabotage;
 
 const SLIDE_SECONDS: f64 = 0.35;
 /// Guide arcs of the fan, besides the range itself (m).
@@ -54,6 +58,9 @@ const CHART: Rect = Rect::new(PAD, Y_VALUE + 9, WIDTH - 2 * PAD, CHART_H);
 const Y_CELLS: i32 = CHART.y + CHART_H + 3;
 const CELL_W: i32 = (WIDTH - 2 * PAD - 4) / 2;
 const HEIGHT: i32 = Y_CELLS + 2 * ROW + 2;
+/// The keys of the sabotage, under everything else.
+const KEYS: [&str; 2] = ["4 5 6 7 sabotear", "0 quitar"];
+const KEYS_H: i32 = 2 * LINE + 2;
 
 /// What the panel shows of the kart in one frame.
 #[derive(Clone, Copy, Debug)]
@@ -66,6 +73,9 @@ pub struct BrainData<'a> {
     pub values: Option<&'a [f64]>,
     /// How many values a full history holds (the width of the chart).
     pub samples: usize,
+    /// The ray it looks at.
+    pub looks_at: Option<usize>,
+    pub sabotage: &'a Sabotage,
 }
 
 /// Which edge the panel comes from.
@@ -167,6 +177,21 @@ impl BrainPanel {
         self.base.size()
     }
 
+    /// With the keys of the sabotage at the bottom, where they can be used.
+    pub fn with_sabotage_keys(mut self) -> Self {
+        let mut taller = Surface::new(WIDTH, HEIGHT + KEYS_H);
+        let all = taller.rect();
+        ui::plate(&mut taller, all, ui::SLATE);
+        taller.blit_part(&self.base, Rect::new(0, 0, WIDTH, HEIGHT - 1), 0, 0);
+        ui::hline(&mut taller, 1, HEIGHT - 1, WIDTH - 2, ui::NIGHT);
+        for (line, keys) in (0..).zip(KEYS) {
+            let y = HEIGHT + 1 + line * LINE;
+            ui::text(&mut taller, keys, PAD + 1, y, ui::STONE_LIGHT);
+        }
+        self.base = taller;
+        self
+    }
+
     /// The panel has just been switched on: it slides in.
     pub fn open(&mut self, now: f64) {
         self.opened_at = now;
@@ -203,13 +228,13 @@ impl BrainPanel {
         let Some(observation) = data.observation.filter(|o| o.len() >= rays + 5) else {
             return;
         };
-        self.draw_fan(target, at, &observation[..rays]);
+        self.draw_fan(target, at, &observation[..rays], data);
         draw_actions(target, at, data.action);
         self.draw_value(target, at, data);
         draw_observation(target, at, &observation[rays..]);
     }
 
-    fn draw_fan(&self, target: &mut Surface, (ox, oy): (i32, i32), rays: &[f32]) {
+    fn draw_fan(&self, target: &mut Surface, (ox, oy): (i32, i32), rays: &[f32], data: &BrainData) {
         let (cx, cy) = (CENTER.0 + ox, CENTER.1 + oy);
         let centre = point((cx, cy));
         let tips: Vec<((i32, i32), f64)> = self
@@ -228,11 +253,31 @@ impl BrainPanel {
         }
         let outline: Vec<Point> = tips.iter().map(|&(tip, _)| point(tip)).collect();
         draw::lines(target, rgb(ui::STONE_LIGHT), false, &outline, 1);
-        for &(tip, distance) in &tips {
+        let mut ray = |tip: (i32, i32), ink: u8| {
+            draw::line(target, rgb(ink), centre, point(tip), 1);
+            target.fill_rect(Rect::centered(tip, 3, 3), rgb(ink));
+        };
+        for (index, &(tip, distance)) in tips.iter().enumerate() {
             let band = (distance * (RAY_INKS.len() - 1) as f64).round_ties_even() as usize;
-            let colour = rgb(RAY_INKS[band]);
-            draw::line(target, colour, centre, point(tip), 1);
-            target.fill_rect(Rect::centered(tip, 3, 3), colour);
+            let blind = data.sabotage.is_blind(index, tips.len());
+            ray(
+                tip,
+                if blind {
+                    ui::STONE_LIGHT
+                } else {
+                    RAY_INKS[band]
+                },
+            );
+        }
+        if let Some(index) = data.looks_at.filter(|&index| index < tips.len()) {
+            ray(tips[index].0, ui::WHITE);
+            // In the corner of its side, which the fan never reaches.
+            let y = oy + CENTER.1 - FAN_RY;
+            if self.angles[index] > 0.0 {
+                ui::text(target, "MIRA", ox + PAD + 1, y, ui::WHITE);
+            } else {
+                right_text(target, "MIRA", ox + WIDTH - PAD - 1, y, ui::WHITE);
+            }
         }
         // The kart, pointing up.
         let kart = [(cx, cy - 5), (cx - 3, cy + 1), (cx + 3, cy + 1)].map(point);

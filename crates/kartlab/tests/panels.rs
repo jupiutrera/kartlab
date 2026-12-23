@@ -4,7 +4,8 @@
 mod sheet;
 
 use std::f64::consts::PI;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use kart_core::track::Track;
 use kart_core::tracksets::resolve_track;
@@ -20,7 +21,8 @@ use kartlab::panels::overlays::{self, HelpRow, Standing};
 use kartlab::panels::racehud::{self, Results};
 use kartlab::panels::title::{MenuEntry, TitleScreen, veil};
 use kartlab::play::drivers::format_steps;
-use sheet::{assert_strip, frame};
+use kartlab::play::sabotage::{Sabotage, Trick};
+use sheet::{assert_strip, frame, palette_only};
 
 fn harbor() -> std::sync::Arc<Track> {
     resolve_track("harbor").expect("a showcase track")
@@ -384,6 +386,54 @@ fn data<'a>(
         action,
         values,
         samples: 150,
+        looks_at: None,
+        sabotage: untouched(),
+    }
+}
+
+fn untouched() -> &'static Sabotage {
+    static NOTHING: OnceLock<Sabotage> = OnceLock::new();
+    NOTHING.get_or_init(Sabotage::default)
+}
+
+/// The colour in the middle of the end of a ray, for the panel at (3, 20).
+fn tip(canvas: &Surface, sample: &Sample, ray: usize) -> u32 {
+    let angle = -PI / 2.0 + PI * ray as f64 / 10.0;
+    let reach = sample.rays[ray].sqrt();
+    let x = 50.0 - angle.sin() * 40.0 * reach;
+    let y = 40.0 - angle.cos() * 26.0 * reach;
+    canvas.get(
+        3 + x.round_ties_even() as i32,
+        20 + y.round_ties_even() as i32,
+    )
+}
+
+#[test]
+fn the_panel_shows_what_it_looks_at_and_what_is_blinded() {
+    let sample = Sample::new(11);
+    let observation = sample.observation();
+    let mut sabotage = Sabotage::default();
+    sabotage.toggle(Trick::BlindLeft);
+    let mut panel = BrainPanel::default().with_sabotage_keys();
+    assert!(panel.size().1 > BrainPanel::default().size().1 && panel.size().1 <= 145);
+    let plain = data(Some(&observation), (0.3, 0.6), Some(&[1.0, 2.0]));
+    for (ray, others) in [(0, 1..11), (3, 4..11), (9, 0..9)] {
+        let what = BrainData {
+            looks_at: Some(ray),
+            sabotage: &sabotage,
+            ..plain
+        };
+        let canvas = brain_frame(&mut panel, (3, 20), &what, 1);
+        assert!(palette_only(&canvas));
+        assert_eq!(tip(&canvas, &sample, ray), rgb(ui::WHITE));
+        for other in others {
+            let grey = tip(&canvas, &sample, other) == rgb(ui::STONE_LIGHT);
+            assert_eq!(grey, other >= 6, "ray {other}");
+        }
+        let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
+        std::fs::create_dir_all(&folder).unwrap();
+        let picture = folder.join(format!("brain_looks_at_{ray}.png"));
+        canvas.magnified(4).save_png(&picture).unwrap();
     }
 }
 
