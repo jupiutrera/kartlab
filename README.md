@@ -325,7 +325,11 @@ What you see is what gets loaded: the asphalt and the centre line come from the 
 | --- | --- |
 | Drag a corner | Moves it (with `Ctrl` it snaps to 5 m; positions are saved to 0.1 m) |
 | Click on a polygon edge | Inserts a corner there and drags it; a click without moving leaves it on the edge |
-| Right click or `Delete` | Deletes the corner (at least 3 always remain) |
+| Right click or `Delete` | Deletes the corner (at least 3 always remain) or the crossing |
+| `C`, or a click on the notice | Turns the point where the road cuts itself into a crossing |
+| Click on the X of a crossing | Selects it |
+| `B` | The selected crossing: level crossing or bridge (at most one bridge) |
+| `O` | Swaps which of the two roads goes over the bridge |
 | Wheel over a corner | Changes its radius: ±2 m (with `Shift`, ±10 m) |
 | Wheel elsewhere, `+` and `-` | Zoom in and out (around the cursor with the wheel) |
 | Middle button, `Space` + drag, or drag on empty space | Pans the view; `F` frames the track |
@@ -351,7 +355,9 @@ Editor rules:
 - **Save** (`Ctrl`+`S`) writes over the open file: to keep the original, save a copy with `Ctrl`+`Shift`+`S`. It only writes a valid track (the full validation runs just before) and does so atomically, in UTF-8 and with LF. An invalid track is rejected with a message and the file is not touched. "Save as" only writes inside the project (except over the open file itself). A new track does not overwrite an existing file: you get a notice and pick another name with `Ctrl`+`Shift`+`S`.
 - **Test** (`F5`) needs a valid track. If it is saved and unchanged, the file itself is driven; otherwise a temporary copy, so testing writes nothing in `tracks/`. Only one test at a time.
 - **Opening an invalid file** (but well formed) is allowed, so you can fix it; a file that cannot be read is rejected with the reason.
-- **Format 2 (level crossings).** `tracks/ocho.json` opens and edits like any other, and `crossings` and `start` are kept untouched on save. The editor cannot declare or move crossings: if dragging a corner makes a declared crossing disappear, the validator says so in red, like any other error. Declaring crossings from the editor is left for later.
+- **Crossings and bridges (format 2).** Draw a road that cuts itself and press `C`: the crossing is declared at the real point and, if the design had no `start`, one is written too. Dragging a corner moves the declared points with the cut; if the cut goes away, the crossing stays in red with its reason until you fix the road or delete it. With no crossing left the file is format 1 again. The start line cannot be moved by hand: if an edit leaves it in a bend, delete the crossings and make them again.
+
+![The editor with a bridge selected: parapets, deck and the panel's summary](docs/img/editor-cruces.png)
 - **Cost.** The road is rebuilt on every move with a quick validation (parameters, polygon, rounding, length and tightest bend; 2-30 ms) and, if it takes more than 12 ms, at most every three times its cost while you drag. The full validation (comparing every section with the others, 70-250 ms on normal tracks and more on a 40-corner one) runs in a separate thread, 0.12 s after the last change and never in the middle of a drag; if you edit meanwhile, its answer is discarded and the new design's is requested. Until it arrives, the panel says "Comprobando…" (checking) unless there is already a definite error; with the full validation running, the slowest frame measured is about 20-35 ms (against 100-185 ms if it ran on the main thread). Save and test (`F5`) always wait for a full, recent validation.
 
 No window (screenshots and tests): `SDL_VIDEODRIVER=dummy uv run python scripts/editor.py tracks/ejemplo.json --frames 3 --size 1280x800 --screenshot docs/img/editor.png`.
