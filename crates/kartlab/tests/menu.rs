@@ -1,0 +1,944 @@
+//! The main menu and the pages before a game: pixels against the Python version, over the plain
+//! backdrop, and what each page promises.
+//! The references are recorded by `golden/generate_menu.py`, which also writes the scenarios.
+
+#[allow(dead_code)]
+mod sheet;
+
+use std::cell::RefCell;
+use std::fs;
+use std::ops::{Deref, DerefMut};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use kart_core::rng::Rng;
+use kart_render::palette::{KART_RAMPS, rgb};
+use kart_render::surface::Surface;
+use kart_train::policy::{Policy, SavedPolicy};
+use kart_train::run::RunPaths;
+use kartlab::app::{Activity, Context, Event, Key, MouseButton, Stage};
+use kartlab::paths::Paths;
+use kartlab::play::training::hold_lock;
+use kartlab::screens::menu::{MenuOptions, MenuScreen};
+
+const PROGRAM: &str = env!("CARGO_BIN_EXE_kartlab");
+
+// -- folders ---------------------------------------------------------------------------------
+
+/// A folder of its own for one test, removed when the test ends.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("kartlab-menu-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(path.join("configs")).unwrap();
+        fs::create_dir_all(path.join("tracks")).unwrap();
+        Self(path)
+    }
+
+    fn write(&self, file: &str, text: &str) {
+        let path = self.0.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn read(&self, file: &str) -> String {
+        fs::read_to_string(self.0.join(file)).unwrap_or_default()
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+// -- the menu under test ----------------------------------------------------------------------
+
+/// Lets the test keep a hand on the menu that the stage owns.
+#[derive(Clone)]
+struct Shared(Rc<RefCell<MenuScreen>>);
+
+impl Activity for Shared {
+    fn opened(&mut self, ctx: &mut Context) {
+        self.0.borrow_mut().opened(ctx);
+    }
+
+    fn resumed(&mut self, ctx: &mut Context) {
+        self.0.borrow_mut().resumed(ctx);
+    }
+
+    fn event(&mut self, event: &Event, ctx: &mut Context) {
+        self.0.borrow_mut().event(event, ctx);
+    }
+
+    fn frame(&mut self, canvas: &mut Surface, ctx: &mut Context) {
+        self.0.borrow_mut().frame(canvas, ctx);
+    }
+
+    fn can_quit(&mut self, ctx: &mut Context) -> bool {
+        self.0.borrow_mut().can_quit(ctx)
+    }
+}
+
+struct Menu {
+    stage: Stage,
+    screen: Shared,
+    opened: Rc<RefCell<Vec<PathBuf>>>,
+}
+
+impl Deref for Menu {
+    type Target = Stage;
+
+    fn deref(&self) -> &Stage {
+        &self.stage
+    }
+}
+
+impl DerefMut for Menu {
+    fn deref_mut(&mut self) -> &mut Stage {
+        &mut self.stage
+    }
+}
+
+fn menu_with(folder: &Folder, change: impl FnOnce(&mut MenuOptions)) -> Menu {
+    let opened = Rc::new(RefCell::new(Vec::new()));
+    let record = opened.clone();
+    let mut options = MenuOptions {
+        backdrop: false,
+        trainer: PROGRAM.into(),
+        opener: Box::new(move |path: &Path| {
+            record.borrow_mut().push(path.to_owned());
+            Ok(())
+        }),
+        ..MenuOptions::default()
+    };
+    change(&mut options);
+    let screen = MenuScreen::new(Paths::new(&folder.0), options);
+    let screen = Shared(Rc::new(RefCell::new(screen)));
+    Menu {
+        stage: Stage::new(Box::new(screen.clone()), false),
+        screen,
+        opened,
+    }
+}
+
+fn menu(folder: &Folder) -> Menu {
+    menu_with(folder, |_| {})
+}
+
+impl Menu {
+    fn page(&self) -> &'static str {
+        self.screen.0.borrow().page_name()
+    }
+
+    fn entry(&self) -> &'static str {
+        self.screen.0.borrow().selected_entry()
+    }
+
+    fn message(&self) -> Option<(String, String)> {
+        let screen = self.screen.0.borrow();
+        screen
+            .message()
+            .map(|(title, text)| (title.to_owned(), text.to_owned()))
+    }
+
+    fn keys(&mut self, keys: &[Key]) {
+        for &key in keys {
+            self.press(key);
+        }
+    }
+
+    fn move_to(&mut self, pos: (i32, i32)) {
+        self.event(&Event::MouseMove(pos));
+        self.frames(1);
+    }
+
+    fn wheel(&mut self, notches: f64) {
+        self.event(&Event::Wheel((0, 0), notches));
+        self.frames(1);
+    }
+}
+
+// -- pictures ----------------------------------------------------------------------------------
+
+#[derive(serde::Deserialize)]
+struct Scenario {
+    name: String,
+    files: std::collections::BTreeMap<String, String>,
+    steps: Vec<Vec<serde_json::Value>>,
+}
+
+fn key_named(name: &str) -> Key {
+    match name {
+        "up" => Key::Up,
+        "down" => Key::Down,
+        "left" => Key::Left,
+        "right" => Key::Right,
+        "enter" => Key::Enter,
+        "escape" => Key::Escape,
+        "home" => Key::Home,
+        "end" => Key::End,
+        "pageup" => Key::PageUp,
+        other => Key::Char(other.chars().next().unwrap()),
+    }
+}
+
+/// Follow a recorded scenario and compare what is painted at each `snap`.
+fn follow(name: &str) {
+    let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/menu.json");
+    let every: Vec<Scenario> = serde_json::from_str(&fs::read_to_string(golden).unwrap()).unwrap();
+    let scenario = every.into_iter().find(|s| s.name == name).unwrap();
+    let folder = Folder::new(&format!("picture-{name}"));
+    let root = folder.0.to_string_lossy().replace('\\', "/");
+    let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let started = (since_1970.as_millis() - 192_000).to_string();
+    for (file, text) in &scenario.files {
+        // Python lists only its own models.
+        if !file.ends_with(".zip") {
+            folder.write(
+                file,
+                &text.replace("ROOT", &root).replace("NOW-192000", &started),
+            );
+        }
+    }
+    // The trainer of an earlier session is alive as long as someone holds its lock.
+    let _lock = scenario
+        .files
+        .contains_key("logs/current-training.json")
+        .then(|| hold_lock(&folder.0.join("logs/train-previo.stop")).unwrap());
+
+    let mut menu = menu(&folder);
+    let mut pictures = Vec::new();
+    for step in &scenario.steps {
+        let text = |i: usize| step[i].as_str().unwrap();
+        let number = |i: usize| step[i].as_i64().unwrap() as i32;
+        match text(0) {
+            "frames" => menu.frames(number(1) as usize),
+            "snap" => pictures.push(menu.canvas.clone()),
+            "key" => {
+                let key = key_named(text(1));
+                menu.event(&Event::KeyDown(key));
+                menu.event(&Event::KeyUp(key));
+            }
+            "move" => menu.event(&Event::MouseMove((number(1), number(2)))),
+            "click" => {
+                let pos = (number(1), number(2));
+                menu.event(&Event::MouseMove(pos));
+                menu.event(&Event::MouseDown(pos, MouseButton::Left));
+                menu.event(&Event::MouseUp(pos, MouseButton::Left));
+            }
+            "wheel" => menu.event(&Event::Wheel((0, 0), f64::from(number(1)))),
+            "quit" => menu.request_quit(),
+            other => panic!("unknown step {other}"),
+        }
+    }
+    sheet::assert_strip(&pictures, &format!("menu_{name}.png"));
+}
+
+macro_rules! pictures {
+    ($($name:ident)*) => {
+        $(
+            #[test]
+            fn $name() {
+                follow(stringify!($name).strip_prefix("looks_").unwrap());
+            }
+        )*
+    };
+}
+
+pictures!(looks_main looks_run looks_live looks_options looks_kart looks_track looks_editor
+    looks_race looks_loading looks_train_empty looks_train looks_job);
+
+// -- the main list -----------------------------------------------------------------------------
+
+/// A run with one version that the screens of the AI can load.
+fn tiny_run(folder: &Folder, name: &str) -> RunPaths {
+    folder.write(
+        &format!("runs/{name}/config.yaml"),
+        "name: ai\nenv: {track: harbor}\n",
+    );
+    let run = RunPaths {
+        root: folder.0.join("runs").join(name),
+    };
+    fs::create_dir_all(run.checkpoints()).unwrap();
+    let saved = SavedPolicy {
+        steps: 0,
+        policy: Policy::new(18, &[], 0.0, &mut Rng::new(0)),
+        reward_scale: None,
+    };
+    saved.save(&run.checkpoint(0)).unwrap();
+    run
+}
+
+fn config(folder: &Folder, name: &str, steps: u64) {
+    folder.write(
+        &format!("configs/{name}.yaml"),
+        &format!(
+            "# Una prueba\nname: {name}\ntotal_steps: {steps}\nn_envs: 2\nlow_priority: false\n\
+             ppo: {{n_steps: 64, batch_size: 64, n_epochs: 1}}\ncheckpoint_at: [0]\n\
+             eval_tracks: []\nenv: {{max_seconds: 5.0, track: harbor}}\n"
+        ),
+    );
+}
+
+/// Frames until the loading notice is over and what it announced is open.
+fn load(menu: &mut Menu) {
+    assert!(menu.screen.0.borrow().is_loading());
+    menu.frames(2);
+    assert!(!menu.screen.0.borrow().is_loading());
+}
+
+fn open(menu: &mut Menu, entry: &str) {
+    while menu.entry() != entry {
+        menu.press(Key::Down);
+    }
+    menu.press(Key::Enter);
+}
+
+#[test]
+fn it_opens_on_the_first_entry_that_can_be_opened() {
+    let folder = Folder::new("first");
+    assert_eq!(menu(&folder).entry(), "contrarreloj");
+    tiny_run(&folder, "2026-01-01_0000_ai");
+    assert_eq!(menu(&folder).entry(), "carrera");
+}
+
+#[test]
+fn the_keys_the_wheel_and_the_mouse_choose_in_the_list() {
+    let folder = Folder::new("list");
+    let mut menu = menu(&folder);
+    menu.keys(&[Key::Down]);
+    assert_eq!(menu.entry(), "conduccion");
+    menu.keys(&[Key::Char('w'), Key::Up, Key::Up]);
+    assert_eq!(menu.entry(), "salir");
+    menu.wheel(-1.0);
+    assert_eq!(menu.entry(), "carrera");
+    menu.keys(&[Key::End]);
+    assert_eq!(menu.entry(), "salir");
+    menu.move_to((241, 89));
+    assert_eq!(menu.entry(), "opciones");
+    menu.click((241, 89));
+    assert_eq!(menu.page(), "options");
+    menu.press(Key::Escape);
+    assert_eq!(menu.page(), "menu");
+}
+
+#[test]
+fn escape_leaves_only_when_pressed_twice_within_two_seconds() {
+    let folder = Folder::new("escape");
+    let mut menu = menu(&folder);
+    menu.press(Key::Escape);
+    menu.frames(150);
+    menu.press(Key::Escape);
+    assert!(!menu.is_over());
+    menu.press(Key::Escape);
+    assert!(menu.is_over());
+}
+
+#[test]
+fn the_exit_entry_and_the_close_button_leave_at_once() {
+    let folder = Folder::new("exit");
+    let mut by_entry = menu(&folder);
+    open(&mut by_entry, "salir");
+    assert!(by_entry.is_over());
+    let mut by_window = menu(&folder);
+    by_window.request_quit();
+    assert!(by_window.is_over());
+}
+
+#[test]
+fn an_entry_of_the_ai_without_a_run_says_to_train_first() {
+    let folder = Folder::new("no-run");
+    let mut menu = menu(&folder);
+    for entry in ["carrera", "ver"] {
+        while menu.entry() != entry {
+            menu.press(Key::Down);
+        }
+        menu.press(Key::Enter);
+        let (_, text) = menu.message().unwrap();
+        assert_eq!(text, "Entrena una IA primero.");
+        assert_eq!(menu.page(), "menu");
+        menu.keys(&[Key::Shift]);
+        assert!(menu.message().is_some(), "a modifier is not an answer");
+        menu.press(Key::Char('x'));
+        assert!(menu.message().is_none());
+    }
+}
+
+// -- the pickers -------------------------------------------------------------------------------
+
+#[test]
+fn a_game_goes_kart_then_circuit_and_escape_steps_back() {
+    let folder = Folder::new("steps");
+    tiny_run(&folder, "2026-01-01_0000_ai");
+    let mut menu = menu(&folder);
+    open(&mut menu, "carrera");
+    let mut pages = vec![menu.page()];
+    for _ in 0..2 {
+        menu.press(Key::Enter);
+        pages.push(menu.page());
+    }
+    for _ in 0..3 {
+        menu.press(Key::Escape);
+        pages.push(menu.page());
+    }
+    assert_eq!(pages, ["kart", "track", "race", "track", "kart", "menu"]);
+}
+
+#[test]
+fn the_kart_is_chosen_with_the_arrows_or_the_mouse_and_remembered() {
+    let folder = Folder::new("kart");
+    let mut menu = menu(&folder);
+    let chosen = |menu: &Menu| menu.screen.0.borrow().chosen().unwrap().to_owned();
+    menu.press(Key::Enter);
+    for _ in 0..9 {
+        menu.press(Key::Right);
+    }
+    assert_eq!(chosen(&menu), "Azul");
+    menu.keys(&[Key::Left, Key::Left]);
+    assert_eq!(chosen(&menu), "Rojo");
+    // Swatch 3: hovering does nothing, one click shows the colour, a second one takes it.
+    let swatch = (90 + 3 * 20 + 7, 140);
+    menu.move_to(swatch);
+    assert_eq!(chosen(&menu), "Rojo");
+    menu.click(swatch);
+    assert_eq!((chosen(&menu).as_str(), menu.page()), ("Turquesa", "kart"));
+    menu.click((160, 75)); // the big kart
+    assert_eq!(menu.page(), "kart");
+    menu.click(swatch);
+    assert_eq!(menu.page(), "track");
+    assert!(folder.read("settings.json").contains("\"kart_ramp\": 3"));
+    menu.press(Key::Escape);
+    menu.click((160, 159)); // the accept button
+    assert_eq!(menu.page(), "track");
+}
+
+#[test]
+fn every_colour_of_the_kart_is_drawn() {
+    let folder = Folder::new("colours");
+    let mut menu = menu(&folder);
+    menu.press(Key::Enter);
+    for [_, main, _] in KART_RAMPS {
+        menu.frames(40);
+        let colour = rgb(main);
+        let count = menu.canvas.pixels.iter().filter(|&&p| p == colour).count();
+        assert!(count > 200, "{count} pixels of ink {main}");
+        menu.press(Key::Right);
+    }
+}
+
+/// The keys of the cards of the circuit page, going right until it wraps.
+fn cards(menu: &mut Menu) -> Vec<String> {
+    let mut keys: Vec<String> = Vec::new();
+    loop {
+        let key = menu.screen.0.borrow().chosen().unwrap().to_owned();
+        if keys.first() == Some(&key) {
+            return keys;
+        }
+        keys.push(key);
+        menu.press(Key::Right);
+    }
+}
+
+#[test]
+fn the_circuits_offered_are_the_showcases_the_files_a_random_one_and_an_evaluation_one() {
+    let folder = Folder::new("cards");
+    tiny_run(&folder, "2026-01-01_0000_ai");
+    for name in ["ejemplo", "ocho", "ocho_puente"] {
+        let shipped =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../tracks/{name}.json"));
+        folder.write(
+            &format!("tracks/{name}.json"),
+            &fs::read_to_string(shipped).unwrap(),
+        );
+    }
+    let mut menu = menu(&folder);
+    open(&mut menu, "contrarreloj");
+    menu.press(Key::Enter);
+    assert_eq!(
+        cards(&mut menu),
+        [
+            "harbor",
+            "canyon",
+            "plateau",
+            "file:tracks/ejemplo.json",
+            "file:tracks/ocho.json",
+            "file:tracks/ocho_puente.json",
+            "random",
+            "eval:1"
+        ]
+    );
+    // The race against the AI leaves out crossings on one level; a bridge keeps the roads apart.
+    menu.keys(&[Key::Escape, Key::Escape]);
+    open(&mut menu, "carrera");
+    menu.press(Key::Enter);
+    let offered = cards(&mut menu);
+    assert!(!offered.contains(&"file:tracks/ocho.json".to_owned()));
+    assert!(offered.contains(&"file:tracks/ocho_puente.json".to_owned()));
+}
+
+#[test]
+fn page_keys_change_the_evaluation_circuit_and_r_the_random_one() {
+    let folder = Folder::new("dynamic");
+    let mut menu = menu(&folder);
+    menu.keys(&[Key::Enter, Key::Enter, Key::Left]);
+    let chosen = |menu: &Menu| menu.screen.0.borrow().chosen().unwrap().to_owned();
+    assert_eq!(chosen(&menu), "eval:1");
+    menu.press(Key::PageUp);
+    assert_eq!(chosen(&menu), "eval:2");
+    menu.keys(&[Key::PageDown, Key::PageDown]);
+    assert_eq!(chosen(&menu), "eval:20");
+    menu.press(Key::Left);
+    assert_eq!(chosen(&menu), "random");
+    let before = menu.canvas.clone();
+    menu.press(Key::Char('r'));
+    assert_eq!(chosen(&menu), "random");
+    assert_ne!(menu.canvas.pixels, before.pixels);
+}
+
+#[test]
+fn a_circuit_file_that_is_not_valid_shows_why() {
+    let folder = Folder::new("invalid");
+    folder.write(
+        "tracks/mal.json",
+        r#"{"format": 1, "name": "x", "width": 12}"#,
+    );
+    let mut menu = menu(&folder);
+    menu.keys(&[
+        Key::Enter,
+        Key::Enter,
+        Key::Right,
+        Key::Right,
+        Key::Right,
+        Key::Enter,
+    ]);
+    let (title, text) = menu.message().unwrap();
+    assert_eq!(title, "Circuito no válido");
+    assert!(text.contains("mal.json"), "{text}");
+    assert_eq!(menu.page(), "track");
+}
+
+// -- what the menu opens ------------------------------------------------------------------------
+
+/// The last Enter of a flow: a screen opens on top, and Esc comes back to the list.
+fn comes_back(menu: &mut Menu) {
+    load(menu);
+    assert_eq!((menu.depth(), menu.message()), (2, None));
+    menu.press(Key::Escape);
+    assert_eq!((menu.depth(), menu.page()), (1, "menu"));
+    assert_eq!(menu.ctx.window.title, "KART LAB");
+}
+
+#[test]
+fn every_game_opens_on_top_of_the_menu_and_comes_back_to_it() {
+    let folder = Folder::new("games");
+    tiny_run(&folder, "2026-01-01_0000_ai");
+    let mut menu = menu(&folder);
+    open(&mut menu, "carrera");
+    menu.keys(&[Key::Enter, Key::Enter, Key::Enter]);
+    comes_back(&mut menu);
+    for entry in ["contrarreloj", "conduccion"] {
+        open(&mut menu, entry);
+        menu.keys(&[Key::Enter, Key::Enter]);
+        comes_back(&mut menu);
+    }
+    for entry in ["ver", "carrera-versiones", "progresion"] {
+        open(&mut menu, entry);
+        menu.press(Key::Enter);
+        comes_back(&mut menu);
+    }
+}
+
+#[test]
+fn input_waits_while_something_loads() {
+    let folder = Folder::new("loading");
+    let mut menu = menu(&folder);
+    menu.keys(&[Key::Enter, Key::Enter]);
+    menu.event(&Event::KeyDown(Key::Enter));
+    menu.event(&Event::KeyDown(Key::Escape));
+    load(&mut menu);
+    assert_eq!(menu.depth(), 2);
+}
+
+#[test]
+fn closing_the_window_inside_a_game_closes_the_menu_too() {
+    let folder = Folder::new("close-inside");
+    let mut menu = menu(&folder);
+    menu.keys(&[Key::Enter, Key::Enter, Key::Enter]);
+    load(&mut menu);
+    menu.request_quit();
+    assert!(menu.is_over());
+}
+
+#[test]
+fn the_editor_opens_a_new_circuit_and_a_broken_file_is_a_message() {
+    let folder = Folder::new("editor");
+    let mut menu = menu(&folder);
+    open(&mut menu, "editor");
+    menu.press(Key::Enter); // the only card: a new circuit
+    load(&mut menu);
+    assert_eq!(menu.depth(), 2);
+    assert_ne!(menu.ctx.window.title, "KART LAB");
+    // A new circuit is unsaved: the window asks once before it closes.
+    menu.request_quit();
+    assert_eq!(menu.depth(), 2);
+    menu.request_quit();
+    assert!(menu.is_over());
+
+    folder.write("tracks/rota.json", "{");
+    let mut menu = self::menu(&folder);
+    open(&mut menu, "editor");
+    menu.press(Key::Enter);
+    load(&mut menu);
+    let (title, _) = menu.message().unwrap();
+    assert_eq!(
+        (title.as_str(), menu.depth()),
+        ("No se pudo abrir el circuito", 1)
+    );
+}
+
+#[test]
+fn open_goes_straight_to_the_game_or_says_why_not() {
+    let folder = Folder::new("open");
+    let mut game = menu_with(&folder, |options| {
+        options.open = Some("conduccion".into());
+        options.track = Some("plateau".into());
+    });
+    load(&mut game);
+    assert_eq!(game.depth(), 2);
+
+    let mut options = menu_with(&folder, |o| o.open = Some("opciones".into()));
+    options.frames(2);
+    assert_eq!(options.page(), "options");
+
+    let mut wrong = menu_with(&folder, |options| {
+        options.open = Some("conduccion".into());
+        options.track = Some("no-existe".into());
+    });
+    load(&mut wrong);
+    assert_eq!(wrong.message().unwrap().0, "Circuito no válido");
+
+    let mut without = menu_with(&folder, |o| o.open = Some("ver".into()));
+    without.frames(1);
+    assert_eq!(without.message().unwrap().1, "Entrena una IA primero.");
+}
+
+#[test]
+fn the_command_captures_the_menu_or_what_it_opens() {
+    let folder = Folder::new("command");
+    let run = |arguments: &[&str], picture: &str| {
+        let output = std::process::Command::new(PROGRAM)
+            .args(arguments)
+            .args(["--frames", "3", "--screenshot", picture])
+            .current_dir(&folder.0)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        Surface::load_png(&folder.0.join(picture)).unwrap()
+    };
+    let menu = run(&[], "menu.png");
+    assert_eq!(menu.size(), (320, 180));
+    assert!(sheet::palette_only(&menu));
+    let editor = run(&["--open", "editor"], "editor.png");
+    assert_ne!(menu.pixels, editor.pixels);
+}
+
+// -- options and the window ------------------------------------------------------------------------
+
+#[test]
+fn options_change_the_window_at_once_and_are_saved() {
+    let folder = Folder::new("options");
+    let mut menu = menu(&folder);
+    open(&mut menu, "opciones");
+    menu.press(Key::Right);
+    assert_eq!(menu.ctx.window.scale, Some(1));
+    menu.press(Key::Enter);
+    assert_eq!(menu.ctx.window.scale, Some(2));
+    menu.keys(&[Key::Down, Key::Right]);
+    assert!(menu.ctx.window.fullscreen);
+    menu.keys(&[Key::Right, Key::Down, Key::Right, Key::Down, Key::Left]);
+    assert!(!menu.ctx.window.fullscreen);
+    let saved = folder.read("settings.json");
+    for wanted in [
+        r#""scale": 2"#,
+        r#""light": "sunset""#,
+        r#""camera": "top""#,
+    ] {
+        assert!(saved.contains(wanted), "{wanted} in {saved}");
+    }
+    // A click on the left third goes back.
+    menu.click((40, 87));
+    assert!(
+        folder
+            .read("settings.json")
+            .contains(r#""camera": "broadcast""#)
+    );
+}
+
+#[test]
+fn the_race_options_follow_the_mouse_and_the_wheel() {
+    let folder = Folder::new("race-mouse");
+    tiny_run(&folder, "2026-01-01_0000_ai");
+    let mut menu = menu(&folder);
+    menu.keys(&[Key::Enter, Key::Enter, Key::Enter]);
+    assert_eq!(menu.page(), "race");
+    let laps = |menu: &Menu| menu.screen.0.borrow().settings().race_laps;
+    menu.click((280, 73)); // the right of "Vueltas"
+    assert_eq!(laps(&menu), 5);
+    menu.click((40, 73));
+    assert_eq!(laps(&menu), 3);
+    menu.wheel(1.0);
+    assert_eq!(laps(&menu), 5);
+    menu.click((160, 111)); // "Empezar"
+    comes_back(&mut menu);
+}
+
+#[test]
+fn fullscreen_toggled_from_outside_is_remembered_and_the_scale_stays() {
+    let folder = Folder::new("fullscreen");
+    let mut menu = menu_with(&folder, |options| options.scale = Some(2));
+    menu.press(Key::F(11));
+    assert!(menu.ctx.window.fullscreen);
+    assert!(
+        folder
+            .read("settings.json")
+            .contains(r#""fullscreen": true"#)
+    );
+    menu.press(Key::F(11));
+    assert_eq!(
+        (menu.ctx.window.fullscreen, menu.ctx.window.scale),
+        (false, Some(2))
+    );
+    // Inside a game it only lasts as long as the game.
+    menu.keys(&[Key::Enter, Key::Enter, Key::Enter]);
+    load(&mut menu);
+    menu.press(Key::F(11));
+    menu.press(Key::Escape);
+    assert!(!menu.ctx.window.fullscreen);
+    assert!(
+        folder
+            .read("settings.json")
+            .contains(r#""fullscreen": false"#)
+    );
+}
+
+// -- training ------------------------------------------------------------------------------------
+
+fn wait(what: &str, mut done: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !done() {
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "waiting for {what}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Stops whatever the menu launched, however the test ends.
+struct Stopped(Menu);
+
+impl Drop for Stopped {
+    fn drop(&mut self) {
+        let mut screen = self.0.screen.0.borrow_mut();
+        if let Some(job) = screen.job() {
+            job.request_stop(SystemTime::now());
+            let start = Instant::now();
+            while job.running() && start.elapsed() < Duration::from_secs(30) {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+}
+
+fn running(menu: &Menu) -> bool {
+    menu.screen
+        .0
+        .borrow_mut()
+        .job()
+        .is_some_and(|job| job.running())
+}
+
+/// The files of the trainings launched from this folder.
+fn launched(folder: &Folder, ending: &str) -> usize {
+    fs::read_dir(folder.0.join("logs"))
+        .into_iter()
+        .flatten()
+        .filter(|entry| {
+            let path = entry.as_ref().unwrap().path();
+            path.extension().is_some_and(|e| e == ending)
+        })
+        .count()
+}
+
+/// A menu with a training that would last for hours, back on the main list.
+fn training(folder: &Folder) -> Stopped {
+    config(folder, "mini", 200_000_000);
+    let mut menu = Stopped(menu(folder));
+    open(&mut menu.0, "entrenar");
+    menu.0.press(Key::Enter);
+    assert!(menu.0.message().is_some(), "a long training asks");
+    menu.0.press(Key::Enter);
+    assert!(running(&menu.0));
+    menu.0.press(Key::Escape);
+    menu
+}
+
+#[test]
+fn looking_around_the_training_page_never_starts_a_training() {
+    let folder = Folder::new("looking");
+    config(&folder, "mini", 1000);
+    let mut menu = menu(&folder);
+    open(&mut menu, "entrenar");
+    menu.keys(&[Key::Down, Key::Up, Key::Space, Key::Char('p')]);
+    assert_eq!(menu.message().unwrap().0, "Nada que parar");
+    menu.press(Key::Enter);
+    for key in ['v', 'o'] {
+        menu.press(Key::Char(key));
+        assert_eq!(menu.message().unwrap().0, "Aún no hay entrenamientos");
+        menu.press(Key::Enter);
+    }
+    menu.press(Key::Escape);
+    assert!(menu.opened.borrow().is_empty());
+    assert_eq!(launched(&folder, "log"), 0);
+}
+
+#[test]
+fn a_long_training_asks_and_escape_cancels() {
+    let folder = Folder::new("long");
+    config(&folder, "larga", 200_000_000);
+    let mut menu = menu(&folder);
+    open(&mut menu, "entrenar");
+    menu.press(Key::Enter);
+    let (title, text) = menu.message().unwrap();
+    assert_eq!(title, "Entrenamiento largo");
+    assert!(text.contains("tarda unos"), "{text}");
+    menu.press(Key::Escape);
+    assert!(menu.message().is_none() && launched(&folder, "log") == 0);
+}
+
+#[test]
+fn a_configuration_that_does_not_load_is_listed_and_cannot_be_launched() {
+    let folder = Folder::new("broken");
+    folder.write(
+        "configs/rota.yaml",
+        "name: x\ntotal_steps: [1, 2\nn_envs: 1\n",
+    );
+    let mut menu = menu(&folder);
+    open(&mut menu, "entrenar");
+    menu.press(Key::Enter);
+    let (title, text) = menu.message().unwrap();
+    assert_eq!(title, "No se puede lanzar");
+    assert!(
+        text.starts_with("rota.yaml: configuración no válida"),
+        "{text}"
+    );
+    assert!(text.contains("línea"), "{text}");
+    assert_eq!(launched(&folder, "log"), 0);
+}
+
+#[test]
+fn a_training_is_launched_shown_opened_and_stopped() {
+    let folder = Folder::new("launch");
+    config(&folder, "mini", 100_000_000);
+    let mut menu = Stopped(menu(&folder));
+    let menu_ = &mut menu.0;
+    open(menu_, "entrenar");
+    menu_.press(Key::Enter);
+    assert!(running(menu_) && launched(&folder, "log") == 1);
+    // A second launch is refused while it runs.
+    menu_.press(Key::Enter);
+    assert_eq!(
+        menu_.message().unwrap().1,
+        "Ya hay un entrenamiento en marcha"
+    );
+    menu_.press(Key::Enter);
+    wait("the run folder", || {
+        let mut screen = menu_.screen.0.borrow_mut();
+        screen.job().unwrap().run().is_some()
+    });
+    menu_.press(Key::Char('o'));
+    assert_eq!(menu_.opened.borrow().len(), 1);
+    // The live view opens on top and leaving it leaves the training running.
+    menu_.press(Key::Char('v'));
+    load(menu_);
+    assert_eq!(menu_.depth(), 2);
+    menu_.press(Key::Escape);
+    assert_eq!((menu_.depth(), menu_.page()), (1, "train"));
+    assert!(running(menu_));
+    menu_.press(Key::Char('p'));
+    assert_eq!(launched(&folder, "stop"), 1);
+    wait("the trainer to stop", || !running(menu_));
+}
+
+#[test]
+fn leaving_with_a_training_asks_and_can_leave_it_running() {
+    let folder = Folder::new("leave");
+    let mut menu = training(&folder);
+    let menu_ = &mut menu.0;
+    open(menu_, "salir");
+    let (title, text) = menu_.message().unwrap();
+    assert_eq!(title, "Entrenamiento en marcha");
+    assert!(text.starts_with("Entrenando mini"), "{text}");
+    menu_.press(Key::Escape);
+    assert!(menu_.message().is_none() && !menu_.is_over() && launched(&folder, "stop") == 0);
+    menu_.request_quit(); // the close button asks too
+    assert!(menu_.message().is_some() && !menu_.is_over());
+    menu_.keys(&[Key::Right, Key::Enter]); // "Dejar corriendo"
+    assert!(menu_.is_over() && running(menu_) && launched(&folder, "stop") == 0);
+}
+
+#[test]
+fn stop_and_leave_waits_for_the_trainer_to_save() {
+    let folder = Folder::new("stop-and-leave");
+    let mut menu = training(&folder);
+    let menu_ = &mut menu.0;
+    menu_.request_quit();
+    menu_.press(Key::Enter); // "Parar y salir", the first button
+    assert_eq!(launched(&folder, "stop"), 1);
+    assert!(!menu_.is_over(), "not yet: it is saving");
+    wait("the menu to close", || {
+        menu_.frames(1);
+        menu_.is_over()
+    });
+    assert!(!running(menu_));
+}
+
+#[test]
+fn the_window_closed_inside_a_game_still_asks_about_the_training() {
+    let folder = Folder::new("close-game");
+    let mut menu = training(&folder);
+    let menu_ = &mut menu.0;
+    open(menu_, "conduccion");
+    menu_.keys(&[Key::Enter, Key::Enter]);
+    load(menu_);
+    menu_.request_quit();
+    assert_eq!((menu_.depth(), menu_.is_over()), (1, false));
+    assert_eq!(menu_.message().unwrap().0, "Entrenamiento en marcha");
+}
+
+#[test]
+fn a_training_of_an_earlier_session_is_adopted() {
+    let folder = Folder::new("adopt");
+    let earlier = training(&folder);
+    // The trainer is there to be adopted once it holds its lock, before it names its run.
+    wait("the trainer to start", || {
+        let mut screen = earlier.0.screen.0.borrow_mut();
+        screen.job().and_then(|job| job.run()).is_some()
+    });
+    let mut later = menu(&folder);
+    assert!(running(&later));
+    open(&mut later, "entrenar");
+    later.press(Key::Enter);
+    assert_eq!(
+        later.message().unwrap().1,
+        "Ya hay un entrenamiento en marcha"
+    );
+    later.keys(&[Key::Enter, Key::Char('p')]);
+    assert_eq!(launched(&folder, "stop"), 1);
+    wait("the trainer to stop", || !running(&later));
+    drop(earlier);
+}
