@@ -24,6 +24,7 @@ pub mod surface;
 pub mod texture;
 pub mod topdown;
 pub mod ui;
+pub mod view;
 pub mod visual;
 
 /// The logical resolution of the world and of the interface.

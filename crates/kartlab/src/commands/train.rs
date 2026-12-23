@@ -7,6 +7,7 @@ use clap::Args;
 use kart_train::config::TrainConfig;
 use kart_train::system::default_threads;
 use kart_train::train::{self, train};
+use kartlab::play::training::hold_lock;
 
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
@@ -46,6 +47,13 @@ pub fn run(options: Options) -> Result<(), String> {
         }
     })
     .map_err(|error| format!("no se puede atender Ctrl+C: {error}"))?;
+    // Says to the menu that this trainer is alive, for as long as it runs.
+    let _lock = options
+        .stop_file
+        .as_deref()
+        .map(hold_lock)
+        .transpose()
+        .map_err(|error| format!("no se puede bloquear el fichero de parada: {error}"))?;
     let run = train(
         &config,
         &train::Options {

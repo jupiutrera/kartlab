@@ -14,8 +14,13 @@ kart-core.workspace = true
 kart-render.workspace = true
 kart-train.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng = "0.10"
 softbuffer = { version = "0.4", default-features = false, features = ["wayland", "wayland-dlopen", "x11", "x11-dlopen"] }
 winit = { version = "0.30", default-features = false, features = ["rwh_06", "wayland", "wayland-dlopen", "x11"] }
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true
