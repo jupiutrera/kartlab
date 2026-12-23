@@ -69,13 +69,17 @@ def shifted_eight(seed: int):
     return replace(EIGHT, corners=corners, crossings=(), start=None)
 
 
-def test_without_the_guard_a_jittered_eight_does_give_false_crossings(monkeypatch):
+def test_segments_that_cross_at_a_rounding_error_are_parallel(monkeypatch):
+    """Two stretches of the same straight, tilted 1e-13 m from each other. The points are
+    written by hand: which tracks give such a pair by themselves depends on the platform."""
     from kartlab.sim import track
 
-    points = centerline(shifted_eight(19))
-    assert [c.angle > 1.0 for c in find_crossings(points)] == [True]
+    points = [(0, 0), (1, 0), (2, -2), (0, -2), (0.25, -1e-13), (0.75, 1e-13), (0.5, 2)]
+    points = np.array(points, dtype=float)
+    assert find_crossings(points) == []
     monkeypatch.setattr(track, "PARALLEL_EPS", 0.0)
-    assert any(c.angle < 1e-6 for c in find_crossings(points))
+    (false_crossing,) = find_crossings(points)
+    assert false_crossing.angle < 1e-6
 
 
 def test_the_designs_that_used_to_crash_the_editor_are_judged_not_raised():
