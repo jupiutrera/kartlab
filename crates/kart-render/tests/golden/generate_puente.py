@@ -8,6 +8,7 @@ Run from the root of the repository, with all the parts or only some:
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import math
 import os
@@ -28,6 +29,9 @@ from kartlab.render.camera import BROADCAST, CHASE, CameraPose
 from kartlab.render.floor import Projection
 from kartlab.render.palette import game_palette
 from kartlab.render.scene import SUN
+from kartlab.render.topdown import TopDownView
+from kartlab.sim.drift import DriftState
+from kartlab.sim.kart import KartState
 from kartlab.sim.tracksets import resolve_track
 
 # The tiles of a sheet of pictures, left to right and top to bottom.
@@ -46,6 +50,7 @@ def sheet(tiles: list[pygame.Surface], columns: int = COLUMNS) -> pygame.Surface
 
 BACKGROUND = 30  # a flat ink behind the bridge
 LENSES = {"chase": CHASE, "broadcast": BROADCAST}
+KART_INKS = (16, 47, 52, 41, 9)
 SKEW = 0.002  # rad
 
 
@@ -170,7 +175,87 @@ def bridge() -> None:
     base.write_png("bridge", sheet(tiles))
 
 
-PARTS = {"bridge": bridge}
+# -- the top-down view -----------------------------------------------------------------------
+
+TOP_TRACKS = {
+    "harbor": "harbor",
+    "eval7": "eval:7",
+    "eight": "tracks/ocho.json",
+    "bridge": "tracks/ocho_puente.json",
+}
+
+
+def drifts():
+    """A sweep at every stage and the push after it."""
+    return [
+        DriftState(active=True, direction=1.0, time=0.1),
+        DriftState(active=True, direction=-1.0, time=1.3),
+        DriftState(active=True, direction=1.0, time=3.03),
+        DriftState(push_left=1.1, push_total=1.2, push_speed=6.0, push_id=3),
+        DriftState(push_left=0.3, push_total=0.9, push_speed=2.5, push_id=8),
+    ]
+
+
+def top_scene(track, s, follow, size):
+    """Five karts a few metres apart around arc position s, one of each sweep, and a trail."""
+    karts = []
+    for k, drift in enumerate(drifts()):
+        at = (s + 9.0 * k) % track.length
+        x, y, heading = track.pose_at(at, (-3.0, 2.0, 0.0, 3.0, -2.0)[k])
+        heading += (0.0, 0.5, -0.4, 2.2, 0.1)[k]
+        road = 0.0 if track.levels is None else float(track.levels.height_at(at))
+        lift = 0.5 if k == 1 else 0.0
+        karts.append((x, y, heading, KART_INKS[k], lift, road, drift))
+    camera = track.pose_at(s + 18.0)[:2]
+    trail = [track.pose_at(s - 60.0 + 3.0 * i, 1.0)[:2] for i in range(21)]
+    return {"follow": follow, "size": size, "camera": camera, "karts": karts, "trail": trail}
+
+
+def topdown() -> None:
+    data = {}
+    for name, choice in TOP_TRACKS.items():
+        track = resolve_track(choice)
+        lv = track.levels
+        if lv is not None:  # on the ramps and the deck, and in the tunnel
+            spots = [lv.s_over - 25.0, lv.s_over - 4.0, lv.s_under - 20.0, lv.s_under - 4.0]
+        elif track.crossings:
+            spots = [track.crossings[0].s_a - 20.0, track.crossings[0].s_b - 20.0, 5.0, 300.0]
+        else:
+            spots = [5.0, 0.23 * track.length, 0.51 * track.length, 0.78 * track.length]
+        scenes = [top_scene(track, s, True, (320, 180)) for s in spots]
+        scenes += [top_scene(track, s, False, (320, 180)) for s in spots[::2]]
+        scenes += [top_scene(track, spots[1], k, (224, 180)) for k in (True, False)]
+        tiles = []
+        views = {}
+        for scene in scenes:
+            size = scene["size"]
+            view = views.get(size) or views.setdefault(size, TopDownView(track, size, pixel=True))
+            karts = [
+                (KartState(x, y, h), colour(ink), lift, drift, road)
+                for x, y, h, ink, lift, road, drift in scene["karts"]
+            ]
+            tile = pygame.Surface((320, 180))
+            target = tile.subsurface(pygame.Rect((0, 0), size))
+            view.draw(target, karts, scene["camera"], scene["follow"], scene["trail"])
+            scene["at"] = view.to_screen(*scene["camera"])
+            tiles.append(tile)
+        for scene in scenes:
+            scene["karts"] = [
+                [x, y, h, ink, lift, road, dataclasses.asdict(d) | {"params": None}]
+                for x, y, h, ink, lift, road, d in scene["karts"]
+            ]
+        view = views[(320, 180)]
+        data[name] = {"track": choice, "scenes": scenes}
+        base.write_png(f"topdown_{name}", sheet(tiles, 2))
+        base.write_png(f"map_{name}", view.follow_map.surface)
+    base.write_json("topdown", data)
+
+
+def colour(ink):
+    return tuple(int(c) for c in game_palette().rgb[ink])
+
+
+PARTS = {"bridge": bridge, "topdown": topdown}
 
 if __name__ == "__main__":
     pygame.display.init()
