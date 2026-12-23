@@ -14,7 +14,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use kart_core::rng::Rng;
 use kart_render::palette::{KART_RAMPS, rgb};
-use kart_render::rect::Rect;
 use kart_render::surface::Surface;
 use kart_train::policy::{Policy, SavedPolicy};
 use kart_train::run::RunPaths;
@@ -219,14 +218,7 @@ fn follow(name: &str) {
         let number = |i: usize| step[i].as_i64().unwrap() as i32;
         match text(0) {
             "frames" => menu.frames(number(1) as usize),
-            "snap" => {
-                pictures.push(menu.canvas.clone());
-                if name == "options" && pictures.len() == 4 {
-                    // From the last row of Python over the two new ones.
-                    menu.event(&Event::KeyDown(Key::Down));
-                    menu.event(&Event::KeyDown(Key::Down));
-                }
-            }
+            "snap" => pictures.push(menu.canvas.clone()),
             "key" => {
                 let key = key_named(text(1));
                 menu.event(&Event::KeyDown(key));
@@ -244,9 +236,7 @@ fn follow(name: &str) {
             other => panic!("unknown step {other}"),
         }
     }
-    // The rows of the sound are new.
-    let hole = (name == "options").then_some(Rect::new(30, 111, 260, 28));
-    sheet::assert_strip_around(&pictures, &format!("menu_{name}.png"), hole);
+    sheet::assert_strip(&pictures, &format!("menu_{name}.png"));
 }
 
 macro_rules! pictures {

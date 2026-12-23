@@ -10,3 +10,4 @@ pub mod paths;
 pub mod play;
 pub mod screens;
 pub mod sound;
+pub mod video;

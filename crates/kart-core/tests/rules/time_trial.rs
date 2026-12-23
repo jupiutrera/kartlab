@@ -500,3 +500,17 @@ fn physics_fingerprint() {
         }
     }
 }
+
+#[test]
+fn the_two_eights_keep_separate_records() {
+    let load = |name: &str| {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tracks");
+        kart_core::trackfile::load_track_file(&file.join(name)).expect("a valid track")
+    };
+    let (flat, bridge) = (load("ocho.json"), load("ocho_puente.json"));
+    assert_ne!(flat.name, bridge.name);
+    assert_ne!(
+        kart_core::timetrial::record_filename(&flat),
+        kart_core::timetrial::record_filename(&bridge)
+    );
+}

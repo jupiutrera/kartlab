@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use kart_core::env::EnvConfig;
 use kart_core::rng::Rng;
 use kart_train::config::{LrSchedule, TrainConfig};
-use kart_train::evaluate::{End, eval_tracks, evaluate};
+use kart_train::evaluate::{End, EvalResult, TrackResult, eval_tracks, evaluate};
 use kart_train::policy::{Policy, SavedPolicy};
 use kart_train::run::RunPaths;
 use kart_train::train::{Options, train};
@@ -222,4 +222,41 @@ fn a_policy_that_does_nothing_gets_stuck() {
         ..EnvConfig::default()
     };
     assert!(evaluate(&policy, &tracks, &blind, 1).is_err());
+}
+
+#[test]
+fn a_curriculum_stage_changes_the_tracks_only_from_its_step_on() {
+    let folder = Folder::new("curriculum");
+    let mut config = TrainConfig::parse(TINY).unwrap();
+    let policies = |config: &TrainConfig| {
+        let run = run(config, &folder, 1);
+        [300, 1024].map(|steps| SavedPolicy::load(&run.checkpoint(steps)).unwrap())
+    };
+    let plain = policies(&config);
+    let staged = format!("{TINY}curriculum: [{{from_steps: 500, track_width: [18, 18]}}]\n");
+    config.curriculum = TrainConfig::parse(&staged).unwrap().curriculum;
+    let changed = policies(&config);
+    assert_eq!(plain[0], changed[0]);
+    assert_ne!(plain[1], changed[1]);
+}
+
+#[test]
+fn the_best_policy_finishes_more_then_drives_further_then_laps_faster() {
+    let result = |success, progress, lap: f64| EvalResult {
+        tracks: vec![TrackResult {
+            track: "eval:1".to_owned(),
+            success,
+            laps: 3,
+            progress,
+            seconds: 3.0 * lap,
+            lap_times: vec![lap; 3],
+            end: End::Laps,
+        }],
+    };
+    let base = result(false, 0.5, 30.0);
+    assert!(result(true, 0.4, 40.0).is_better_than(&base));
+    assert!(result(false, 0.6, 40.0).is_better_than(&base));
+    assert!(result(false, 0.5, 29.0).is_better_than(&base));
+    assert!(!result(false, 0.5, 30.0).is_better_than(&base));
+    assert!(!result(false, 0.5, 31.0).is_better_than(&base));
 }

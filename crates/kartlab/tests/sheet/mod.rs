@@ -1,9 +1,12 @@
-//! Comparing frames with the strips of pictures recorded from the Python version.
+//! Comparing frames with strips of recorded pictures. They were painted by the Python version,
+//! except those of what it did not have (see `docs/tests-python-a-rust.md`).
+//!
+//! With `KARTLAB_RECORD=1` the strips that differ are written again instead of failing. Only for
+//! a change of the drawing that is wanted, and after looking at the pictures.
 
 use std::path::PathBuf;
 
 use kart_render::palette::{palette, rgb};
-use kart_render::rect::Rect;
 use kart_render::surface::Surface;
 use kart_render::{CANVAS_H, CANVAS_W};
 
@@ -20,11 +23,6 @@ pub fn palette_only(picture: &Surface) -> bool {
 /// Fail unless the frames, one under the other, are the golden picture `name`. What differs is
 /// left in `target/pictures/`: ours, and a copy with the wrong pixels in magenta.
 pub fn assert_strip(frames: &[Surface], name: &str) {
-    assert_strip_around(frames, name, None);
-}
-
-/// The same, but for a `hole` in every frame: what the Python version did not have.
-pub fn assert_strip_around(frames: &[Surface], name: &str, hole: Option<Rect>) {
     let mut ours = Surface::new(CANVAS_W, CANVAS_H * frames.len() as i32);
     for (picture, k) in frames.iter().zip(0..) {
         assert!(
@@ -48,12 +46,12 @@ pub fn assert_strip_around(frames: &[Surface], name: &str, hole: Option<Rect>) {
         .zip(&theirs.pixels)
         .enumerate()
         .filter_map(|(at, (a, b))| (a != b).then_some(at))
-        .filter(|&at| {
-            let (x, y) = (at as i32 % CANVAS_W, at as i32 / CANVAS_W % CANVAS_H);
-            hole.is_none_or(|hole| !hole.contains((x, y)))
-        })
         .collect();
     if wrong.is_empty() {
+        return;
+    }
+    if std::env::var_os("KARTLAB_RECORD").is_some() {
+        ours.save_png(&golden).expect("the picture can be written");
         return;
     }
     let shown = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))

@@ -66,10 +66,10 @@ jobs:
       - name: Instalar Rust
         run: rustup toolchain install
 
-      # El sonido compila contra ALSA en Linux
-      - name: Instalar ALSA
+      # El sonido compila contra ALSA y los tests de vídeo usan ffmpeg
+      - name: Instalar ALSA y ffmpeg
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev ffmpeg
 
       - name: Formato
         run: cargo fmt --check
