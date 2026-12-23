@@ -333,6 +333,22 @@ fn keys_switch_tracks_cameras_views_and_modes() {
 }
 
 #[test]
+fn with_a_player_the_3d_view_says_it_is_loading_and_nothing_moves_meanwhile() {
+    let folder = Folder::new();
+    let mut options = DriveOptions::new(track("harbor"));
+    options.autopilot = true;
+    let screen = DriveScreen::with_records(RecordStore::new(folder.path()), options);
+    let screen = Rc::new(RefCell::new(screen));
+    let mut stage = Stage::new(Box::new(Shared(screen.clone())), true);
+    stage.frames(1);
+    assert!(screen.borrow().game().is_none());
+    assert_eq!(screen.borrow().racer().time, 0.0);
+    stage.frames(2);
+    assert!(screen.borrow().game().is_some());
+    assert!(screen.borrow().racer().time > 0.0);
+}
+
+#[test]
 fn restarting_goes_back_to_the_line_and_escape_leaves() {
     let folder = Folder::new();
     let mut s = harbor_drive(&folder, |o| o.autopilot = true);

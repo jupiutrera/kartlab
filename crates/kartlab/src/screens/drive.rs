@@ -163,6 +163,10 @@ pub struct DriveScreen {
     /// The last message and since when; `None` until a frame shows it.
     message: Option<(String, Option<f64>)>,
     stepper: Stepper,
+    /// The loading notice is on screen: the 3D view is built on the next frame.
+    loading: bool,
+    /// The time since the last frame was spent building, not driving.
+    built: bool,
     help: Option<Surface>,
     previous_title: Option<String>,
 }
@@ -208,6 +212,8 @@ impl DriveScreen {
             ghost: None,
             message: None,
             stepper: Stepper::default(),
+            loading: false,
+            built: false,
             help: None,
             previous_title: None,
             track: track.clone(),
@@ -302,7 +308,6 @@ impl DriveScreen {
         self.trial = self.new_trial();
         self.game = None;
         self.above = None;
-        self.build_view();
         self.restart();
         self.announce_trial();
     }
@@ -323,18 +328,31 @@ impl DriveScreen {
             .then(|| TimeTrial::new(self.track.clone(), self.store.clone()))
     }
 
-    /// Build the view in use, if it is not there yet.
-    fn build_view(&mut self) {
+    /// Build the view in use, if it is not there yet. The 3D one takes long enough (100 to
+    /// 250 ms) to say so first: false while the loading notice is up.
+    fn build_view(&mut self, canvas: &mut Surface, ctx: &Context) -> bool {
         if self.from_above {
             self.above.get_or_insert_with(|| Above {
                 view: TopDownView::new(&self.track, (CANVAS_W, CANVAS_H)),
                 hud: Hud::new(&self.track),
             });
         } else if self.game.is_none() {
+            if ctx.interactive && !self.loading {
+                self.loading = true;
+                canvas.fill(rgb(ui::NIGHT));
+                Text::new(&format!("Cargando {}…", self.track.name))
+                    .ink(ui::TEXT)
+                    .center()
+                    .draw(canvas, CANVAS_W / 2, 86);
+                return false;
+            }
             let mut game = GameView::new(self.track.clone(), self.camera, self.variant);
             game.diagnostics = self.diagnostics;
             self.game = Some(game);
+            self.built = true;
         }
+        self.loading = false;
+        true
     }
 
     fn restart(&mut self) {
@@ -851,20 +869,17 @@ impl DriveScreen {
                 let seed = sample_train_seed(&mut self.rng);
                 self.change_track(train_track(seed, &TrackParams::default()));
             }
-            Key::Char('c') => match &mut self.game {
-                Some(game) if !self.from_above => {
-                    self.camera = self.camera.next();
+            Key::Char('c') if self.from_above => self.follow = !self.follow,
+            Key::Char('c') => {
+                self.camera = self.camera.next();
+                if let Some(game) = &mut self.game {
                     game.set_camera(self.camera);
                 }
-                _ => self.follow = !self.follow,
-            },
-            Key::Char('t') => {
-                self.from_above = !self.from_above;
-                self.build_view();
             }
-            Key::Char('v') => {
+            Key::Char('t') => self.from_above = !self.from_above,
+            Key::Char('v') if !self.from_above || self.game.is_some() => {
+                self.variant = self.variant.next();
                 if let Some(game) = &mut self.game {
-                    self.variant = self.variant.next();
                     game.world.set_variant(self.variant);
                 }
             }
@@ -929,10 +944,15 @@ impl Activity for DriveScreen {
     }
 
     fn frame(&mut self, canvas: &mut Surface, ctx: &mut Context) {
+        // What the last frame spent building is not time to catch up with.
+        let late = std::mem::take(&mut self.built);
+        if !self.build_view(canvas, ctx) {
+            return;
+        }
         if !self.paused {
             // Without a player a frame is exactly one step.
             let steps = if ctx.interactive {
-                self.stepper.steps(ctx.dt)
+                self.stepper.steps(if late { DT } else { ctx.dt })
             } else {
                 1
             };
