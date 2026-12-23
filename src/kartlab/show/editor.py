@@ -52,9 +52,11 @@ from kartlab.render.palette import Ink
 from kartlab.sim.levels import bridge_reach, deck_half_length, tunnel_half_length
 from kartlab.sim.track import find_crossings
 from kartlab.sim.trackedit import (
+    centerline,
     declare_crossing,
     flip_over,
     follow_crossings,
+    free_crossings,
     remove_crossing,
     toggle_bridge,
 )
@@ -905,9 +907,11 @@ class EditorApp:
         if button == 2 or (button == 1 and self.space_down):
             self._drag = {"kind": "pan", "last": pos}
             return
-        if button == 3:
-            corner = self.pick_corner(pos)
-            if corner is not None:
+        if button == 3:  # the same thing a left click would choose is removed
+            crossing = self.pick_crossing(pos)
+            if crossing is not None:
+                self.remove_crossing(crossing)
+            elif (corner := self.pick_corner(pos)) is not None:
                 self.delete_corner(corner)
             return
         if button != 1:
@@ -1038,7 +1042,13 @@ class EditorApp:
         if near is None:  # C: the first cut the design shows, or the one under the notice
             near = next((i.points[0] for i in self.analysis.issues if i.is_cut and i.points), None)
         if not self.model.declare_crossing(near, time.perf_counter()):
-            self.say("El circuito no se corta consigo mismo", "warn")
+            if centerline(self.spec) is None:  # no road yet: nobody knows where it cuts
+                why = "Corrige antes los otros problemas"
+            elif self.spec.crossings and not free_crossings(self.spec):
+                why = "Todos los cortes ya son cruces"
+            else:
+                why = "El circuito no se corta consigo mismo"
+            self.say(why, "warn")
             return False
         self.sel_cross, self.selected = len(self.spec.crossings) - 1, None
         self.changed()
@@ -1074,10 +1084,7 @@ class EditorApp:
     def _over_name(over: str) -> str:
         return "primera" if over == "first" else "segunda"
 
-    def remove_selected_crossing(self) -> None:
-        k = self.sel_cross
-        if k is None:
-            return
+    def remove_crossing(self, k: int) -> None:
         self.model.remove_crossing(k, time.perf_counter())
         self.sel_cross = None
         self.changed()
@@ -1134,9 +1141,12 @@ class EditorApp:
         elif ctrl and key == pygame.K_y:
             self.redo()
         elif key in (pygame.K_DELETE, pygame.K_BACKSPACE):
-            over_corner = self.hover is not None and self.hover[0] == "corner"
-            if self.sel_cross is not None and not over_corner:
-                self.remove_selected_crossing()
+            under = self.hover[0] if self.hover else None
+            over_corner = under == "corner"
+            # What is under the pointer first, then whatever is chosen.
+            crossing = self.hover[1] if under == "crossing" else self.sel_cross
+            if crossing is not None and not over_corner:
+                self.remove_crossing(crossing)
                 return
             index = self.hover[1] if over_corner else self.selected
             if index is not None:

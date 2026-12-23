@@ -286,6 +286,36 @@ def test_supr_over_a_corner_still_deletes_the_corner(make_app):
     assert len(app.spec.crossings) == 1
 
 
+def test_a_right_click_on_the_x_removes_the_crossing(make_app):
+    app = make_app(EIGHT)
+    corners = app.spec.corners
+    app.on_mouse_down(px(app, *app.spec.crossings[0]), 3, NO_MODS)
+    assert app.spec.crossings == () and app.spec.corners == corners
+
+
+def test_supr_over_the_x_removes_the_crossing_not_the_chosen_corner(make_app):
+    app = make_app(EIGHT)
+    corners = app.spec.corners
+    click(app, corner_px(app, 1))
+    app.on_mouse_motion(px(app, *app.spec.crossings[0]), NO_MODS)
+    key(app, pygame.K_DELETE)
+    assert app.spec.crossings == () and app.spec.corners == corners
+
+
+def test_c_does_not_say_there_is_no_cut_when_there_is_one(make_app):
+    done = make_app(EIGHT)  # its only cut is declared
+    key(done, pygame.K_c)
+    assert done.message == "Todos los cortes ya son cruces"
+    broken = drawn_eight(make_app)  # it cuts itself, but no road can be built to say where
+    broken.model.set_radius(0, 500.0)
+    broken.model.move_corner(1, *broken.spec.corners[0][:2])
+    broken.changed()
+    broken.settle()
+    assert broken.analysis.points is None
+    key(broken, pygame.K_c)
+    assert broken.message == "Corrige antes los otros problemas"
+
+
 # -- moving corners ------------------------------------------------------------------------------
 
 
