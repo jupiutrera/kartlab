@@ -13,10 +13,10 @@ Escrito la noche del 23 de diciembre de 2026. El usuario pidió hacerlo todo sin
 
 ## A. Base del dibujo (`crates/kart-render`)
 
-- [ ] A1. Superficie de 320×180 con las primitivas que se usan de pygame: rellenar, copiar, copiar con color transparente, suma de luz, línea, líneas, polígono, círculo y elipse. Idénticas píxel a píxel.
-- [ ] A2. Paleta, tablas de niebla y variantes de luz.
-- [ ] A3. Letra de píxel, piezas de interfaz y letras grandes.
-- [ ] A4. Cámaras y proyección.
+- [x] A1. Superficie de 320×180 con las primitivas que se usan de pygame: rellenar, copiar, copiar con color transparente, suma de luz, línea, líneas, polígono, círculo y elipse. Idénticas píxel a píxel.
+- [x] A2. Paleta, tablas de niebla y variantes de luz.
+- [x] A3. Letra de píxel, piezas de interfaz y letras grandes.
+- [x] A4. Cámaras y proyección.
 
 ## B. Fase 3: el juego
 
