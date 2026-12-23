@@ -187,6 +187,11 @@ impl GameView {
         }
     }
 
+    /// Stop showing a part that is no longer drawn.
+    pub fn forget_time(&mut self, name: &str) {
+        self.timings.retain(|(known, _)| *known != name);
+    }
+
     pub fn timings(&self) -> &[(&'static str, f64)] {
         &self.timings
     }
