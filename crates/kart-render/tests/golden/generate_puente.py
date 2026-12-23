@@ -3,7 +3,7 @@
 
 Run from the root of the repository, with all the parts or only some:
 
-    uv run python crates/kart-render/tests/golden/generate_puente.py [bridge] [topdown]
+    uv run python crates/kart-render/tests/golden/generate_puente.py [bridge] [topdown] [gallery]
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ from kartlab.render.floor import Projection
 from kartlab.render.palette import game_palette
 from kartlab.render.scene import SUN
 from kartlab.render.topdown import TopDownView
+from kartlab.show import gallery
 from kartlab.sim.drift import DriftState
 from kartlab.sim.kart import KartState
 from kartlab.sim.tracksets import resolve_track
@@ -255,7 +256,17 @@ def colour(ink):
     return tuple(int(c) for c in game_palette().rgb[ink])
 
 
-PARTS = {"bridge": bridge, "topdown": topdown}
+# -- the gallery of tracks -------------------------------------------------------------------
+
+
+def gallery_picture() -> None:
+    out = base.REPO / "crates" / "kartlab" / "tests" / "golden" / "gallery.png"
+    gallery.main(["--showcase", "--out", str(out)])
+    pygame.display.init()
+    pygame.display.set_mode((320, 180))
+
+
+PARTS = {"bridge": bridge, "topdown": topdown, "gallery": gallery_picture}
 
 if __name__ == "__main__":
     pygame.display.init()
