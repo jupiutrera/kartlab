@@ -9,7 +9,7 @@ use kart_render::rect::Rect;
 use kart_render::surface::Surface;
 use kart_render::ui::{self, Text, rgb};
 
-use super::overlays::format_steps;
+use crate::play::drivers::format_steps;
 
 /// One line of metrics.csv, by column name.
 pub type MetricsRow = HashMap<String, f64>;

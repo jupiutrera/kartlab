@@ -12,6 +12,8 @@ use kart_render::palette::kart_ink;
 use kart_render::rect::Rect;
 use kart_render::surface::Surface;
 use kart_render::ui::{self, Icon, Text, ease_out, rgb};
+
+use crate::play::drivers::format_steps;
 use kart_render::{CANVAS_H, CANVAS_W};
 
 use super::chart::{MetricsRow, RewardChart};
@@ -25,17 +27,6 @@ const MONTHS: [&str; 12] = [
 pub fn ease_in_out(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     3.0 * t * t - 2.0 * t * t * t
-}
-
-/// Training steps in short: `512`, `20k`, `1,2M`.
-pub fn format_steps(steps: u64) -> String {
-    if steps >= 1_000_000 {
-        ui::comma(&format!("{:.1}M", steps as f64 / 1_000_000.0))
-    } else if steps >= 1000 {
-        format!("{}k", steps / 1000)
-    } else {
-        steps.to_string()
-    }
 }
 
 /// A version of the AI as the player knows it.

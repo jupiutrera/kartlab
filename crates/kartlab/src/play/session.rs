@@ -5,8 +5,9 @@
 //! around them.
 
 use kart_core::kart::DT;
+use kart_render::ui::fmt_clock;
 
-use super::{Banner, format_time};
+use super::Banner;
 
 pub const TRIAL_LAPS: u32 = 3;
 /// 3 s at 60 steps per second.
@@ -151,20 +152,20 @@ impl TrialSession {
                 } else {
                     ("", Row::Lap)
                 };
-                let time = format_time(Some(lap));
+                let time = fmt_clock(Some(lap));
                 (format!("Vuelta {}  {time}{mark}", i + 1), row)
             })
             .collect();
         rows.push((
-            format!("Total  {}", format_time(Some(self.total()))),
+            format!("Total  {}", fmt_clock(Some(self.total()))),
             Row::Total,
         ));
         rows.push(if !self.valid {
             ("Sin récord con piloto automático".into(), Row::Dim)
         } else if self.new_record {
-            (format!("Nuevo récord {}", format_time(best)), Row::Record)
+            (format!("Nuevo récord {}", fmt_clock(best)), Row::Record)
         } else if record.is_some() {
-            (format!("Récord {}", format_time(record)), Row::Dim)
+            (format!("Récord {}", fmt_clock(record)), Row::Dim)
         } else {
             ("Sin récord".into(), Row::Dim)
         });

@@ -1,0 +1,44 @@
+//! What every subcommand with a window has in common: its options, and opening a screen in the
+//! window or, for captures and checks, without one.
+
+use std::path::PathBuf;
+
+use clap::Args;
+use kartlab::app::{Activity, Stage, WindowState, window};
+
+#[derive(Args, Clone, Debug, Default)]
+pub struct WindowOptions {
+    /// Píxeles de ventana por píxel de juego (por defecto, los que quepan)
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..=16))]
+    pub scale: Option<u32>,
+    /// Pantalla completa
+    #[arg(long)]
+    pub fullscreen: bool,
+    /// Sin ventana: dibuja N fotogramas y sale (para capturas y pruebas)
+    #[arg(long, value_name = "N")]
+    pub frames: Option<usize>,
+    /// Guarda el último fotograma de --frames en este PNG
+    #[arg(long, value_name = "PNG", requires = "frames")]
+    pub screenshot: Option<PathBuf>,
+}
+
+/// Show `activity` until it closes, or paint the frames asked for.
+pub fn show(activity: Box<dyn Activity>, options: &WindowOptions) -> Result<(), String> {
+    let Some(frames) = options.frames else {
+        let wishes = WindowState {
+            scale: options.scale,
+            fullscreen: options.fullscreen,
+            ..WindowState::default()
+        };
+        return window::run(activity, wishes);
+    };
+    let mut stage = Stage::new(activity, false);
+    stage.frames(frames);
+    match &options.screenshot {
+        Some(path) => stage
+            .canvas
+            .save_png(path)
+            .map_err(|error| format!("No se pudo guardar {}: {error}", path.display())),
+        None => Ok(()),
+    }
+}

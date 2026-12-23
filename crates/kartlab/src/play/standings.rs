@@ -11,10 +11,11 @@ use kart_core::kart::{DT, KartParams};
 use kart_core::race::{Racer, Start};
 use kart_core::track::Track;
 use kart_render::palette::KART_RAMPS;
+use kart_render::ui::fmt_clock;
 
+use super::Banner;
 use super::drivers::{PolicyDriver, Version};
 use super::session::{COUNTDOWN_FRAMES, RESULTS_DELAY};
-use super::{Banner, format_time};
 
 pub const DEFAULT_LAPS: u32 = 3;
 pub const DEFAULT_RIVALS: usize = 2;
@@ -181,13 +182,13 @@ pub fn result_lines(entrants: &[Entrant]) -> Vec<(String, bool)> {
         .map(|(place, i)| {
             let e = &entrants[i];
             let total = match e.finish_time {
-                Some(time) => format_time(Some(time)),
+                Some(time) => fmt_clock(Some(time)),
                 None => format!(
                     "faltan {:.0} m",
                     (e.length * f64::from(e.laps) - e.distance).max(0.0)
                 ),
             };
-            let best = format_time(e.best_lap());
+            let best = fmt_clock(e.best_lap());
             let text = format!("{}º  {}  {total}  mejor {best}", place + 1, e.name);
             (text, e.human)
         })

@@ -1,0 +1,9 @@
+//! The screens of the program: what the player sees and does. Each one is an
+//! [`Activity`](crate::app::Activity) with the options it is opened with.
+//!
+//! The menu opens the others on top of itself; the command line opens any of them directly.
+
+pub mod drive;
+pub mod live;
+pub mod menu;
+pub mod viewer;

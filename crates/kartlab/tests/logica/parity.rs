@@ -65,7 +65,7 @@ fn check_drive(name: &str, cap: Option<f64>, in_place: bool, slot: Option<(f64, 
                 throttle,
                 driver.throttle(),
                 driver.race_distance(),
-                *driver.values.back().unwrap(),
+                *driver.values.last().unwrap(),
             ];
             let row = samples.next().unwrap().as_array().unwrap();
             for (k, (got, expected)) in got.into_iter().zip(row).enumerate() {
@@ -101,8 +101,8 @@ fn check_drive(name: &str, cap: Option<f64>, in_place: bool, slot: Option<(f64, 
     let trail = expected["trail"].as_array().unwrap();
     assert_eq!(driver.trail.len(), trail.len());
     for (got, expected) in driver.trail.iter().zip(trail) {
-        close(got[0], &expected[0], 1e-5, "trail");
-        close(got[1], &expected[1], 1e-5, "trail");
+        close(got.0, &expected[0], 1e-5, "trail");
+        close(got.1, &expected[1], 1e-5, "trail");
     }
 }
 

@@ -1,6 +1,5 @@
 //! Karts driven by a trained policy, one physics step at a time: the screens and the videos.
 
-use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -9,8 +8,11 @@ use kart_core::env::{EnvConfig, KartEnv};
 use kart_core::kart::DT;
 use kart_core::race::{Racer, Start};
 use kart_core::track::Track;
+use kart_render::visual::KartVisual;
 use kart_train::network::Activations;
 use kart_train::policy::SavedPolicy;
+
+use crate::panels::brain::BrainData;
 
 /// Stuck or off the track this long: back to the start line (s).
 pub const RESTART_SECONDS: f64 = 3.0;
@@ -23,8 +25,6 @@ const CONTACT_HOLD: f64 = 1.0;
 /// ...but never more than this in one episode of bumps (s).
 const CONTACT_FREEZE_MAX: f64 = 3.0;
 const TRAIL_LENGTH: usize = 14;
-/// The colour of a kart in the top-down view.
-pub const KART_COLOR: u32 = 0x00FF_9C2C;
 
 /// `512`, `20k`, `1,2M`.
 pub fn format_steps(steps: u64) -> String {
@@ -84,8 +84,7 @@ pub enum Event {
 pub struct PolicyDriver {
     pub version: Version,
     pub env: KartEnv,
-    /// Colour in the top-down view, and in the 3D view (an index of the kart ramps).
-    pub color: u32,
+    /// Its colour, an index of the kart ramps.
     pub ramp: usize,
     pub best_lap: Option<f64>,
     pub restarts: i32,
@@ -97,11 +96,12 @@ pub struct PolicyDriver {
     pub origin: f64,
     /// Race time before which other karts do not touch it (s).
     pub no_contact_until: f64,
-    pub trail: VecDeque<[f64; 2]>,
+    /// Where it has been, newest first.
+    pub trail: Vec<(f64, f64)>,
     /// The observation the policy last acted on (empty before the first decision).
     pub last_obs: Vec<f32>,
     /// V(s) at each decision while tracking is on, about `VALUE_SECONDS` long.
-    pub values: VecDeque<f64>,
+    pub values: Vec<f64>,
     tracking: bool,
     acts: Activations,
     /// The throttle actually applied, after the limiter.
@@ -140,7 +140,6 @@ impl PolicyDriver {
             version,
             repeat: config.action_repeat,
             env: KartEnv::new(config, Some(track), 0)?,
-            color: KART_COLOR,
             ramp: 0,
             best_lap: None,
             restarts: 0,
@@ -148,9 +147,9 @@ impl PolicyDriver {
             restart_in_place: false,
             origin: 0.0,
             no_contact_until: 0.0,
-            trail: VecDeque::with_capacity(TRAIL_LENGTH),
+            trail: Vec::with_capacity(TRAIL_LENGTH),
             last_obs: Vec::new(),
-            values: VecDeque::new(),
+            values: Vec::new(),
             tracking: false,
             acts: Activations::default(),
             throttle: 0.0,
@@ -271,7 +270,7 @@ impl PolicyDriver {
         self.steps += 1;
         if self.steps.is_multiple_of(6) {
             self.trail.truncate(TRAIL_LENGTH - 1);
-            self.trail.push_front([racer.kart.x, racer.kart.y]);
+            self.trail.insert(0, (racer.kart.x, racer.kart.y));
         }
 
         if racer.progress.distance > self.best_distance + 1.0 {
@@ -311,6 +310,35 @@ impl PolicyDriver {
         Some(Event::Restart)
     }
 
+    /// Decisions in a full history of V(s).
+    fn value_samples(&self) -> usize {
+        ((VALUE_SECONDS * 60.0 / self.repeat as f64).round_ties_even() as usize).max(2)
+    }
+
+    /// How to draw its kart, in its colour.
+    pub fn visual(&self) -> KartVisual {
+        let racer = self.racer();
+        KartVisual {
+            kart: racer.kart,
+            ramp: self.ramp,
+            on_grass: racer.on_grass(),
+            throttle: self.throttle,
+            trail: self.trail.clone(),
+            ground: racer.level_z(),
+            ..KartVisual::default()
+        }
+    }
+
+    /// What the brain panel shows of it.
+    pub fn brain(&self) -> BrainData<'_> {
+        BrainData {
+            observation: (!self.last_obs.is_empty()).then_some(self.last_obs.as_slice()),
+            action: (self.action[0], self.action[1]),
+            values: Some(&self.values),
+            samples: self.value_samples(),
+        }
+    }
+
     fn decide(&mut self) {
         self.last_obs.resize(self.env.config.observation_len(), 0.0);
         self.env.observe(&mut self.last_obs);
@@ -321,11 +349,10 @@ impl PolicyDriver {
             .act(&self.last_obs, &mut self.acts);
         if self.tracking {
             let value = self.version.value(&self.last_obs, &mut self.acts);
-            let room = (VALUE_SECONDS * 60.0 / self.repeat as f64).round_ties_even() as usize;
-            if self.values.len() == room.max(2) {
-                self.values.pop_front();
+            if self.values.len() == self.value_samples() {
+                self.values.remove(0);
             }
-            self.values.push_back(value);
+            self.values.push(value);
         }
         self.action = self.env.hold_action(action);
     }

@@ -19,6 +19,7 @@ use kartlab::panels::chart::{MetricsReader, MetricsRow, RewardChart};
 use kartlab::panels::overlays::{self, HelpRow, Standing};
 use kartlab::panels::racehud::{self, Results};
 use kartlab::panels::title::{MenuEntry, TitleScreen, veil};
+use kartlab::play::drivers::format_steps;
 use sheet::{assert_strip, frame};
 
 fn harbor() -> std::sync::Arc<Track> {
@@ -383,7 +384,6 @@ fn data<'a>(
         action,
         values,
         samples: 150,
-        in_reward_units: true,
     }
 }
 
@@ -601,7 +601,7 @@ fn versions_runs_and_settings_are_named_in_spanish() {
         (999_999, "999k", "999k pasos", "999.999"),
         (1_200_000, "1,2M", "1,2M pasos", "1.200.000"),
     ] {
-        assert_eq!(overlays::format_steps(steps), short);
+        assert_eq!(format_steps(steps), short);
         assert_eq!(overlays::version_name(steps), name);
         assert_eq!(overlays::count_steps(steps), count);
     }

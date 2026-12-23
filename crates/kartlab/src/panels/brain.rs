@@ -19,8 +19,8 @@ use kart_render::rect::Rect;
 use kart_render::surface::Surface;
 use kart_render::ui::{self, Text, ease_out, rgb};
 
-/// Seconds of history of V(s) the chart shows.
-pub const VALUE_SECONDS: f64 = 10.0;
+use crate::play::drivers::VALUE_SECONDS;
+
 const SLIDE_SECONDS: f64 = 0.35;
 /// Guide arcs of the fan, besides the range itself (m).
 const RING_METERS: [f64; 2] = [10.0, 30.0];
@@ -66,8 +66,6 @@ pub struct BrainData<'a> {
     pub values: Option<&'a [f64]>,
     /// How many values a full history holds (the width of the chart).
     pub samples: usize,
-    /// Whether V(s) is in the units of the reward.
-    pub in_reward_units: bool,
 }
 
 /// Which edge the panel comes from.

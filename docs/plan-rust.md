@@ -20,12 +20,12 @@ Escrito la noche del 23 de diciembre de 2026. El usuario pidió hacerlo todo sin
 
 ## B. Fase 3: el juego
 
-- [ ] B1. Mundo: suelo, textura, cielo, sprites, chispas y escena.
-- [ ] B2. Puente y túnel.
-- [ ] B3. Vista cenital.
-- [ ] B4. HUD, vista del juego, paneles, gráfica de recompensa, vista cerebro, HUD de carrera y pantalla de título.
+- [x] B1. Mundo: suelo, textura, cielo, sprites, chispas y escena.
+- [x] B2. Puente y túnel.
+- [x] B3. Vista cenital.
+- [x] B4. HUD, vista del juego, paneles, gráfica de recompensa, vista cerebro, HUD de carrera y pantalla de título.
 - [ ] B5. Ventana sin GPU, teclado, ratón, escala entera, pantalla completa y modo sin ventana para capturas y tests.
-- [ ] B6. Contrarreloj con los récords guardados de Python, ajustes, conductores, versiones, reglas de carrera y lanzamiento de entrenamientos.
+- [x] B6. Contrarreloj con los récords guardados de Python, ajustes, conductores, versiones, reglas de carrera y lanzamiento de entrenamientos.
 - [ ] B7. Conducir a mano, con derrape, fantasma y vista cenital.
 - [ ] B8. Menú principal y todas sus pantallas.
 - [ ] B9. Visor: título, ver a la IA, carrera de versiones, progresión y carrera contra la IA.
