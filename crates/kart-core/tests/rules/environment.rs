@@ -254,3 +254,120 @@ fn the_start_line_sits_inside_a_straight() {
         );
     }
 }
+
+#[test]
+fn progress_pays_per_metre_and_going_backwards_costs_the_same() {
+    let mut env = env(endless());
+    let walk = |env: &mut KartEnv, from: f64, step: f64, count: u32| -> f64 {
+        place(env, from);
+        env.step(STILL);
+        (1..=count)
+            .map(|k| {
+                place(env, from + f64::from(k) * step);
+                env.step(STILL).reward
+            })
+            .sum()
+    };
+    let forward = walk(&mut env, 0.0, 1.5, 40);
+    assert!((forward - 0.1 * 60.0).abs() < 1e-6, "{forward}");
+    env.reset(None).unwrap();
+    let back = walk(&mut env, 200.0, -1.0, 20);
+    assert!((back + 0.1 * 20.0).abs() < 1e-6, "{back}");
+}
+
+#[test]
+fn jerky_steering_costs_a_little() {
+    let mut env = env(endless());
+    let smooth: f64 = (0..10).map(|_| env.step([0.5, 0.0]).reward).sum();
+    env.reset(None).unwrap();
+    let jerky: f64 = (0..10)
+        .map(|k| env.step([if k % 2 == 0 { 1.0 } else { -1.0 }, 0.0]).reward)
+        .sum();
+    assert!((smooth + 0.025 * 0.25).abs() < 1e-9, "{smooth}");
+    assert!((jerky + 0.025 * 37.0).abs() < 1e-9, "{jerky}");
+}
+
+#[test]
+fn how_far_off_the_road_ends_an_episode_is_an_option() {
+    let end_at = |tolerance| {
+        let mut env = env(EnvConfig {
+            off_track_tolerance: tolerance,
+            ..endless()
+        });
+        assert!((0..600).any(|_| env.step([1.0, 1.0]).terminated));
+        env.racer.position.lateral.abs()
+    };
+    assert!(end_at(0.0) < end_at(3.0));
+    let mut rolling = env(EnvConfig {
+        terminate_off_track: false,
+        ..endless()
+    });
+    let results: Vec<StepResult> = (0..600).map(|_| rolling.step([1.0, 1.0])).collect();
+    assert!(results.iter().all(|r| !r.terminated && !r.truncated));
+    assert!(results.iter().filter(|r| r.off_track).count() > 10);
+}
+
+#[test]
+fn on_the_line_the_agent_sees_the_edges_the_road_ahead_and_its_last_command() {
+    let mut env = env(endless());
+    let mut seen = vec![0.0_f32; env.config.observation_len()];
+    assert_eq!(seen.len(), 18);
+    env.observe(&mut seen);
+    assert_eq!(seen[5], 1.0); // straight ahead: nothing within range
+    assert!((seen[0] - seen[10]).abs() < 0.02);
+    assert_eq!(seen[11..], [0.0, seen[12], seen[13], 0.0, 0.0, 0.0, 0.0]);
+    assert!(seen[12].abs() < 1e-3 && seen[13] > 0.999);
+    env.step([0.3, -0.7]);
+    env.observe(&mut seen);
+    assert_eq!(seen[14..16], [0.3, -0.7]);
+}
+
+#[test]
+fn random_starts_spread_over_the_track_and_new_ranges_apply_to_the_next_episode() {
+    let mut spread = env(EnvConfig::default());
+    let places: Vec<f64> = (0..20)
+        .map(|_| {
+            spread.reset(None).unwrap();
+            spread.racer.position.s
+        })
+        .collect();
+    let (low, high) = places
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(l, h), &s| (l.min(s), h.max(s)));
+    assert!(high - low > spread.racer.track.length / 2.0);
+
+    let mut random = KartEnv::new(EnvConfig::default(), None, 0).unwrap();
+    random.config.track_width = (16.0, 16.0);
+    random.reset(None).unwrap();
+    assert_eq!(random.racer.track.width, 16.0);
+}
+
+#[test]
+fn a_configuration_that_means_nothing_is_refused() {
+    for wrong in [
+        EnvConfig {
+            action_repeat: 0,
+            ..EnvConfig::default()
+        },
+        EnvConfig {
+            track_width: (16.0, 12.0),
+            ..EnvConfig::default()
+        },
+    ] {
+        assert!(KartEnv::new(wrong, None, 0).is_err());
+    }
+}
+
+#[test]
+fn a_lap_of_the_figure_eight_pays_its_distance_and_one_bonus() {
+    let config = EnvConfig {
+        max_laps: Some(1),
+        steer_change_penalty: 0.0,
+        ..endless()
+    };
+    let mut env = KartEnv::new(config, Some(crate::track_file("ocho.json")), 0).unwrap();
+    let results = drive(&mut env);
+    assert_eq!(env.racer.laps(), 1);
+    let expected = 0.1 * env.racer.progress.distance + 10.0;
+    assert!((total(&results) - expected).abs() < 1e-6);
+}

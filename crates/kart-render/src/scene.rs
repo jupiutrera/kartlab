@@ -1119,6 +1119,37 @@ mod tests {
     }
 
     #[test]
+    fn on_a_bridge_a_drift_sparks_at_deck_height_and_marks_nothing_below() {
+        let mut world = world();
+        let deck = 3.0;
+        let mut kart = kart_at(world.track(), 400.0);
+        let (s, c) = kart.heading.sin_cos();
+        // Fast ahead and sliding sideways.
+        (kart.vx, kart.vy) = (c * 20.0 - s * 5.0, s * 20.0 + c * 5.0);
+        let drift = DriftState {
+            active: true,
+            direction: 1.0,
+            time: 1.5,
+            ..DriftState::default()
+        };
+        let before = world.texture.base().texels.clone();
+        for _ in 0..40 {
+            world.update_effects(
+                &[KartVisual {
+                    kart,
+                    drift: Some(drift),
+                    ground: deck,
+                    ..KartVisual::default()
+                }],
+                DT,
+            );
+        }
+        assert!(!world.particles.items.is_empty());
+        assert!(world.particles.items.iter().all(|p| p.z >= deck - 0.01));
+        assert!(world.texture.base().texels == before);
+    }
+
+    #[test]
     fn a_lifted_kart_rises_and_its_shadow_stays_fainter_on_the_floor() {
         let mut world = world();
         let kart = kart_at(world.track(), 100.0);
