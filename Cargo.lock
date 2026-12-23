@@ -734,6 +734,7 @@ dependencies = [
  "kart-train",
  "serde",
  "serde_json",
+ "serde_yaml_ng",
  "softbuffer",
  "winit",
 ]

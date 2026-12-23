@@ -5,6 +5,7 @@ mod contact;
 mod crossings;
 mod environment;
 mod kart;
+mod time_trial;
 mod tracks;
 
 use std::path::Path;
