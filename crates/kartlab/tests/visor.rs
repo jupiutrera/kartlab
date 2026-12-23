@@ -736,8 +736,53 @@ fn every_kart_is_drawn_at_the_height_of_its_road() {
     });
     let grounds: Vec<f64> = viewer.get().karts().iter().map(|k| k.ground).collect();
     assert_eq!(grounds, [levels.deck_height; 3]);
+    // One on the deck and one in the tunnel under it never touch.
+    viewer.race(|race| {
+        for driver in &mut race.drivers {
+            driver.env.racer.reset(start(levels.s_under));
+        }
+        let before = race.human.kart;
+        race.bump(500.0);
+        assert_eq!(race.human.kart, before);
+    });
     viewer.race(|race| race.human.reset(start(levels.s_under)));
     assert_eq!(viewer.get().karts()[0].ground, 0.0);
+}
+
+#[test]
+fn the_standings_work_all_the_way_round_a_circuit_with_a_bridge() {
+    let run = run("lap");
+    let mut viewer = Viewer::open(ViewerOptions {
+        track: track_file("ocho_puente.json"),
+        versus: RaceOptions {
+            laps: 1,
+            rivals: 3,
+            difficulty: DIFFICULTIES[0],
+            ..options(&run, None).versus
+        },
+        ..options(&run, Some(Mode::Versus))
+    });
+    viewer.frames(5);
+    viewer.race(|race| race.autopilot_on = true);
+    let distances =
+        |race: &mut HumanRace| -> Vec<f64> { race.entrants.iter().map(|e| e.distance).collect() };
+    let mut before = viewer.race(distances);
+    let mut over = false;
+    for _ in 0..900 {
+        viewer.frames(10);
+        over |= viewer.race(|race| race.human.level_z()) > 3.0;
+        let now = viewer.race(distances);
+        for (ai, (now, before)) in now.iter().zip(&before).enumerate().skip(1) {
+            assert!(*now >= before - 1.0, "IA {ai} went back");
+        }
+        before = now;
+        assert!(viewer.race(|race| (1..=4).contains(&race.place)));
+        if viewer.race(|race| race.ended_at.is_some()) {
+            break;
+        }
+    }
+    assert!(over && viewer.race(|race| race.ended_at.is_some()));
+    assert_eq!(viewer.race(|race| race.results.len()), 4);
 }
 
 // -- errors and the command line -------------------------------------------------------------------
