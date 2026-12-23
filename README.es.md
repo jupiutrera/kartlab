@@ -423,6 +423,7 @@ src/kartlab/
             visor en directo (live.py), editor de circuitos (editor.py), vídeos (video.py);
             compartido: overlays.py (paneles), versions.py (checkpoints de un run en caché),
             drivers.py (la IA al volante) y cli.py (comprobación de argumentos)
+crates/     versión en Rust: kart-core (la simulación) y kartlab (el programa)
 scripts/    puntos de entrada: drive, viewer, live, editor, make_video, evaluate, track_file,
             track_gallery, train y los benchmarks
 tracks/     circuitos en fichero JSON (ejemplo.json y ocho.json)

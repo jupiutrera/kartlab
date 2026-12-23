@@ -424,6 +424,7 @@ src/kartlab/
             live viewer (live.py), track editor (editor.py), videos (video.py);
             shared: overlays.py (panels), versions.py (cached checkpoints of a run),
             drivers.py (the AI at the wheel) and cli.py (argument checks)
+crates/     Rust version: kart-core (the simulation) and kartlab (the program)
 scripts/    entry points: drive, viewer, live, editor, make_video, evaluate, track_file,
             track_gallery, train and the benchmarks
 tracks/     tracks as JSON files (ejemplo.json and ocho.json)
