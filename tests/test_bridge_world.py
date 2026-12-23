@@ -10,6 +10,7 @@ import numpy as np
 import pygame
 import pytest
 
+import kartlab.render.bridge as bridge_module
 from kartlab.render.camera import (
     BROADCAST,
     CHASE,
@@ -123,6 +124,23 @@ def test_the_mouth_is_a_hole_with_the_inside_and_the_far_end_seen_through_it(bri
     assert dark.mean() > 0.08  # the inside is dark...
     colours = {tuple(c) for c in opening.reshape(-1, 3).tolist()}
     assert len(colours) >= 4  # ...but it is not one flat block: walls, roof and the light beyond
+
+
+@pytest.mark.parametrize("lod", [0.0, bridge_module.LOD_DEPTH], ids=["simplified", "default"])
+def test_the_mouth_is_open_from_far_away(bridge, levels, world, monkeypatch, lod):
+    """Far sections are drawn in pairs; a pair over the mouth used to wall it up."""
+    monkeypatch.setattr(bridge_module, "LOD_DEPTH", lod)
+    rgb = game_palette().rgb
+    stone = {tuple(rgb[ink].tolist()) for pair in bridge_module.DAY_INKS[:2] for ink in pair}
+    stone.discard(tuple(rgb[Ink.ASPHALT].tolist()))
+    tau, left, right = world.bridge.portals[0]
+    mx, my = (left[0] + right[0]) / 2, (left[1] + right[1]) / 2
+    for back in (40.0, 60.0, 90.0, 130.0):
+        pose = pose_at(bridge, levels.s_under - back)
+        image = render(world, pose)
+        sx, sy, _ = world.projection.project(pose, mx, my, levels.ceiling * 0.6)
+        middle = image[round(float(sy)), round(float(sx)) - 3 : round(float(sx)) + 4]
+        assert not stone & {tuple(c) for c in middle.tolist()}, f"walled up from {back:.0f} m"
 
 
 def test_the_view_through_the_mouth_has_no_black_flash_and_keeps_the_kart(bridge, levels, world):

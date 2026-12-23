@@ -49,7 +49,7 @@ DASH_HALF_WIDTH = 0.12
 LINTEL = 0.5  # height of the lintel over a tunnel mouth (m)
 JAMB = 0.35  # how far the lintel and the jambs stand out beside the opening (m)
 FIT_MARGIN = 200.0  # polygons reaching farther than this off screen are cut to it (px)
-LOD_DEPTH = 32.0  # farther than this, pairs of sections are drawn as one of 8 m (m)
+LOD_DEPTH = 110.0  # farther than this, pairs of sections are drawn as one of 8 m (m)
 LINES_UNTIL = 55.0  # the painted lines of the deck are drawn up to this depth (m)
 LAMP_EVERY = 3  # a lamp strip on the roof of the tunnel every this many segments
 
@@ -421,6 +421,11 @@ class BridgeRenderer:
 
     def _finish_holes(self) -> None:
         self.hole_world = np.array(self._hole_pieces).reshape(-1, 4, 3)
+        # A pair drawn as one polygon would wall up the mouth: these sections never pair.
+        with_hole = np.zeros(self.count, dtype=bool)
+        with_hole[[k for k, _ in self.holes]] = True
+        first = self._pair_first
+        self._pair_first = first[~(with_hole[first] | with_hole[first + 1])]
 
     def _build_holes(self, ux: float, uy: float, ox: float, oy: float) -> None:
         """The face of the embankment with the mouth of the tunnel cut out of it.
