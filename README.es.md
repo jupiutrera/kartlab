@@ -398,7 +398,7 @@ cargo run --release -- evaluate                                                 
 cargo test                                                                       # tests
 ```
 
-El entrenamiento usa las mismas configuraciones de `configs/` y deja el mismo tipo de carpeta en `runs/`. El algoritmo es el mismo, PPO, escrito en el propio proyecto y solo para CPU. Con `random_tracks.yaml`, 1,5 millones de pasos tardan unos 20 segundos en el mismo portátil en el que la versión de Python tardaba 19 minutos.
+El entrenamiento usa las mismas configuraciones de `configs/` y deja el mismo tipo de carpeta en `runs/`. El algoritmo es el mismo, PPO, escrito en el propio proyecto y solo para CPU. Con `random_tracks.yaml`, 1,5 millones de pasos tardan unos 20 segundos. En el mismo portátil, la versión de Python tarda entre 8 y 19 minutos.
 
 Los modelos entrenados con Rust se ven conducir en el visor de siempre (`uv run python scripts/viewer.py --run runs/<run>`). Los entrenados con Python se convierten para usarlos en Rust, sin tocar los originales:
 

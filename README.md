@@ -399,7 +399,7 @@ cargo run --release -- evaluate                                                 
 cargo test                                                                       # tests
 ```
 
-Training uses the same files in `configs/` and leaves the same kind of folder in `runs/`. The algorithm is the same, PPO, written in this project and for the CPU only. With `random_tracks.yaml`, 1.5 million steps take about 20 seconds on the same laptop where the Python version took 19 minutes.
+Training uses the same files in `configs/` and leaves the same kind of folder in `runs/`. The algorithm is the same, PPO, written in this project and for the CPU only. With `random_tracks.yaml`, 1.5 million steps take about 20 seconds. On the same laptop, the Python version takes between 8 and 19 minutes.
 
 Models trained with Rust can be watched in the usual viewer (`uv run python scripts/viewer.py --run runs/<run>`). Those trained with Python can be converted for Rust, and the originals are left as they are:
 
