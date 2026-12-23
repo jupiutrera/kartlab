@@ -269,6 +269,28 @@ fn a_job_file_of_a_dead_or_corrupt_training_is_removed_and_an_old_one_left_alone
 }
 
 #[test]
+fn a_trainer_launched_a_moment_ago_is_adopted_even_if_it_is_still_starting() {
+    let folder = Folder::new("starting");
+    let folders = Folders::in_root(&folder.0);
+    let stop = folders.logs.join("train-3.stop");
+    write_job(&folders, std::process::id(), &stop, 2);
+    let now = SystemTime::now();
+    let since_1970 = now.duration_since(SystemTime::UNIX_EPOCH).unwrap();
+    let job_file = folders.logs.join(JOB_FILE_NAME);
+    let text = fs::read_to_string(&job_file).unwrap();
+    let started = since_1970.as_millis().to_string();
+    fs::write(&job_file, text.replace("1700000000000", &started)).unwrap();
+    let trainer = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        hold_lock(&stop).unwrap()
+    });
+    let job = TrainingJob::adopt(&folders, now);
+    let _lock = trainer.join().unwrap();
+    assert!(job.is_some_and(|mut job| job.running()));
+    assert!(job_file.exists());
+}
+
+#[test]
 fn the_progress_is_read_from_the_last_whole_row() {
     let folder = Folder::new("metrics");
     let path = folder.0.join("metrics.csv");

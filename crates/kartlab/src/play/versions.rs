@@ -153,6 +153,11 @@ impl VersionLibrary {
         loaded
     }
 
+    /// Whether that version is already in memory.
+    pub fn is_loaded(&self, steps: u64) -> bool {
+        matches!(self.cache.get(&Pick::Steps(steps)), Some(Ok(_)))
+    }
+
     pub fn clear_failure(&mut self, pick: Pick) {
         if self.cache.get(&pick).is_some_and(Result::is_err) {
             self.cache.remove(&pick);

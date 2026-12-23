@@ -238,7 +238,16 @@ impl Shown {
                 Pointer::Move => CursorIcon::Move,
             }));
         }
-        self.state = wishes.clone();
+        // A scale chosen in full screen waits for the window to come back.
+        let scale = if wishes.fullscreen {
+            self.state.scale
+        } else {
+            wishes.scale
+        };
+        self.state = WindowState {
+            scale,
+            ..wishes.clone()
+        };
     }
 
     fn paint(&mut self, canvas: &Surface) -> Result<(), softbuffer::SoftBufferError> {
