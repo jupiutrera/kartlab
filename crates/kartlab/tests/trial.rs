@@ -1,0 +1,276 @@
+//! Against the clock and against the AI: its ghost, the medals, the map of what is lost and what
+//! all of it sounds like.
+
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use kart_core::autopilot::Autopilot;
+use kart_core::kart::KartParams;
+use kart_core::track::Track;
+use kart_core::tracksets::resolve_track;
+use kart_render::surface::Surface;
+use kart_train::policy::SavedPolicy;
+use kart_train::run::RunPaths;
+use kartlab::app::{Activity, Context, Event, Key, Stage};
+use kartlab::paths::Paths;
+use kartlab::play::rival::Medal;
+use kartlab::play::session::State;
+use kartlab::screens::drive::{DriveOptions, DriveScreen};
+use kartlab::sound::{Cue, Ride};
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let name = format!("kartlab-trial-{name}-{}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn records(&self) -> usize {
+        std::fs::read_dir(self.0.join("records")).map_or(0, |files| files.count())
+    }
+
+    /// A run whose AI follows the road; `cruise` is how fast (2.4 laps harbor in 66.67 s).
+    fn run(&self, cruise: f32) -> RunPaths {
+        let root = self
+            .0
+            .join("runs")
+            .join(format!("2026-01-01_0000_{cruise}"));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("config.yaml"), "name: x\n").unwrap();
+        let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/policy.json");
+        let mut saved = SavedPolicy::load(&golden).unwrap();
+        *saved.policy.actor.params.last_mut().unwrap() = cruise;
+        saved.save(&root.join("best_model.json")).unwrap();
+        RunPaths { root }
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The screen stays reachable while the stage owns it.
+struct Shared(Rc<RefCell<DriveScreen>>);
+
+impl Activity for Shared {
+    fn opened(&mut self, ctx: &mut Context) {
+        self.0.borrow_mut().opened(ctx);
+    }
+    fn event(&mut self, event: &Event, ctx: &mut Context) {
+        self.0.borrow_mut().event(event, ctx);
+    }
+    fn frame(&mut self, canvas: &mut Surface, ctx: &mut Context) {
+        self.0.borrow_mut().frame(canvas, ctx);
+    }
+}
+
+struct Trial {
+    stage: Stage,
+    screen: Rc<RefCell<DriveScreen>>,
+    pilot: Autopilot,
+}
+
+fn harbor() -> Arc<Track> {
+    resolve_track("harbor").unwrap()
+}
+
+impl Trial {
+    fn new(folder: &Folder, rival: Option<RunPaths>, from_above: bool) -> Self {
+        let mut options = DriveOptions::new(harbor());
+        options.time_trial = true;
+        options.rival = rival;
+        options.from_above = from_above;
+        let screen = DriveScreen::new(&Paths::new(&folder.0), options);
+        let screen = Rc::new(RefCell::new(screen));
+        Self {
+            stage: Stage::new(Box::new(Shared(screen.clone())), false),
+            pilot: Autopilot::new(&harbor(), &KartParams::default()),
+            screen,
+        }
+    }
+
+    /// One frame with the keys that the autopilot would press.
+    fn drive(&mut self) {
+        let (steer, throttle) = self.pilot.act(self.screen.borrow().racer());
+        let keys = [
+            (Key::Left, steer > 0.12),
+            (Key::Right, steer < -0.12),
+            (Key::Up, throttle > 0.2),
+            (Key::Down, throttle < -0.4),
+        ];
+        for (key, down) in keys {
+            if down != self.stage.ctx.input.is_down(key) {
+                self.stage.event(&if down {
+                    Event::KeyDown(key)
+                } else {
+                    Event::KeyUp(key)
+                });
+            }
+        }
+        self.stage.frames(1);
+    }
+
+    fn drive_until(&mut self, done: impl Fn(&DriveScreen) -> bool) {
+        for _ in 0..60 * 300 {
+            if done(&self.screen.borrow()) {
+                return;
+            }
+            self.drive();
+        }
+        panic!("it never happened");
+    }
+
+    fn keep(&self, name: &str) {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
+        std::fs::create_dir_all(&folder).unwrap();
+        let picture = self.stage.canvas.magnified(4);
+        picture
+            .save_png(&folder.join(format!("{name}.png")))
+            .unwrap();
+    }
+
+    fn message(&self) -> String {
+        self.screen
+            .borrow()
+            .message()
+            .unwrap_or_default()
+            .to_owned()
+    }
+}
+
+fn finished(screen: &DriveScreen) -> bool {
+    let session = screen.session().unwrap();
+    session.state() == State::Finished && session.results_age() > 1.0
+}
+
+#[test]
+fn the_ai_sets_the_medals_and_its_ghost_races_beside_the_record() {
+    let folder = Folder::new("medals");
+    let run = folder.run(2.0);
+    let mut trial = Trial::new(&folder, Some(run), false);
+    let ai = trial
+        .screen
+        .borrow()
+        .rival()
+        .expect("it knows harbor")
+        .lap_time;
+    assert!((ai - 79.0).abs() < 0.01, "{ai}");
+    trial.drive_until(|screen| screen.racer().lap_time() > 6.0);
+    {
+        let screen = trial.screen.borrow();
+        assert!(screen.ghost().is_none(), "there is no record yet");
+        let ghost = screen.rival_ghost().expect("the AI is on the road");
+        assert_eq!(ghost.label.as_deref().unwrap_or("IA"), "IA");
+    }
+    assert_eq!(folder.records(), 0, "the AI never writes a record");
+    trial.keep("trial_first_lap");
+
+    trial.drive_until(|screen| screen.racer().laps() == 1);
+    trial.stage.frames(30);
+    trial.keep("trial_medal");
+    let record = trial
+        .screen
+        .borrow()
+        .trial()
+        .unwrap()
+        .record
+        .as_ref()
+        .unwrap()
+        .lap_time;
+    assert_eq!(Medal::of(record, ai), Some(Medal::Gold), "{record}");
+    trial.drive_until(|screen| screen.racer().laps() == 1 && screen.racer().lap_time() > 8.0);
+    {
+        let screen = trial.screen.borrow();
+        let (mine, theirs) = (screen.ghost().unwrap(), screen.rival_ghost().unwrap());
+        assert_ne!(mine.ramp, theirs.ramp);
+        assert!(mine.ghost && theirs.ghost);
+    }
+    trial.keep("trial_two_ghosts");
+    trial.stage.press(Key::Char('i'));
+    assert!(trial.screen.borrow().rival_ghost().is_none());
+    assert_eq!(trial.message(), "Fantasma de la IA: No");
+    trial.stage.press(Key::Char('i'));
+    assert!(trial.screen.borrow().rival_ghost().is_some());
+    assert_eq!(trial.message(), "Fantasma de la IA: Sí");
+
+    trial.drive_until(finished);
+    trial.keep("trial_results");
+    assert_eq!(folder.records(), 1);
+    // M opens the map of what is lost on top, and Esc comes back to the table.
+    let table = trial.stage.canvas.clone();
+    trial.stage.press(Key::Char('m'));
+    assert_eq!(trial.stage.depth(), 2);
+    trial.stage.frames(1);
+    trial.keep("trial_losses");
+    trial.stage.press(Key::Escape);
+    assert_eq!(trial.stage.depth(), 1);
+    trial.stage.frames(1);
+    assert_ne!(table.pixels, Surface::new(320, 180).pixels);
+
+    // What it sounded like: three beeps and go, one jingle per lap, the medal first of all.
+    let heard = &trial.stage.ctx.sound.heard;
+    assert_eq!(heard[..4], [Cue::Count, Cue::Count, Cue::Count, Cue::Go]);
+    let laps: Vec<Cue> = heard[4..]
+        .iter()
+        .copied()
+        .filter(|cue| matches!(cue, Cue::Lap | Cue::LastLap | Cue::Record | Cue::Finish))
+        .collect();
+    assert_eq!(laps, [Cue::Record, Cue::LastLap, Cue::Finish]);
+}
+
+#[test]
+fn the_view_from_above_has_the_same() {
+    let folder = Folder::new("above");
+    let run = folder.run(2.4);
+    let mut trial = Trial::new(&folder, Some(run), true);
+    trial.drive_until(finished);
+    trial.keep("trial_results_above");
+    trial.stage.press(Key::Enter);
+    trial.drive_until(|screen| screen.racer().lap_time() > 9.0);
+    trial.keep("trial_above");
+    let screen = trial.screen.borrow();
+    assert!(screen.ghost().is_some() && screen.rival_ghost().is_some());
+}
+
+#[test]
+fn without_an_ai_that_knows_the_track_there_are_no_medals() {
+    let folder = Folder::new("nobody");
+    let mut trial = Trial::new(&folder, None, false);
+    trial.stage.frames(1);
+    assert!(trial.screen.borrow().rival().is_none());
+    assert_eq!(trial.message(), "La IA aún no sabe este circuito");
+    trial.keep("trial_nobody");
+    trial.drive_until(finished);
+    trial.keep("trial_nobody_results");
+    trial.stage.press(Key::Char('m'));
+    assert_eq!(trial.stage.depth(), 1, "there is nothing to compare with");
+
+    // Driving freely nobody looks for the AI.
+    let run = folder.run(2.4);
+    let mut options = DriveOptions::new(harbor());
+    options.rival = Some(run);
+    let screen = DriveScreen::new(&Paths::new(&folder.0), options);
+    assert!(screen.rival().is_none() && screen.message().is_none());
+}
+
+#[test]
+fn the_engine_follows_the_kart_and_stops_with_the_game() {
+    let folder = Folder::new("engine");
+    let mut trial = Trial::new(&folder, None, false);
+    trial.stage.frames(30);
+    let ride = |trial: &Trial| trial.stage.ctx.sound.current_ride();
+    assert!(ride(&trial).engine && ride(&trial).speed == 0.0);
+    trial.drive_until(|screen| screen.racer().speed() > 15.0);
+    let fast = ride(&trial);
+    assert!(fast.speed > 0.5 && fast.throttle > 0.0 && !fast.grass);
+    trial.stage.press(Key::Char('p'));
+    assert_eq!(ride(&trial), Ride::default());
+}

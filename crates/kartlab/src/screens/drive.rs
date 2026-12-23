@@ -8,14 +8,14 @@ use kart_core::drift::DriftState;
 use kart_core::kart::{DT, KartState};
 use kart_core::race::{Racer, Start};
 use kart_core::rng::Rng;
-use kart_core::timetrial::{LapEvent, RecordStore, TimeTrial};
+use kart_core::timetrial::{GHOST_HOLD, LapEvent, Record, RecordStore, TimeTrial};
 use kart_core::track::{Track, TrackParams};
 use kart_core::tracksets::{
     EVAL_TRACKS, eval_track, sample_train_seed, showcase_track, train_track,
 };
-use kart_render::bigtext::{AMBER, GOLD};
+use kart_render::bigtext::{AMBER, BRONZE, GOLD, SILVER};
 use kart_render::camera::CameraKind;
-use kart_render::hud::{Hud, HudInfo, TrialHud, format_delta};
+use kart_render::hud::{Goal, Hud, HudInfo, TrialHud, format_delta};
 use kart_render::palette::{Variant, rgb};
 use kart_render::rect::Rect;
 use kart_render::surface::Surface;
@@ -24,6 +24,7 @@ use kart_render::ui::{self, Text, fmt_clock};
 use kart_render::view::GameView;
 use kart_render::visual::KartVisual;
 use kart_render::{CANVAS_H, CANVAS_W, font};
+use kart_train::run::RunPaths;
 
 use crate::app::{Activity, Context, Event, Input, Key, Stepper};
 use crate::panels::overlays::{HelpRow, build_help, dim, toggle_text};
@@ -31,7 +32,10 @@ use crate::panels::racehud::{self, Results};
 use crate::paths::Paths;
 use crate::play::Banner;
 use crate::play::choices::kart_color;
+use crate::play::rival::{self, LapRecorder, Medal};
 use crate::play::session::{BANNER_SECONDS, COUNTDOWN_FRAMES, Row, State, TrialSession};
+use crate::screens::losses::LossesScreen;
+use crate::sound::{self, Cue, Sound};
 
 const TITLE: &str = "KART LAB: conducción libre";
 /// The trail of the view from above: 4 s, a point every 3 physics steps.
@@ -43,19 +47,24 @@ const CAMERA_RESPONSE: f64 = 4.0;
 const CAMERA_LEAD: f64 = 0.6;
 /// The record's ghost is blue, or orange if the player picked blue.
 const GHOST_RAMP: usize = 1;
-/// No "Fantasma" tag on a ghost closer than this to the player (m).
+/// The ghost of the AI is teal, or pink if the player picked teal.
+const RIVAL_RAMPS: [usize; 2] = [3, 4];
+/// No tag on a ghost closer than this to the player (m).
 const LABEL_MIN_GAP: f64 = 5.0;
-/// The ghost in the view from above.
-const GHOST_INK: u8 = 47;
+/// The ghosts in the view from above: the record and the AI.
+const GHOST_INKS: [u8; 2] = [47, 41];
+/// A blow against a wall sounds again after this many steps away from it.
+const WALL_QUIET: u64 = 15;
 /// How long a message stays in the view from above (s).
 const MESSAGE_SECONDS: f64 = 4.0;
 /// Usual height of the big lettering in the view from above, below its panels.
 const SIGN_Y: i32 = 105;
-const HELP: [(&str, &str); 19] = [
+const HELP: [(&str, &str); 22] = [
     ("Flechas/WASD", "conducir"),
     ("R", "reiniciar"),
     ("K", "contrarreloj"),
     ("F", "fantasma"),
+    ("I", "fantasma de la IA"),
     ("C", "cámara"),
     ("V", "luz"),
     ("T", "vista cenital"),
@@ -68,12 +77,14 @@ const HELP: [(&str, &str); 19] = [
     ("N", "circuito aleatorio"),
     ("L", "modo ligero"),
     ("F3", "diagnóstico"),
+    ("F9", "sonido"),
     ("F11", "pantalla completa"),
+    ("F12", "captura"),
     ("H", "ayuda"),
     ("Esc", "volver"),
 ];
 /// Rows of the left column of the help.
-const HELP_LEFT: usize = 9;
+const HELP_LEFT: usize = 11;
 
 #[derive(Clone, Debug)]
 pub struct DriveOptions {
@@ -90,6 +101,8 @@ pub struct DriveOptions {
     pub from_above: bool,
     pub camera: CameraKind,
     pub variant: Variant,
+    /// The run of the AI to beat against the clock; `None` is the best one there is.
+    pub rival: Option<RunPaths>,
 }
 
 impl DriveOptions {
@@ -104,6 +117,7 @@ impl DriveOptions {
             from_above: false,
             camera: CameraKind::Chase,
             variant: Variant::Day,
+            rival: None,
         }
     }
 }
@@ -123,8 +137,19 @@ struct Above {
     hud: Hud,
 }
 
+/// The ghost of a recorded lap.
+#[derive(Default)]
+struct Ghost {
+    /// Where on the centerline it was: the road goes over itself on a bridge.
+    hint: Option<usize>,
+    /// As the last frame drew it.
+    visual: Option<KartVisual>,
+}
+
 pub struct DriveScreen {
     options: DriveOptions,
+    /// Where the runs of the AI are; `None` drives without it.
+    paths: Option<Paths>,
     store: RecordStore,
     /// The track being driven: the chosen one, with the line of its record.
     track: Arc<Track>,
@@ -149,6 +174,7 @@ pub struct DriveScreen {
     show_help: bool,
     show_rays: bool,
     show_ghost: bool,
+    show_rival: bool,
     diagnostics: bool,
     game: Option<GameView>,
     above: Option<Above>,
@@ -156,10 +182,17 @@ pub struct DriveScreen {
     focus: (f64, f64),
     trail: VecDeque<(f64, f64)>,
     steps: u64,
-    /// Where on the centerline the ghost was: the road goes over itself on a bridge.
-    ghost_hint: Option<usize>,
-    /// The ghost of the last frame.
-    ghost: Option<KartVisual>,
+    ghost: Ghost,
+    rival_ghost: Ghost,
+    /// The lap of the AI on this track, if it can drive it.
+    rival: Option<Record>,
+    /// The laps of this session, and the best of them.
+    recorder: LapRecorder,
+    best: Option<Record>,
+    /// The medal just won, and the step it was won on.
+    medal: Option<(Medal, u64)>,
+    /// The last step that scraped a wall.
+    wall_step: Option<u64>,
     /// The last message and since when; `None` until a frame shows it.
     message: Option<(String, Option<f64>)>,
     stepper: Stepper,
@@ -170,15 +203,25 @@ pub struct DriveScreen {
 impl DriveScreen {
     /// Records are read from and written to `paths.records()`.
     pub fn new(paths: &Paths, options: DriveOptions) -> Self {
-        Self::with_records(RecordStore::new(paths.records()), options)
+        Self::build(
+            RecordStore::new(paths.records()),
+            Some(paths.clone()),
+            options,
+        )
     }
 
+    /// Without the AI: there is no rival and there are no medals.
     pub fn with_records(store: RecordStore, options: DriveOptions) -> Self {
+        Self::build(store, None, options)
+    }
+
+    fn build(store: RecordStore, paths: Option<Paths>, options: DriveOptions) -> Self {
         let track = options.track.clone();
         let racer = Racer::new(track.clone(), Start::default());
         let autopilot = Autopilot::new(&track, &racer.params);
         let mut screen = Self {
             store,
+            paths,
             start: options.start,
             racer,
             autopilot,
@@ -198,14 +241,20 @@ impl DriveScreen {
             show_help: false,
             show_rays: false,
             show_ghost: true,
+            show_rival: true,
             diagnostics: false,
             game: None,
             above: None,
             focus: (0.0, 0.0),
             trail: VecDeque::with_capacity(TRAIL_POINTS),
             steps: 0,
-            ghost_hint: None,
-            ghost: None,
+            ghost: Ghost::default(),
+            rival_ghost: Ghost::default(),
+            rival: None,
+            recorder: LapRecorder::default(),
+            best: None,
+            medal: None,
+            wall_step: None,
             message: None,
             stepper: Stepper::default(),
             help: None,
@@ -284,7 +333,17 @@ impl DriveScreen {
 
     /// The record's kart as the last frame drew it.
     pub fn ghost(&self) -> Option<&KartVisual> {
-        self.ghost.as_ref()
+        self.ghost.visual.as_ref()
+    }
+
+    /// The kart of the AI as the last frame drew it.
+    pub fn rival_ghost(&self) -> Option<&KartVisual> {
+        self.rival_ghost.visual.as_ref()
+    }
+
+    /// The lap of the AI to beat, if it can drive this track.
+    pub fn rival(&self) -> Option<&Record> {
+        self.rival.as_ref()
     }
 
     /// The last message to the player.
@@ -300,6 +359,8 @@ impl DriveScreen {
         self.racer = Racer::new(self.track.clone(), Start::default());
         self.autopilot = Autopilot::new(&self.track, &self.racer.params);
         self.trial = self.new_trial();
+        self.rival = None;
+        self.find_rival();
         self.game = None;
         self.above = None;
         self.build_view();
@@ -323,6 +384,17 @@ impl DriveScreen {
             .then(|| TimeTrial::new(self.track.clone(), self.store.clone()))
     }
 
+    /// Against the clock, let the AI drive its laps here (some hundredths of a second).
+    fn find_rival(&mut self) {
+        if self.time_trial
+            && self.rival.is_none()
+            && let Some(paths) = &self.paths
+        {
+            let found = rival::find(paths, &self.track, self.options.rival.as_ref());
+            self.rival = found.map(|(_, lap)| lap);
+        }
+    }
+
     /// Build the view in use, if it is not there yet.
     fn build_view(&mut self) {
         if self.from_above {
@@ -344,10 +416,15 @@ impl DriveScreen {
             lateral,
             ..Start::default()
         });
-        self.ghost_hint = None;
+        self.ghost = Ghost::default();
+        self.rival_ghost = Ghost::default();
         if let Some(trial) = &mut self.trial {
             trial.begin(&self.racer, !self.autopilot_on);
         }
+        self.recorder.begin(&self.racer);
+        self.best = None;
+        self.medal = None;
+        self.wall_step = None;
         self.drift.reset();
         self.session =
             (self.trial.is_some() && self.options.race_format).then(TrialSession::default);
@@ -368,9 +445,11 @@ impl DriveScreen {
     fn set_time_trial(&mut self, on: bool) {
         self.time_trial = on;
         self.trial = self.new_trial();
-        self.ghost = None;
+        self.ghost = Ghost::default();
+        self.rival_ghost = Ghost::default();
         self.session = None;
         if on {
+            self.find_rival();
             self.restart();
             self.announce_trial();
         } else {
@@ -384,13 +463,24 @@ impl DriveScreen {
         };
         let text = match (&trial.problem, &trial.record) {
             (Some(problem), _) => problem.clone(),
+            _ if self.paths.is_some() && self.rival.is_none() => {
+                "La IA aún no sabe este circuito".to_owned()
+            }
             (None, None) => "Sin récord en este circuito".to_owned(),
             (None, Some(record)) => format!("Récord {}", fmt_clock(Some(record.lap_time))),
         };
         self.notify(text);
     }
 
-    fn on_lap(&mut self, event: LapEvent) {
+    /// The medal of a lap time on this track.
+    fn medal_of(&self, lap: Option<f64>) -> Option<Medal> {
+        Medal::of(lap?, self.rival.as_ref()?.lap_time)
+    }
+
+    fn on_lap(&mut self, event: LapEvent, sound: &mut Sound) {
+        let medal = self.medal_of(Some(event.lap_time).filter(|_| event.record));
+        let won = medal.filter(|_| medal > self.medal_of(event.previous));
+        self.medal = won.map(|medal| (medal, self.steps));
         let lap = fmt_clock(Some(event.lap_time));
         let gap = event.previous.map_or(String::new(), |previous| {
             format!(" ({})", format_delta(event.lap_time - previous))
@@ -410,70 +500,109 @@ impl DriveScreen {
             format!("Vuelta {lap}{gap}")
         };
         self.notify(text);
+        let mut cue = if event.record { Cue::Record } else { Cue::Lap };
         if let Some(session) = &mut self.session {
             session.on_lap(event.lap_time, event.record, event.valid);
+            cue = match session.banner {
+                _ if won.is_some() => Cue::Record,
+                Some((Banner::Finish, _)) if session.state() == State::Finished => Cue::Finish,
+                Some((Banner::LastLap, _)) => Cue::LastLap,
+                _ => cue,
+            };
         }
+        sound.play(cue);
     }
 
-    /// The record's kart at the current lap time, if there is one to show.
-    fn ghost_state(&self) -> Option<KartState> {
-        let record = self.trial.as_ref().filter(|_| self.show_ghost)?;
-        let (x, y, heading) = record.ghost_pose(self.racer.lap_time())?;
-        Some(KartState::at(x, y, heading))
-    }
-
-    /// Height of the road under the ghost: on a bridge it follows its own branch.
-    fn ghost_ground(&mut self, ghost: &KartState) -> f64 {
+    /// Height of the road under a ghost: on a bridge it follows its own branch.
+    fn ghost_ground(&self, ghost: &KartState, hint: &mut Option<usize>) -> f64 {
         if self.track.levels.is_none() {
             return 0.0;
         }
-        let position = self
-            .track
-            .locate_following(ghost.x, ghost.y, self.ghost_hint);
-        self.ghost_hint = Some(position.index);
+        let position = self.track.locate_following(ghost.x, ghost.y, *hint);
+        *hint = Some(position.index);
         if position.lateral.abs() > self.track.half_width {
             return 0.0; // on the grass beside a ramp
         }
         self.track.height_at(position.s)
     }
 
-    fn update_ghost(&mut self) {
-        self.ghost = None;
-        let Some(ghost) = self.ghost_state() else {
-            return;
-        };
-        let kart = &self.racer.kart;
-        // On top of the player the tag only gets in the way.
-        let near = (ghost.x - kart.x).hypot(ghost.y - kart.y) < LABEL_MIN_GAP;
-        let ramp = if self.options.kart_ramp == GHOST_RAMP {
-            0
-        } else {
-            GHOST_RAMP
-        };
-        let ground = self.ghost_ground(&ghost);
-        self.ghost = Some(KartVisual {
-            kart: ghost,
-            ramp,
-            label: (!near).then(|| "Fantasma".to_owned()),
-            ghost: true,
-            ground,
-            ..KartVisual::default()
+    /// The ghost of a lap at the current lap time, if it has not finished long ago.
+    fn follow_lap(&self, lap: Option<&Record>, name: &str, ramp: usize, mut ghost: Ghost) -> Ghost {
+        let time = self.racer.lap_time();
+        let state = lap
+            .filter(|lap| time <= lap.lap_time + GHOST_HOLD)
+            .map(|lap| {
+                let (x, y, heading) = lap.pose_at(time);
+                KartState::at(x, y, heading)
+            });
+        ghost.visual = state.map(|state| {
+            let kart = &self.racer.kart;
+            // On top of the player the tag only gets in the way.
+            let near = (state.x - kart.x).hypot(state.y - kart.y) < LABEL_MIN_GAP;
+            KartVisual {
+                kart: state,
+                ramp,
+                label: (!near).then(|| name.to_owned()),
+                ghost: true,
+                ground: self.ghost_ground(&state, &mut ghost.hint),
+                ..KartVisual::default()
+            }
         });
+        ghost
+    }
+
+    fn update_ghosts(&mut self) {
+        let mine = self.options.kart_ramp;
+        let ramp = if mine == GHOST_RAMP { 0 } else { GHOST_RAMP };
+        let record = self
+            .trial
+            .as_ref()
+            .filter(|_| self.show_ghost)
+            .and_then(|trial| trial.record.as_ref());
+        let ghost = std::mem::take(&mut self.ghost);
+        let ghost = self.follow_lap(record, "Fantasma", ramp, ghost);
+        let ramp = RIVAL_RAMPS[usize::from(mine == RIVAL_RAMPS[0])];
+        let lap = self
+            .rival
+            .as_ref()
+            .filter(|_| self.trial.is_some() && self.show_rival);
+        let rival_ghost = std::mem::take(&mut self.rival_ghost);
+        self.rival_ghost = self.follow_lap(lap, "IA", ramp, rival_ghost);
+        self.ghost = ghost;
     }
 
     fn trial_hud(&self) -> Option<TrialHud> {
-        self.trial.as_ref().map(|trial| TrialHud {
-            record: trial.record.as_ref().map(|record| record.lap_time),
+        let trial = self.trial.as_ref()?;
+        let record = trial.record.as_ref().map(|record| record.lap_time);
+        let goal = self.rival.as_ref().map(|ai| {
+            let next = Medal::next(record, ai.lap_time);
+            next.map_or(
+                Goal {
+                    name: "ORO CONSEGUIDO",
+                    time: None,
+                    ink: medal_ink(Medal::Gold),
+                },
+                |medal| Goal {
+                    name: medal.name(),
+                    time: Some(medal.target(ai.lap_time)),
+                    ink: medal_ink(medal),
+                },
+            )
+        });
+        Some(TrialHud {
+            record,
             last: trial.last_lap,
             delta: trial.delta,
+            goal,
         })
     }
 
     // -- physics ----------------------------------------------------------------------------
 
-    fn physics_step(&mut self, input: &Input) {
+    fn physics_step(&mut self, input: &Input, sound: &mut Sound) {
         let mut finished = false;
         if let Some(session) = &mut self.session {
+            sound.countdown(session.frame, COUNTDOWN_FRAMES);
             match session.advance() {
                 State::Countdown => {
                     self.controls = (0.0, 0.0);
@@ -498,22 +627,50 @@ impl DriveScreen {
         };
         let (steer, throttle) = self.controls;
         if manual {
+            let pushes = self.drift.push_id;
+            let charge = self.drift.charge();
             self.racer.step_drifting(steer, throttle, &mut self.drift);
+            if self.drift.push_id != pushes {
+                sound.play(Cue::Boost(charge as f32));
+            }
         } else {
             self.racer.step(steer, throttle);
         }
-        if !finished
-            && let Some(trial) = &mut self.trial
-            && let Some(event) = trial.update(&self.racer, !self.autopilot_on)
-        {
-            self.on_lap(event);
-        }
         self.steps += 1;
+        if self.racer.wall_hit {
+            // Scraping along a wall is one blow.
+            let since = self.wall_step.map(|step| self.steps - step);
+            if since.is_none_or(|since| since > WALL_QUIET) {
+                sound.play(Cue::Wall(sound::speed_of(&self.racer)));
+            }
+            self.wall_step = Some(self.steps);
+        }
+        if !finished {
+            self.follow_laps(sound);
+        }
         if self.steps.is_multiple_of(TRAIL_EVERY) {
             if self.trail.len() == TRAIL_POINTS {
                 self.trail.pop_front();
             }
             self.trail.push_back((self.racer.kart.x, self.racer.kart.y));
+        }
+    }
+
+    fn follow_laps(&mut self, sound: &mut Sound) {
+        let laps = self.racer.laps();
+        let lap = self.recorder.update(&self.racer);
+        let Some(trial) = &mut self.trial else {
+            if lap.is_some_and(|_| laps > 0) {
+                sound.play(Cue::Lap);
+            }
+            return;
+        };
+        if let Some(event) = trial.update(&self.racer, !self.autopilot_on) {
+            let best = self.best.as_ref().map(|best| best.lap_time);
+            if event.valid && best.is_none_or(|best| event.lap_time < best) {
+                self.best = lap;
+            }
+            self.on_lap(event, sound);
         }
     }
 
@@ -561,7 +718,18 @@ impl DriveScreen {
             60,
             sign_y,
         );
-        if let (Some((banner, _)), Some(age)) = (session.banner, session.banner_age())
+        if let Some((medal, step)) = self.medal
+            && let age = (self.steps - step) as f64 * DT
+            && age < BANNER_SECONDS
+        {
+            // Of all that happens on the line, the medal is what does not happen every day.
+            let look = match medal {
+                Medal::Gold => GOLD,
+                Medal::Silver => SILVER,
+                Medal::Bronze => BRONZE,
+            };
+            racehud::banner(canvas, hud, medal.shout(), age, look, sign_y);
+        } else if let (Some((banner, _)), Some(age)) = (session.banner, session.banner_age())
             && age < BANNER_SECONDS
         {
             let look = if banner == Banner::Finish {
@@ -583,7 +751,11 @@ impl DriveScreen {
             title: "Resultados",
             place: None,
             lines: &lines,
-            footer: "Intro repetir, Esc salir",
+            footer: if self.can_compare() {
+                "Intro repetir, M comparar, Esc salir"
+            } else {
+                "Intro repetir, Esc salir"
+            },
         };
         racehud::results(canvas, hud, &what, session.results_age()).is_some()
     }
@@ -591,8 +763,9 @@ impl DriveScreen {
     /// The rows of the results table with their colours.
     fn result_rows(&self, session: &TrialSession) -> Vec<(String, u8)> {
         let record = self.trial.as_ref().and_then(|trial| trial.record.as_ref());
-        session
-            .result_lines(record.map(|record| record.lap_time))
+        let record = record.map(|record| record.lap_time);
+        let mut rows: Vec<(String, u8)> = session
+            .result_lines(record)
             .into_iter()
             .map(|(text, row)| {
                 let ink = match row {
@@ -602,7 +775,24 @@ impl DriveScreen {
                 };
                 (text, ink)
             })
-            .collect()
+            .collect();
+        if let Some(ai) = &self.rival {
+            // With the other times, before what is said about them.
+            let time = fmt_clock(Some(ai.lap_time));
+            rows.insert(rows.len() - 1, (format!("IA  {time}"), ui::TEXT));
+            rows.push(match self.medal_of(record) {
+                Some(medal) => (format!("Medalla: {}", medal.name()), medal_ink(medal)),
+                None => ("Sin medalla".to_owned(), ui::STONE_LIGHT),
+            });
+        } else if self.paths.is_some() {
+            rows.push(("Enséñale en Entrenar a la IA".to_owned(), ui::STONE_LIGHT));
+        }
+        rows
+    }
+
+    /// Whether there are two laps to compare.
+    fn can_compare(&self) -> bool {
+        self.rival.is_some() && self.best.is_some()
     }
 
     fn draw_help(&mut self, canvas: &mut Surface) {
@@ -623,7 +813,8 @@ impl DriveScreen {
             ground: racer.level_z(),
             ..KartVisual::default()
         }];
-        karts.extend(self.ghost.clone());
+        karts.extend(self.ghost.visual.clone());
+        karts.extend(self.rival_ghost.visual.clone());
         let Some(mut game) = self.game.take() else {
             return;
         };
@@ -686,10 +877,19 @@ impl DriveScreen {
             road: racer.level_z(),
             ..TopKart::new(racer.kart, kart_color(self.options.kart_ramp))
         }];
-        karts.extend(self.ghost.as_ref().map(|ghost| TopKart {
-            road: ghost.ground,
-            ..TopKart::new(ghost.kart, rgb(GHOST_INK))
-        }));
+        let ghosts = [&self.ghost, &self.rival_ghost];
+        karts.extend(
+            ghosts
+                .into_iter()
+                .zip(GHOST_INKS)
+                .filter_map(|(ghost, ink)| {
+                    let visual = ghost.visual.as_ref()?;
+                    Some(TopKart {
+                        road: visual.ground,
+                        ..TopKart::new(visual.kart, rgb(ink))
+                    })
+                }),
+        );
         above.view.draw(
             canvas,
             &karts,
@@ -751,6 +951,12 @@ impl DriveScreen {
             };
             rows.push(("RÉCORD", fmt_clock(trial.record), gold));
             rows.push(("DIF.", gap, ui::TEXT));
+            if let Some(goal) = trial.goal {
+                rows.push(match goal.time {
+                    Some(time) => (goal.name, fmt_clock(Some(time)), goal.ink),
+                    None => ("", goal.name.to_owned(), goal.ink),
+                });
+            }
         }
         let w = 84;
         // A long name takes two or three lines.
@@ -832,13 +1038,23 @@ impl DriveScreen {
             .is_some_and(|session| session.state() == State::Finished);
         match key {
             Key::Escape => {
+                ctx.sound.play(Cue::Back);
                 if let Some(title) = self.previous_title.take() {
                     ctx.window.title = title;
                 }
                 ctx.close();
             }
             Key::Char('r') => self.restart(),
-            Key::Enter if finished => self.restart(),
+            Key::Enter if finished => {
+                ctx.sound.play(Cue::Accept);
+                self.restart();
+            }
+            Key::Char('m') if finished => {
+                if let (Some(ai), Some(best)) = (&self.rival, &self.best) {
+                    ctx.sound.play(Cue::Accept);
+                    ctx.open(Box::new(LossesScreen::new(&self.track, best, ai)));
+                }
+            }
             Key::Char('1') => self.showcase("harbor"),
             Key::Char('2') => self.showcase("canyon"),
             Key::Char('3') => self.showcase("plateau"),
@@ -875,6 +1091,17 @@ impl DriveScreen {
                     self.notify(toggle_text("Fantasma", self.show_ghost));
                 }
             }
+            Key::Char('i') => {
+                self.show_rival = !self.show_rival;
+                if self.trial.is_some() {
+                    let text = if self.rival.is_some() {
+                        toggle_text("Fantasma de la IA", self.show_rival)
+                    } else {
+                        "La IA aún no sabe este circuito".to_owned()
+                    };
+                    self.notify(text);
+                }
+            }
             Key::Char('g') => self.show_rays = !self.show_rays,
             Key::F(3) => self.set_diagnostics(!self.diagnostics),
             Key::Char('l') => {
@@ -897,6 +1124,15 @@ impl DriveScreen {
     fn showcase(&mut self, key: &str) {
         let track = showcase_track(key).ok_or_else(|| format!("No existe el circuito «{key}»"));
         self.change_track(track);
+    }
+}
+
+/// The colour of a medal.
+fn medal_ink(medal: Medal) -> u8 {
+    match medal {
+        Medal::Gold => ui::YELLOW,
+        Medal::Silver => ui::WHITE,
+        Medal::Bronze => ui::ORANGE,
     }
 }
 
@@ -937,8 +1173,11 @@ impl Activity for DriveScreen {
                 1
             };
             for _ in 0..steps {
-                self.physics_step(&ctx.input);
+                self.physics_step(&ctx.input, &mut ctx.sound);
             }
+            let sweep = (!self.autopilot_on).then_some(&self.drift);
+            let ride = sound::ride_of(&self.racer, self.controls.1, sweep);
+            ctx.sound.ride(ride);
         }
         if let Some((text, since @ None)) = &mut self.message {
             *since = Some(ctx.now);
@@ -948,7 +1187,7 @@ impl Activity for DriveScreen {
                 game.notify(text.clone(), ctx.now);
             }
         }
-        self.update_ghost();
+        self.update_ghosts();
         if self.from_above {
             self.draw_above(canvas, ctx);
         } else {

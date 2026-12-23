@@ -228,9 +228,9 @@ Motor del jugador (o del kart que sigue la cámara), derrape (se agudiza con la 
 
 **Qué es:** al acabar la contrarreloj, un mapa con tu mejor vuelta pintada según ganes o pierdas contra la IA. Solo tras F2.
 
-- En la tabla de resultados, **M**: `M ver dónde pierdes` (solo si hay IA y al menos una vuelta).
+- En la tabla de resultados, **M**: `M comparar` (solo si hay IA y al menos una vuelta). El texto previsto, `M ver dónde pierdes`, ensanchaba la tabla hasta tapar los paneles.
 - Mapa cenital del circuito. Cada tramo de 25 m en verde si tardas menos que la IA, rojo si tardas más de 0,05 s más, gris si es parecido.
-- Una marca numerada en el peor tramo y el texto `Peor tramo: pierdes 0,82 s`. Arriba, `Total: -1,87 s contra la IA`.
+- Los tramos seguidos en los que se pierde cuentan como uno, porque una curva suele ocupar varios. Marcas con número en los tres peores y el texto `Peor tramo: pierdes 0,82 s`. Arriba, `Total: -1,87 s contra la IA`.
 - `Esc volver`. La vuelta se guarda solo en memoria.
 - Fuera: gráficas, cursor, marcas de frenada, numerar curvas.
 

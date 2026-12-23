@@ -14,7 +14,8 @@ use kart_train::run::RunPaths;
 
 use super::drivers::{Event, PolicyDriver, Version};
 use super::runs::env_config;
-use super::versions::load_best_version;
+use super::versions::{best_generalist_run, load_best_version};
+use crate::paths::Paths;
 
 /// Laps the AI must drive without leaving the road for its time to count.
 pub const RIVAL_LAPS: u32 = 3;
@@ -113,6 +114,20 @@ pub fn rival_among<'a>(
         .min_by(|(_, a), (_, b)| a.lap_time.total_cmp(&b.lap_time))
 }
 
+/// The AI to beat on `track`: the faster of the one that learned this circuit and `usual`, the
+/// one of the races (or, without it, the best that knows circuits in general).
+pub fn find(
+    paths: &Paths,
+    track: &Arc<Track>,
+    usual: Option<&RunPaths>,
+) -> Option<(RunPaths, Record)> {
+    let usual = usual
+        .cloned()
+        .or_else(|| best_generalist_run(&paths.runs()));
+    let (run, lap) = rival_among(usual.iter(), track)?;
+    Some((run.clone(), lap))
+}
+
 /// Times are compared as they are read on screen: in hundredths.
 fn hundredths(seconds: f64) -> i64 {
     (seconds * 100.0).round() as i64
@@ -133,6 +148,15 @@ impl Medal {
             Self::Bronze => "Bronce",
             Self::Silver => "Plata",
             Self::Gold => "Oro",
+        }
+    }
+
+    /// Across the screen, when it is won.
+    pub fn shout(self) -> &'static str {
+        match self {
+            Self::Bronze => "¡BRONCE!",
+            Self::Silver => "¡PLATA!",
+            Self::Gold => "¡ORO!",
         }
     }
 

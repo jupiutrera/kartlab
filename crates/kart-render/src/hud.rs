@@ -10,7 +10,7 @@ use kart_core::track::Track;
 use crate::camera::CameraKind;
 use crate::draw;
 use crate::font::{self, measure_at};
-use crate::palette::{Variant, kart_ink};
+use crate::palette::{Ink, Variant, kart_ink};
 use crate::rect::Rect;
 use crate::surface::Surface;
 use crate::ui::{self, Icon, Text, ease_out, rgb};
@@ -32,6 +32,17 @@ pub struct TrialHud {
     pub last: Option<f64>,
     /// Gap to the record (s); negative is ahead of it.
     pub delta: Option<f64>,
+    /// What to go for next.
+    pub goal: Option<Goal>,
+}
+
+/// A line under the times of the time trial.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Goal {
+    pub name: &'static str,
+    /// `None`: the name says it all.
+    pub time: Option<f64>,
+    pub ink: Ink,
 }
 
 /// What the HUD says in one frame.
@@ -355,8 +366,19 @@ impl Hud {
         let w = width
             .max(measure_at(&gap, scale, true) + 8)
             .max(template + 8);
+        let goal = trial.goal.map(|goal| {
+            let line = match goal.time {
+                Some(time) => format!("{} {}", goal.name, ui::fmt_clock(Some(time))),
+                None => goal.name.to_owned(),
+            };
+            (line, goal.ink)
+        });
+        let w = goal
+            .as_ref()
+            .map_or(w, |(line, _)| w.max(measure_at(line, 1, true) + 8));
         let gap_h = 7 * scale;
-        self.panel(canvas, Rect::new(x, y, w, 4 + gap_h + 3 + 2 * 9 + 1));
+        let rows = 2 + i32::from(goal.is_some());
+        self.panel(canvas, Rect::new(x, y, w, 4 + gap_h + 3 + rows * 9 + 1));
         let text = Text::new(&gap).ink(ink).scale(scale);
         let text = if scale > 1 { text.tabular() } else { text };
         text.draw(canvas, x + 4, y + 4);
@@ -370,6 +392,10 @@ impl Hud {
                 .ink(ink)
                 .tabular()
                 .draw(canvas, x + 4, top + 9 * row);
+        }
+        if let Some((line, ink)) = &goal {
+            let text = Text::new(line).ink(*ink).tabular();
+            text.draw(canvas, x + 4, top + 18);
         }
     }
 

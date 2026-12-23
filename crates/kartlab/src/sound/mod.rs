@@ -10,6 +10,9 @@ pub mod synth;
 use output::{Order, Speaker};
 pub use synth::{Cue, Ride};
 
+use kart_core::drift::DriftState;
+use kart_core::race::Racer;
+
 /// The highest volume the player can choose.
 pub const MAX_VOLUME: u8 = 10;
 
@@ -71,6 +74,16 @@ impl Sound {
         self.order(Order::Play(cue));
     }
 
+    /// The beeps of a countdown of `total` steps, from its step number `frame`: one every
+    /// second and another one at the end.
+    pub fn countdown(&mut self, frame: u32, total: u32) {
+        if frame == total {
+            self.play(Cue::Go);
+        } else if frame < total && (total - frame).is_multiple_of(60) {
+            self.play(Cue::Count);
+        }
+    }
+
     /// How the followed kart goes in this frame.
     pub fn ride(&mut self, ride: Ride) {
         self.next_ride = ride;
@@ -94,5 +107,23 @@ impl Sound {
         if let Some(speaker) = &self.speaker {
             speaker.send(order);
         }
+    }
+}
+
+/// The speed of a kart as a fraction of its top speed.
+pub fn speed_of(racer: &Racer) -> f32 {
+    (racer.speed().abs() / racer.params.cruise_speed()) as f32
+}
+
+/// What the kart that the camera follows sounds like.
+pub fn ride_of(racer: &Racer, throttle: f64, sweep: Option<&DriftState>) -> Ride {
+    Ride {
+        engine: true,
+        speed: speed_of(racer),
+        throttle: throttle.max(0.0) as f32,
+        drift: sweep
+            .filter(|sweep| sweep.active)
+            .map(|sweep| sweep.charge() as f32),
+        grass: racer.on_grass(),
     }
 }
