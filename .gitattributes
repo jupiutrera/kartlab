@@ -24,3 +24,6 @@
 *.pt binary
 *.npz binary
 *.npy binary
+
+# Datos de referencia generados: sin diferencias línea a línea
+crates/**/golden/*.json -diff linguist-generated

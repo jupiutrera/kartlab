@@ -383,6 +383,21 @@ Cómo se trata el cruce:
 - **Salida y reinicios.** La línea de meta queda fuera de la zona del cruce. Si un reinicio cae justo en el cruce, la rama es la de `start_s`; sin hint (por ejemplo, `locate(x, y)` suelto) gana la muestra más cercana, y en un empate exacto la de menor índice.
 - **Sensores.** Los rayos ven solo los bordes de la propia rama, así que dentro del cruce detectan «paredes» que en realidad son la otra carretera. Es un límite conocido; ver `docs/experimentos.md`.
 
+## Versión en Rust (en curso)
+
+El programa se está pasando de Python a Rust por fases. La primera está hecha: la simulación completa (física, circuitos, sensores y entorno de aprendizaje), en `crates/kart-core`. El entrenamiento, el juego y el editor siguen siendo los de Python, y todo lo que explica este README funciona igual.
+
+Hace falta [Rust](https://rustup.rs/). En Windows, su instalador pide además las Build Tools de Visual Studio (C++).
+
+```sh
+cargo run --release -- track validate tracks/ejemplo.json                        # comprobar un circuito
+cargo run --release -- track export --showcase canyon --out tracks/mi-canon.json # guardar uno como fichero editable
+cargo run --release -- bench                                                     # pasos por segundo de la simulación
+cargo test                                                                       # tests
+```
+
+Los tests repiten circuitos, trayectorias, choques, observaciones y recompensas grabados con la versión de Python y comprueban que salen iguales. La única diferencia buscada es la línea de salida de los circuitos en fichero sin `start`: donde hay varios sitios igual de rectos, la de Rust elige el centro de la recta.
+
 ## Comandos
 
 | Qué | Comando |

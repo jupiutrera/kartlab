@@ -384,6 +384,21 @@ How the crossing is handled:
 - **Start and resets.** The finish line stays outside the crossing area. If a reset lands right on the crossing, the branch is that of `start_s`; without a hint (for example, a bare `locate(x, y)`) the nearest sample wins, and on an exact tie the one with the lowest index.
 - **Sensors.** The rays only see the edges of their own branch, so inside the crossing they detect "walls" that are really the other road. It is a known limitation; see `docs/experimentos.md`.
 
+## Rust version (in progress)
+
+The program is moving from Python to Rust in phases. The first one is done: the whole simulation (physics, tracks, sensors and learning environment), in `crates/kart-core`. Training, the game and the editor are still the Python ones, and everything in this README works as before.
+
+You need [Rust](https://rustup.rs/). On Windows its installer also asks for the Visual Studio Build Tools (C++).
+
+```sh
+cargo run --release -- track validate tracks/ejemplo.json                        # check a track
+cargo run --release -- track export --showcase canyon --out tracks/my-canyon.json # save one as an editable file
+cargo run --release -- bench                                                     # simulation steps per second
+cargo test                                                                       # tests
+```
+
+The tests replay tracks, drives, bumps, observations and rewards recorded with the Python version and check that they come out the same. The only intended difference is the start line of track files without `start`: where several places are equally straight, the Rust version picks the middle of the straight.
+
 ## Commands
 
 | What | Command |
