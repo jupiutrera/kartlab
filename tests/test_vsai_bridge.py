@@ -113,6 +113,20 @@ def test_the_scene_does_not_bump_a_kart_on_the_deck_against_one_in_the_tunnel(ma
     assert scene.human.kart.x != before[0][0] or scene.human.kart.vx != before[0][2]
 
 
+def test_the_player_is_drawn_at_the_height_of_the_deck(make_app, bridge):
+    """Without it the player's kart sank into the bridge while the AI karts rode on top."""
+    app = make_app(rivals=1)
+    scene = app.scene
+    app.run_loop(5)
+    levels = bridge.levels
+    for racer in (scene.human, scene.drivers[0].racer):
+        racer.reset(levels.s_over)
+    visuals, _, _ = scene.frame()
+    assert [v.ground for v in visuals] == [levels.deck_height] * 2
+    scene.human.reset(levels.s_under)
+    assert scene.frame()[0][0].ground == 0.0
+
+
 def test_the_standings_and_the_distance_work_all_the_way_round(make_app, bridge):
     app = make_app(rivals=3, vs_laps=1, difficulty="facil")
     scene = app.scene

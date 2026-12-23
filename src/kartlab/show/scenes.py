@@ -913,6 +913,7 @@ class HumanRaceScene(Scene):
             on_grass=racer.on_grass,
             throttle=self.controls[1],
             drift=self.drift if manual else None,
+            ground=racer.level_z,
         )
         racing = self.frame_no >= self.start_frames
         visuals = [human]

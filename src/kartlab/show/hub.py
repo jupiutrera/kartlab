@@ -442,6 +442,7 @@ class Backdrop:
             self.hub.settings.kart_ramp,
             on_grass=racer.on_grass,
             throttle=self.throttle,
+            ground=racer.level_z,
         )
         pose = self.game.update([visual], dt)
         self.game.fixed_time = None if self.hub.realtime else self.hub.t
