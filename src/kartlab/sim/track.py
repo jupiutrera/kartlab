@@ -46,6 +46,7 @@ CROSSING_MIN_ANGLE = math.radians(60.0)  # the branches must meet at least this 
 CROSSING_MAX_CURVATURE = 1 / 150  # both branches are straight within the crossing zone (1/m)
 CROSSING_START_MARGIN = START_STRAIGHT / 2 + 10.0  # start line to crossing zone, at least (m)
 CROSSING_MERGE = 3.0  # intersections closer than this are one crossing (m)
+PARALLEL_EPS = 1e-9  # |sin| of the angle between two segments below this: parallel
 BRANCH_GUARD = 4.0  # arc distance beyond which two stretches are different branches, in widths
 
 
@@ -401,7 +402,10 @@ def find_crossings(points: np.ndarray) -> list[Crossing]:
             t = (px * dy_j - py * dx_j) / denom
             u = (px * dy_i - py * dx_i) / denom
         sep = np.abs(idx[rows, None] - idx[None, :])
+        # Parallel stretches do not cross: on long straights ``denom`` is rounding noise, not 0.
+        skew = np.abs(denom) > PARALLEL_EPS * seg_len[rows, None] * seg_len[None, :]
         hit = (t >= 0.0) & (t < 1.0) & (u >= 0.0) & (u < 1.0) & (np.minimum(sep, n - sep) > 1)
+        hit &= skew
         for row, j in np.argwhere(hit).tolist():
             i = row + start
             if i >= j:
