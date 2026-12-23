@@ -140,3 +140,22 @@ fn the_gallery_and_the_benchmarks_run() {
         assert!(timed.contains(part), "{part} is not in: {timed}");
     }
 }
+
+#[test]
+fn track_files_are_checked_and_exported() {
+    let folder = Folder::new("tracks");
+    let out = folder.file("seed.json");
+    must(&["track", "export", "--seed", "3", "--out", &out]);
+    let said = must(&["track", "validate", &out]);
+    assert!(said.starts_with("OK "), "{said}");
+    let cut = folder.file("cut.json");
+    fs::write(&cut, "{\"format\": 1,").unwrap();
+    let (ok, _, errors) = kartlab(&["track", "validate", &out, &cut]);
+    assert!(!ok && errors.contains("JSON no válido"), "{errors}");
+    for seed in ["1000000", "-1"] {
+        let (ok, _, _) = kartlab(&["track", "export", "--seed", seed, "--out", &cut]);
+        assert!(!ok, "seed {seed}");
+    }
+    let (ok, _, errors) = kartlab(&["evaluate", "--track-file", &cut, "--runs-dir", &out]);
+    assert!(!ok && errors.contains("JSON no válido"), "{errors}");
+}

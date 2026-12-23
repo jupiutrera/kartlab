@@ -90,3 +90,104 @@ fn tracks_can_be_named_in_every_way() {
             .contains("no existe el fichero")
     );
 }
+
+/// Whether any two segments, not next to each other, of a closed line cross.
+fn crosses_itself(points: &[[f64; 2]]) -> bool {
+    let points: Vec<[f64; 2]> = points.iter().step_by(3).copied().collect();
+    let n = points.len();
+    let side = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| {
+        (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    };
+    (0..n).any(|i| {
+        (i + 2..n - usize::from(i == 0)).any(|j| {
+            let (a, b, c, d) = (
+                points[i],
+                points[(i + 1) % n],
+                points[j],
+                points[(j + 1) % n],
+            );
+            side(a, b, c) * side(a, b, d) < -1e-9 && side(c, d, a) * side(c, d, b) < -1e-9
+        })
+    })
+}
+
+#[test]
+fn generated_tracks_never_cross_and_go_both_ways_round() {
+    let tracks: Vec<_> = (0..12)
+        .map(|seed| train_track(seed, &TrackParams::default()).unwrap())
+        .collect();
+    assert_ne!(tracks[1].points, tracks[2].points);
+    let turning: Vec<f64> = tracks
+        .iter()
+        .map(|track| {
+            for line in [&track.points, &track.left_edge, &track.right_edge] {
+                assert!(!crosses_itself(line), "{}", track.name);
+            }
+            let step = track.length / track.len() as f64;
+            track.curvature.iter().sum::<f64>() * step
+        })
+        .collect();
+    let round = std::f64::consts::TAU;
+    assert!(
+        turning.iter().all(|t| (t.abs() - round).abs() < 0.1),
+        "{turning:?}"
+    );
+    assert!(turning.iter().any(|&t| t > 0.0) && turning.iter().any(|&t| t < 0.0));
+}
+
+#[test]
+fn the_settings_of_the_generator_are_followed_or_refused() {
+    let turning = |curviness| -> f64 {
+        let params = TrackParams {
+            curviness,
+            ..TrackParams::default()
+        };
+        (0..6)
+            .map(|seed| {
+                let track = train_track(seed, &params).unwrap();
+                track.curvature.iter().map(|k| k.abs()).sum::<f64>()
+            })
+            .sum()
+    };
+    assert!(turning(1.0) > 1.3 * turning(0.0));
+    let wide = TrackParams {
+        width: 16.0,
+        length: 1200.0,
+        min_radius: 20.0,
+        ..TrackParams::default()
+    };
+    let track = train_track(3, &wide).unwrap();
+    assert_eq!(track.width, 16.0);
+    assert!((track.length - 1200.0).abs() < 1e-3);
+    for wrong in [(1.5, 14.0), (-0.1, 14.0), (0.5, 5.0)] {
+        let params = TrackParams {
+            curviness: wrong.0,
+            min_radius: wrong.1,
+            ..TrackParams::default()
+        };
+        assert!(params.validate().is_err(), "{wrong:?}");
+    }
+}
+
+#[test]
+fn a_kart_followed_round_the_track_is_placed_continuously() {
+    let track = train_track(0, &TrackParams::default()).unwrap();
+    let (x, y, _) = track.pose_at(0.0, 1.0);
+    let mut found = track.locate(x, y);
+    let mut travelled = 0.0;
+    for k in 1..(2.0 * track.length / 0.4) as usize {
+        let (x, y, _) = track.pose_at(k as f64 * 0.4, 1.0);
+        let next = track.locate_from(x, y, found.index);
+        let step = (next.s - found.s).rem_euclid(track.length);
+        assert!((step - 0.4).abs() < 0.05, "{step}");
+        travelled += step;
+        found = next;
+    }
+    assert!((travelled / (2.0 * track.length) - 1.0).abs() < 0.01);
+    assert_eq!(
+        track.pose_at(track.length + 5.0, 0.0).0.round(),
+        track.pose_at(5.0, 0.0).0.round()
+    );
+    let ((x0, y0, heading), (x1, y1, _)) = (track.pose_at(100.2, 0.0), track.pose_at(100.21, 0.0));
+    assert!(((y1 - y0).atan2(x1 - x0) - heading).abs() < 1e-6);
+}

@@ -178,7 +178,7 @@ fn a_video_is_1080p60_h264_and_has_its_name_only_when_it_is_whole() {
     let mut writer = VideoWriter::new(&ffmpeg, &out).unwrap();
     for i in 0..12 {
         writer
-            .write(&Surface::filled(320, 180, i * 20 << 16 | 0x50A0))
+            .write(&Surface::filled(320, 180, (i * 20) << 16 | 0x50A0))
             .unwrap();
     }
     assert!(!out.exists());
@@ -210,9 +210,11 @@ fn when_ffmpeg_dies_its_last_words_are_shown() {
     // A container that ffmpeg does not know.
     let mut writer = VideoWriter::new(&ffmpeg, &folder.0.join("a.nothing")).unwrap();
     let canvas = Surface::new(320, 180);
-    let failed = (0..600)
-        .find_map(|_| writer.write(&canvas).err())
-        .map_or_else(|| writer.finish().map(|_| ()).unwrap_err(), |error| error);
+    let refused = (0..600).find_map(|_| writer.write(&canvas).err());
+    let failed = match refused {
+        Some(error) => error,
+        None => writer.finish().unwrap_err(),
+    };
     assert!(
         failed.contains("ffmpeg ha fallado") && failed.contains("a.part.nothing"),
         "{failed}"

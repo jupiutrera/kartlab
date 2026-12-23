@@ -3,8 +3,13 @@
 mod bridge;
 mod contact;
 mod crossings;
+mod driving;
 mod environment;
+mod files;
 mod kart;
+mod pins;
+mod progress;
+mod sensors;
 mod time_trial;
 mod tracks;
 
