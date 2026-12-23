@@ -124,6 +124,8 @@ struct Training<'a> {
     episodes: usize,
     first_lap: Option<FirstLap>,
     best: Option<EvalResult>,
+    /// Seconds of training when the progress was last printed.
+    last_line: f64,
 }
 
 impl<'a> Training<'a> {
@@ -177,6 +179,7 @@ impl<'a> Training<'a> {
             episodes: 0,
             first_lap: None,
             best: None,
+            last_line: 0.0,
         })
     }
 
@@ -318,10 +321,14 @@ impl<'a> Training<'a> {
             stats.explained_variance,
         )
         .map_err(|error| format!("no se puede escribir metrics.csv: {error}"))?;
-        self.say(format_args!(
-            "{steps:>9} pasos  {time:7.0} s  {rate:6.0} pasos/s  recompensa {reward:8.2}  \
-             vueltas {laps:5.2}"
-        ));
+        // There are many batches per second, too many to print them all.
+        if time - self.last_line >= 1.0 || steps >= self.config.total_steps {
+            self.last_line = time;
+            self.say(format_args!(
+                "{steps:>9} pasos  {time:5.0} s  {rate:6.0} pasos/s  recompensa {reward:8.2}  \
+                 vueltas {laps:5.2}"
+            ));
+        }
         Ok(())
     }
 
