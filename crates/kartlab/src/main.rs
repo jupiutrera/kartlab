@@ -3,6 +3,7 @@
 mod bench;
 mod edit;
 mod evaluate;
+mod gallery;
 mod track;
 mod train;
 
@@ -30,6 +31,8 @@ enum Command {
     Evaluate(evaluate::Options),
     /// Mide los pasos por segundo de la simulación
     Bench(bench::Options),
+    /// Dibuja una galería de circuitos en un PNG
+    Gallery(gallery::Options),
 }
 
 fn main() -> ExitCode {
@@ -39,6 +42,7 @@ fn main() -> ExitCode {
         Command::Train(options) => train::run(options),
         Command::Evaluate(options) => evaluate::run(&options),
         Command::Bench(options) => bench::run(&options),
+        Command::Gallery(options) => gallery::run(&options),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
