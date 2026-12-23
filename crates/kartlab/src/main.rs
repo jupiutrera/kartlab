@@ -1,7 +1,9 @@
 //! The `kartlab` program. Each subcommand lives in its own module.
 
 mod bench;
+mod evaluate;
 mod track;
+mod train;
 
 use std::process::ExitCode;
 
@@ -19,6 +21,10 @@ enum Command {
     /// Circuitos en fichero JSON: validar y exportar
     #[command(subcommand)]
     Track(track::Command),
+    /// Entrena la IA con una configuración de configs/
+    Train(train::Options),
+    /// Evalúa un modelo entrenado en los circuitos reservados
+    Evaluate(evaluate::Options),
     /// Mide los pasos por segundo de la simulación
     Bench(bench::Options),
 }
@@ -26,6 +32,8 @@ enum Command {
 fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::Track(command) => track::run(command),
+        Command::Train(options) => train::run(options),
+        Command::Evaluate(options) => evaluate::run(&options),
         Command::Bench(options) => bench::run(&options),
     };
     match result {

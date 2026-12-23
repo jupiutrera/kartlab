@@ -8,8 +8,8 @@ publish.workspace = true
 
 [dependencies]
 rustfft = "6"
-# Without `float_roundtrip` the last digit of a number read from a file can be wrong.
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

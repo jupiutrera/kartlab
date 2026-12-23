@@ -19,6 +19,8 @@
 
 use std::sync::Arc;
 
+use serde::Deserialize;
+
 use crate::race::{Racer, Start};
 use crate::rng::Rng;
 use crate::sensors::RaySensor;
@@ -28,7 +30,8 @@ use crate::tracksets::{sample_train_seed, train_track};
 /// m/s mapped to 1 in the slip observation.
 const LATERAL_SPEED_SCALE: f64 = 5.0;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct EnvConfig {
     /// Without a fixed track, every episode has a new random one from these ranges.
     pub track_length: (f64, f64),
