@@ -265,11 +265,13 @@ fn big_letters_paint_the_same() {
     assert_picture(&canvas, "bigtext.png", 0);
 }
 
+/// Text, cell, pop, share, y, panels in use, and the answer: cell and centre.
+type Place = (String, i32, i32, f64, i32, usize, i32, i32, i32);
+
 #[derive(Deserialize)]
 struct Signs {
     panels: Vec<[i32; 4]>,
-    /// Text, cell, pop, share, y, panels in use, and the answer: cell and centre.
-    places: Vec<(String, i32, i32, f64, i32, usize, i32, i32, i32)>,
+    places: Vec<Place>,
 }
 
 #[test]
