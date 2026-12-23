@@ -3,6 +3,7 @@
 
 pub mod choices;
 pub mod drivers;
+pub mod pilots;
 pub mod rival;
 pub mod runs;
 pub mod sabotage;

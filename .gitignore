@@ -31,6 +31,8 @@ settings.json
 .settings.json.*.tmp
 logs/
 
+# La IA aprende un circuito: un especialista por carpeta
+
 # Vídeos y capturas generadas
 videos/
 capturas/
