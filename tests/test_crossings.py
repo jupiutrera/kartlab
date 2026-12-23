@@ -114,7 +114,7 @@ def test_crossings_need_format_2_and_format_2_needs_crossings():
     "bad", [5, "x", [[1]], [[1, "a"]], [[0, 0]] * 5, [[float("nan"), 0]]], ids=str
 )
 def test_malformed_crossings_are_reported(bad):
-    with pytest.raises(TrackFileError, match="cruce|crossings"):
+    with pytest.raises(TrackFileError, match="[Cc]ruce|crossings"):
         spec_from_dict({**spec_to_dict(EIGHT), "crossings": bad})
 
 
@@ -497,3 +497,9 @@ def test_the_reward_through_the_crossing_is_plain_progress(eight, crossing):
 
 def test_crossing_dataclass_is_plain_data(crossing):
     assert isinstance(crossing, Crossing) and crossing.index_a < crossing.index_b
+
+
+def test_a_point_in_a_message_has_no_negative_zero():
+    spec = replace(EIGHT, crossings=(*EIGHT.crossings, (-0.3, -300.4)))
+    (message,) = [p for p in validate_spec(spec).problems if "no existe" in p]
+    assert message.endswith("de (0, -300)"), message

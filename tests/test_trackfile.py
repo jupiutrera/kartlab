@@ -200,9 +200,9 @@ def good_dict() -> dict:
         ({"decoration_seed": -1}, "'decoration_seed'"),
         ({"decoration_seed": 1.5}, "'decoration_seed'"),
         ({"corners": "nope"}, "'corners'"),
-        ({"corners": [[0, 0]]}, "esquina 1"),
-        ({"corners": [[0, 0, "r"]]}, "esquina 1"),
-        ({"corners": [[0, 0, None]]}, "esquina 1"),
+        ({"corners": [[0, 0]]}, "Esquina 1"),
+        ({"corners": [[0, 0, "r"]]}, "Esquina 1"),
+        ({"corners": [[0, 0, None]]}, "Esquina 1"),
     ],
 )
 def test_structural_errors_are_reported(change, message):
@@ -668,7 +668,7 @@ def test_huge_integers_are_a_clear_error_not_a_traceback(tmp_path):
     data = good_dict()
     data["corners"][0][0] = 10**400
     path = write_json(tmp_path / "t.json", json.dumps(data))
-    with pytest.raises(TrackFileError, match="esquina 1"):
+    with pytest.raises(TrackFileError, match="Esquina 1"):
         load_spec(path)
     data = good_dict()
     data["width"] = 10**400

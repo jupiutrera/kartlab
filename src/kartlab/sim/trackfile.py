@@ -293,7 +293,7 @@ def spec_from_dict(data: Any) -> TrackSpec:
         else:
             bridge = _parse_bridge(data["bridge"], len(crossings), problems)
     if problems:
-        raise TrackFileError(problems)
+        raise TrackFileError([_capital(problem) for problem in problems])
     return TrackSpec(
         str(name).strip(), float(width), tuple(parsed), int(seed), crossings, start, bridge
     )
@@ -525,6 +525,16 @@ def _crossing(points: np.ndarray, stride: int = 1) -> tuple[int, int] | None:
     cross &= np.minimum(sep, n - sep) > 1
     found = np.argwhere(np.triu(cross))
     return (int(found[0, 0]), int(found[0, 1])) if len(found) else None
+
+
+def _capital(text: str) -> str:
+    """A message starts with a capital letter (one that starts with a quoted field name stays)."""
+    return text[:1].upper() + text[1:] if text[:1].isalpha() else text
+
+
+def _xy(x: float, y: float) -> str:
+    """A point in a message: whole metres and no negative zero, ``(95, -70)``."""
+    return f"({round(x):d}, {round(y):d})"
 
 
 def _num(value: float, digits: int | None = None) -> str:
@@ -766,7 +776,7 @@ def _check_crossings(
                 Problem(
                     "crossing_missing",
                     f"El cruce {k} no existe: no hay corte a {_num(CROSSING_MATCH)} m de "
-                    f"({dx:g}, {dy:g})",
+                    f"{_xy(dx, dy)}",
                     points=((dx, dy),),
                     crossing=k - 1,
                     data={"match": CROSSING_MATCH},
@@ -785,7 +795,7 @@ def _check_crossings(
             claimed[best] = k
     bend = np.abs(curvature(points))
     for n, c in enumerate(found):
-        where = f"({c.x:.0f}, {c.y:.0f})"
+        where = _xy(c.x, c.y)
         here = {"points": ((c.x, c.y),), "crossing": claimed[n] - 1 if n in claimed else None}
         if n not in claimed:
             problems.append(
@@ -854,7 +864,7 @@ def _check_bridge(
     if k < 0:
         return []  # the declared crossing does not exist: already reported
     crossing = found[k]
-    where = f"({crossing.x:.0f}, {crossing.y:.0f})"
+    where = _xy(crossing.x, crossing.y)
     here = {"points": ((crossing.x, crossing.y),), "crossing": bridge.crossing}
     seg = np.roll(points, -1, axis=0) - points
     seg_len = np.hypot(seg[:, 0], seg[:, 1])
