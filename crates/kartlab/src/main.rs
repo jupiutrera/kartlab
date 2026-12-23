@@ -1,6 +1,7 @@
 //! The `kartlab` program. Each subcommand lives in its own module.
 
 mod bench;
+mod edit;
 mod evaluate;
 mod track;
 mod train;
@@ -21,6 +22,8 @@ enum Command {
     /// Circuitos en fichero JSON: validar y exportar
     #[command(subcommand)]
     Track(track::Command),
+    /// Editor de circuitos con ratón
+    Editor(edit::Options),
     /// Entrena la IA con una configuración de configs/
     Train(train::Options),
     /// Evalúa un modelo entrenado en los circuitos reservados
@@ -32,6 +35,7 @@ enum Command {
 fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::Track(command) => track::run(command),
+        Command::Editor(options) => edit::run(options),
         Command::Train(options) => train::run(options),
         Command::Evaluate(options) => evaluate::run(&options),
         Command::Bench(options) => bench::run(&options),

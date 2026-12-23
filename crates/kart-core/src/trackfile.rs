@@ -66,7 +66,7 @@ const KNOWN_FIELDS: [&str; 8] = [
 ];
 const BRIDGE_FIELDS: [&str; 4] = ["crossing", "over", "deck_height", "ramp"];
 pub const MAX_CROSSINGS: usize = 4;
-const MAX_NAME: usize = 40;
+pub const MAX_NAME: usize = 40;
 const MAX_FILE_BYTES: u64 = 1_000_000;
 pub const MAX_DECORATION_SEED: u64 = (1 << 31) - 1;
 
