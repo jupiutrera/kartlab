@@ -49,7 +49,7 @@ const ROW: i32 = 8;
 const PAD: i32 = 3;
 const STATS_TOP: i32 = 47;
 
-/// The screen that drives a design, to be opened on top of the editor.
+/// A screen that does something with a design, to be opened on top of the editor.
 pub type TryOut = Box<dyn Fn(TrackSpec, Arc<Track>) -> Box<dyn Activity>>;
 
 pub struct EditorOptions {
@@ -59,6 +59,8 @@ pub struct EditorOptions {
     pub root: PathBuf,
     /// What F5 opens.
     pub try_out: Option<TryOut>,
+    /// What F6 opens.
+    pub learn: Option<TryOut>,
 }
 
 impl Default for EditorOptions {
@@ -67,6 +69,7 @@ impl Default for EditorOptions {
             new: false,
             root: PathBuf::from("."),
             try_out: None,
+            learn: None,
         }
     }
 }
@@ -151,6 +154,7 @@ pub struct EditorApp {
     path: Option<PathBuf>,
     root: PathBuf,
     try_out: Option<TryOut>,
+    learn: Option<TryOut>,
     view: Viewport,
     /// Chosen corner and chosen crossing: at most one of the two.
     selected: Option<usize>,
@@ -182,6 +186,7 @@ impl EditorApp {
             path,
             root: options.root,
             try_out: options.try_out,
+            learn: options.learn,
             view: Viewport::new(MAP.size()),
             selected: None,
             selected_crossing: None,

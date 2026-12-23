@@ -118,6 +118,29 @@ pub struct ViewerOptions {
     pub rays: bool,
     pub brain: bool,
     pub diagnostics: bool,
+    /// Something to say as soon as it opens.
+    pub notice: Option<String>,
+}
+
+impl ViewerOptions {
+    /// The title screen, with nothing chosen.
+    pub fn new(run: RunPaths, track: Arc<Track>) -> Self {
+        Self {
+            run,
+            track,
+            mode: None,
+            embedded: false,
+            camera: None,
+            variant: Variant::Day,
+            version: None,
+            laps: 2,
+            versus: RaceOptions::default(),
+            rays: false,
+            brain: false,
+            diagnostics: false,
+            notice: None,
+        }
+    }
 }
 
 /// What is on screen: the title, over the best model driving, or one of the modes.
@@ -281,6 +304,9 @@ impl ViewerScreen {
                 screen.enter_mode(mode);
             }
             None => screen.enter_title(),
+        }
+        if let Some(notice) = options.notice {
+            screen.shared.notify(notice);
         }
         Ok(screen)
     }

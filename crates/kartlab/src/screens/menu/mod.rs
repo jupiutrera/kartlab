@@ -22,20 +22,26 @@ mod widgets;
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
+use kart_core::track::Track;
 use kart_render::surface::Surface;
 use kart_render::ui::{self, rgb};
+use kart_train::run::RunPaths;
 
 use crate::app::{Activity, Context, Event, Key, MouseButton};
 use crate::paths::Paths;
 use crate::play::settings::Settings;
 use crate::play::training::TrainingJob;
 use crate::sound::Cue;
+pub use launch::editor_options;
+
 use backdrop::Backdrop;
 use dialog::Dialog;
-use entries::{ENTRIES, Step};
+use entries::{AGAINST, ENTRIES, Flow, Step};
 use hub::{Hub, Nav};
+use tracks::Purpose;
 use widgets::{Page, W};
 
 /// The height of the strip at the top where the training line goes.
@@ -107,6 +113,8 @@ pub struct MenuScreen {
     backdrop: Option<Backdrop>,
     want_backdrop: bool,
     open: Option<(String, Option<String>)>,
+    /// Only the options of a race, on top of the screen that offers it.
+    only_race: bool,
     frames: u64,
 }
 
@@ -123,8 +131,22 @@ impl MenuScreen {
             backdrop: None,
             want_backdrop,
             open,
+            only_race: false,
             frames: 0,
         }
+    }
+
+    /// Only the options of the race, which is run on `track` against the AI of `run`. It closes
+    /// after the race, or with Esc.
+    pub fn race_against(paths: Paths, run: RunPaths, track: Arc<Track>) -> Self {
+        let mut menu = Self::new(paths, MenuOptions::default());
+        menu.only_race = true;
+        menu.hub.flow = Some(Flow {
+            kart: menu.hub.settings.kart_ramp,
+            against: Some((run, track)),
+            ..Flow::new(&AGAINST)
+        });
+        menu
     }
 
     /// The name of what is on screen: `menu`, `kart`, `track`, `race`, `options` or `train`.
@@ -170,7 +192,11 @@ impl MenuScreen {
 
     // -- moving between pages -------------------------------------------------------------
 
-    fn go_menu(&mut self) {
+    /// Back to the list, or out if there is none.
+    fn go_menu(&mut self, ctx: &mut Context) {
+        if self.only_race {
+            return ctx.close();
+        }
         self.hub.flow = None;
         self.page = None;
         self.hub.invalidate();
@@ -188,8 +214,9 @@ impl MenuScreen {
         let hub = &mut self.hub;
         let mut page: Box<dyn Page> = match step {
             Step::Kart => Box::new(kart::KartPage::new(hub)),
-            Step::Track => Box::new(tracks::TrackPage::new(hub, false)),
-            Step::EditTrack => Box::new(tracks::TrackPage::new(hub, true)),
+            Step::Track => Box::new(tracks::TrackPage::new(hub, Purpose::Play)),
+            Step::EditTrack => Box::new(tracks::TrackPage::new(hub, Purpose::Edit)),
+            Step::LearnTrack => Box::new(tracks::TrackPage::new(hub, Purpose::Learn)),
             Step::Race => Box::new(raceoptions::RacePage::new()),
             Step::Options => Box::new(options::OptionsPage::new()),
             Step::Train => Box::new(train::TrainPage::new(hub)),
@@ -198,12 +225,21 @@ impl MenuScreen {
         self.page = Some(page);
     }
 
+    /// The first page of the flow again.
+    fn restart_flow(&mut self, ctx: &mut Context) {
+        if let Some(flow) = &mut self.hub.flow {
+            flow.index = 0;
+        }
+        self.hub.invalidate();
+        self.show_step(ctx);
+    }
+
     fn finish(&mut self, ctx: &mut Context) {
         let Some(flow) = self.hub.flow.clone() else {
             return;
         };
         match flow.entry.launch {
-            None => self.go_menu(),
+            None => self.go_menu(ctx),
             Some(launch) if flow.entry.steps.is_empty() => launch::run(self, launch, &flow, ctx),
             Some(_) => self.hub.defer(launch::Pending::Entry(flow)),
         }
@@ -224,7 +260,7 @@ impl MenuScreen {
                         flow.index -= 1;
                         self.show_step(ctx);
                     }
-                    _ => self.go_menu(),
+                    _ => self.go_menu(ctx),
                 },
                 Nav::Advance => {
                     if let Some(flow) = &mut self.hub.flow {
@@ -245,7 +281,7 @@ impl MenuScreen {
         if let Some(reason) = self.hub.disabled_reason(entry) {
             return self.hub.say(entry.label, format!("{reason}."));
         }
-        self.hub.flow = Some(entries::Flow::new(entry));
+        self.hub.flow = Some(Flow::new(entry));
         self.show_step(ctx);
     }
 
@@ -260,7 +296,7 @@ impl MenuScreen {
         if let Some(reason) = self.hub.disabled_reason(entry) {
             return self.hub.say(entry.label, format!("{reason}."));
         }
-        let mut flow = entries::Flow::new(entry);
+        let mut flow = Flow::new(entry);
         while let Some(&step) = entry.steps.get(flow.index) {
             let settings = &self.hub.settings;
             match step {
@@ -272,7 +308,7 @@ impl MenuScreen {
                     flow.track = track.clone().unwrap_or_else(|| tracks::NEW.to_owned());
                 }
                 Step::Race => {}
-                Step::Options | Step::Train => break,
+                Step::Options | Step::Train | Step::LearnTrack => break,
             }
             flow.index += 1;
         }
@@ -385,8 +421,12 @@ fn draw_loading(canvas: &mut Surface, t: f64) {
 impl Activity for MenuScreen {
     fn opened(&mut self, ctx: &mut Context) {
         ctx.window.title = TITLE.to_owned();
-        self.apply_window(ctx);
         self.hub.sound = ctx.sound.is_on();
+        if self.only_race {
+            (self.hub.scale, self.hub.fullscreen) = (ctx.window.scale, ctx.window.fullscreen);
+            return self.show_step(ctx);
+        }
+        self.apply_window(ctx);
         // A trainer launched by an earlier session and still running is ours again.
         self.hub.job = TrainingJob::adopt(&self.hub.folders(), SystemTime::now());
         self.hub.invalidate();
@@ -401,6 +441,9 @@ impl Activity for MenuScreen {
     }
 
     fn resumed(&mut self, ctx: &mut Context) {
+        if self.only_race {
+            return ctx.close(); // the race is over
+        }
         ctx.window.title = TITLE.to_owned();
         self.apply_window(ctx);
         self.hub.invalidate();
@@ -473,7 +516,7 @@ impl Activity for MenuScreen {
             ctx.quit(); // it stopped and saved: now the menu can go
         }
         // With a player, the first frame is on screen before the 3D view is built.
-        if self.want_backdrop && self.backdrop.is_none() && self.frames > 1 {
+        if self.want_backdrop && self.backdrop.is_none() && (self.frames > 1 || !ctx.interactive) {
             self.backdrop = Some(Backdrop::new(&self.hub.settings, 0.0));
         }
         let hidden = self.page_mut().hides_backdrop_kart();
@@ -500,7 +543,7 @@ impl Activity for MenuScreen {
 
 impl Drop for MenuScreen {
     fn drop(&mut self) {
-        if self.hub.training_alive() {
+        if !self.only_race && self.hub.training_alive() {
             eprintln!("{STILL_TRAINING}");
         }
     }

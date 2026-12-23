@@ -1,20 +1,17 @@
 //! The picture: the whole circuit from above with the attempts drawn on it, a header with how
 //! far it gets, and a strip with where the training is.
-//!
-//! The road is drawn wider than it is when the circuit is big, and the paths are spread by the
-//! same factor: what is on the grass on screen was on the grass.
 
-use kart_core::track::Track;
 use kart_render::draw;
-use kart_render::palette::{Ink, ink, rgb};
+use kart_render::palette::{Ink, rgb};
 use kart_render::rect::Rect;
 use kart_render::surface::Surface;
 use kart_render::ui::{self, Icon, Text};
 use kart_render::{CANVAS_H, CANVAS_W};
 
 use super::{ATTEMPT_SECONDS, LearnScreen, Stage};
+use crate::panels::map::hints;
 use crate::play::drivers::format_steps;
-use crate::play::pilots::{Attempt, Outcome, Point};
+use crate::play::pilots::{Attempt, Outcome};
 
 const HEADER: i32 = 31;
 /// Top of the second row of the header.
@@ -22,11 +19,7 @@ const SECOND: i32 = 21;
 /// The strip with the attempts, above the keys.
 const STRIP: i32 = 155;
 /// Where the circuit fits.
-const FIELD: Rect = Rect::new(6, 35, CANVAS_W - 12, 116);
-/// Half the narrowest road drawn (px).
-const NARROWEST: f64 = 3.0;
-/// A road drawn this wide at most is not widened (px).
-const WIDEST: f64 = 6.0;
+pub(super) const FIELD: Rect = Rect::new(6, 35, CANVAS_W - 12, 116);
 
 /// Ink of an attempt, fresh and once it is old: red, orange, yellow, green and white in the
 /// order they were driven.
@@ -36,132 +29,10 @@ fn tone(index: usize, total: usize) -> (Ink, Ink) {
     TONES[(index * TONES.len() / total.max(1)).min(TONES.len() - 1)]
 }
 
-/// The circuit fitted to the screen, painted once.
-pub(super) struct Map {
-    background: Surface,
-    /// Pixels per metre and the pixel of the world origin.
-    ppm: f64,
-    origin: (f64, f64),
-    /// How much wider than life the road is drawn.
-    spread: f64,
-}
-
-impl Map {
-    pub(super) fn new(track: &Track) -> Self {
-        let [xmin, ymin, xmax, ymax] = track.bounds;
-        let ppm = (f64::from(FIELD.w - 4) / (xmax - xmin))
-            .min(f64::from(FIELD.h - 4) / (ymax - ymin))
-            .min(WIDEST / track.half_width);
-        let centre = (
-            f64::from(FIELD.x) + f64::from(FIELD.w) / 2.0,
-            f64::from(FIELD.y) + f64::from(FIELD.h) / 2.0,
-        );
-        let origin = (
-            centre.0 - (xmin + xmax) / 2.0 * ppm,
-            centre.1 + (ymin + ymax) / 2.0 * ppm,
-        );
-        let radius = (track.half_width * ppm).max(NARROWEST).round_ties_even();
-        let mut map = Self {
-            background: Surface::new(CANVAS_W, CANVAS_H),
-            ppm,
-            origin,
-            spread: radius / (track.half_width * ppm),
-        };
-        map.paint(track, radius as i32);
-        map
-    }
-
-    fn at(&self, x: f64, y: f64) -> (f64, f64) {
-        (self.origin.0 + x * self.ppm, self.origin.1 - y * self.ppm)
-    }
-
-    /// The pixel of a place given along the road.
-    fn on_road(&self, track: &Track, s: f64, lateral: f64) -> (f64, f64) {
-        let (x, y, _) = track.pose_at(s, lateral * self.spread);
-        self.at(x, y)
-    }
-
-    fn paint(&mut self, track: &Track, radius: i32) {
-        self.background.fill(rgb(ink::GRASS_DARK));
-        // A grain on the grass, so that it does not look like an empty panel.
-        for y in (3..CANVAS_H).step_by(7) {
-            for x in (((y / 7) % 2) * 5 + 2..CANVAS_W).step_by(10) {
-                self.background.fill_rect(Rect::new(x, y, 1, 1), rgb(35));
-            }
-        }
-        let centre: Vec<(f64, f64)> = track.points.iter().map(|p| self.at(p[0], p[1])).collect();
-        for (colour, grow) in [(ui::STONE, 1), (ui::SLATE, 0)] {
-            for &point in &centre {
-                draw::circle(&mut self.background, rgb(colour), point, radius + grow);
-            }
-        }
-        // Which way it goes: chevrons now and then.
-        for k in 1..6 {
-            let s = track.length * f64::from(k) / 6.0;
-            let (x, y, heading) = track.pose_at(s, 0.0);
-            let (sin, cos) = heading.sin_cos();
-            let (px, py) = self.at(x, y);
-            let corner = |ahead: f64, side: f64| {
-                (px + cos * ahead - sin * side, py - sin * ahead - cos * side)
-            };
-            let chevron = [corner(-1.5, 2.5), corner(1.5, 0.0), corner(-1.5, -2.5)];
-            draw::lines(
-                &mut self.background,
-                rgb(ui::STONE_LIGHT),
-                false,
-                &chevron,
-                1,
-            );
-        }
-        // The line, as a chequered bar across the road.
-        let (x, y, heading) = track.pose_at(0.0, 0.0);
-        let (sin, cos) = heading.sin_cos();
-        let (px, py) = self.at(x, y);
-        for across in -radius - 3..=radius + 3 {
-            for along in -1..=1 {
-                let (a, l) = (f64::from(across), f64::from(along));
-                let at = Rect::new(
-                    (px - sin * a + cos * l).round_ties_even() as i32,
-                    (py - cos * a - sin * l).round_ties_even() as i32,
-                    1,
-                    1,
-                );
-                let colour = if (across + along).rem_euclid(2) == 0 {
-                    ui::WHITE
-                } else {
-                    ui::NIGHT
-                };
-                self.background.fill_rect(at, rgb(colour));
-            }
-        }
-    }
-
-    /// The first `count` points of a path, on screen.
-    fn line(&self, track: &Track, path: &[Point], count: usize) -> Vec<(f64, f64)> {
-        path.iter()
-            .take(count)
-            .map(|p| self.on_road(track, p.s, p.lateral))
-            .collect()
-    }
-}
-
 /// Where the buttons of a box go, one under the other.
 pub(super) fn buttons(count: usize) -> impl Iterator<Item = Rect> {
     let top = 90 - (count as i32 * 14) / 2 + 10;
     (0..count as i32).map(move |i| Rect::new(CANVAS_W / 2 - 62, top + 14 * i, 124, 13))
-}
-
-/// Keys and what they do, centred on a row.
-fn hints(canvas: &mut Surface, y: i32, hints: &[(&str, &str)]) {
-    let width = |(key, what): &(&str, &str)| ui::measure(key) + 9 + ui::measure(what);
-    let gap = 12;
-    let total: i32 = hints.iter().map(width).sum::<i32>() + gap * (hints.len() as i32 - 1);
-    let mut x = (CANVAS_W - total) / 2;
-    for hint in hints {
-        let cap = ui::keycap(canvas, hint.0, x, y, ui::YELLOW);
-        ui::text(canvas, hint.1, cap.right() + 4, y + 2, ui::TEXT);
-        x += width(hint) + gap;
-    }
 }
 
 /// A box over the map with a question and its buttons.
@@ -282,12 +153,19 @@ impl LearnScreen {
             .draw(canvas, CANVAS_W - 5, 3);
     }
 
+    /// The first `count` points of an attempt, on screen.
+    fn line(&self, attempt: &Attempt, count: usize) -> Vec<(f64, f64)> {
+        let track = &self.options.circuit.track;
+        let path = attempt.path.iter().take(count);
+        path.map(|p| self.map.on_road(track, p.s, p.lateral))
+            .collect()
+    }
+
     /// An attempt in its old tone, with its cross if it left the road.
     fn paint_old(&self, canvas: &mut Surface, index: usize) {
         let attempt = &self.attempts[index];
-        let track = &self.options.circuit.track;
         let (_, muted) = tone(index, self.planned.len());
-        let line = self.map.line(track, &attempt.path, attempt.path.len());
+        let line = self.line(attempt, attempt.path.len());
         draw::lines(canvas, rgb(muted), false, &line, 1);
     }
 
@@ -304,8 +182,7 @@ impl LearnScreen {
 
     /// The path of an attempt up to `count` points, thick, with a dot at its head.
     fn paint_fresh(&self, canvas: &mut Surface, attempt: &Attempt, count: usize, colour: Ink) {
-        let track = &self.options.circuit.track;
-        let line = self.map.line(track, &attempt.path, count);
+        let line = self.line(attempt, count);
         draw::lines(canvas, rgb(colour), false, &line, 2);
         if let Some(&(x, y)) = line.last() {
             let (x, y) = (x.round_ties_even() as i32, y.round_ties_even() as i32);
@@ -413,8 +290,7 @@ impl LearnScreen {
         }
         if let Some(attempt) = highlight {
             let colour = if learned { ui::WHITE } else { ui::ORANGE };
-            let track = &self.options.circuit.track;
-            let line = self.map.line(track, &attempt.path, attempt.path.len());
+            let line = self.line(attempt, attempt.path.len());
             draw::lines(canvas, rgb(colour), false, &line, 2);
             self.paint_cross(canvas, attempt, colour);
         }

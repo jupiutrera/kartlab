@@ -303,6 +303,7 @@ impl EditorApp {
             }
             Key::F(2) => self.open_rename(),
             Key::F(5) | Key::Char('t') => self.try_out(ctx),
+            Key::F(6) => self.learn(ctx),
             Key::Left | Key::Right | Key::Up | Key::Down => {
                 let Some(corner) = self.selected else { return };
                 let step = NUDGE_STEP * if shift { 10.0 } else { 1.0 };

@@ -4,10 +4,9 @@ use std::path::PathBuf;
 
 use clap::Args;
 use kart_core::trackfile::TrackSpec;
-use kartlab::app::Activity;
-use kartlab::editor::{EditorApp, EditorOptions, TryOut, new_track};
+use kartlab::editor::{EditorApp, EditorOptions, new_track};
 use kartlab::paths::Paths;
-use kartlab::screens::drive::{DriveOptions, DriveScreen};
+use kartlab::screens::menu::editor_options;
 
 use super::show::{WindowOptions, show};
 
@@ -39,18 +38,13 @@ pub fn run(options: Options) -> Result<(), String> {
         _ => (new_track(), true),
     };
     let paths = Paths::discover();
-    let root = paths.root.clone();
-    // F5 drives the design on top of the editor.
-    let try_out: TryOut = Box::new(move |_, track| -> Box<dyn Activity> {
-        Box::new(DriveScreen::new(&paths, DriveOptions::new(track)))
-    });
+    let program = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("kartlab"));
     let editor = EditorApp::new(
         spec,
         options.track,
         EditorOptions {
             new,
-            root,
-            try_out: Some(try_out),
+            ..editor_options(&paths, &program)
         },
     );
     show(Box::new(editor), &options.window)

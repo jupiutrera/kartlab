@@ -13,6 +13,7 @@ use kart_core::track::Track;
 use kart_train::run::RunPaths;
 
 use super::drivers::{Event, PolicyDriver, Version};
+use super::pilots;
 use super::runs::env_config;
 use super::versions::{best_generalist_run, load_best_version};
 use crate::paths::Paths;
@@ -124,8 +125,36 @@ pub fn find(
     let usual = usual
         .cloned()
         .or_else(|| best_generalist_run(&paths.runs()));
-    let (run, lap) = rival_among(usual.iter(), track)?;
+    let learned = pilots::specialist(paths, track);
+    let (run, lap) = rival_among(usual.iter().chain(&learned), track)?;
     Some((run.clone(), lap))
+}
+
+/// What to tell the player when no AI drives `track`, if there is something to do about it.
+pub fn advice(track: &Track) -> Option<&'static str> {
+    pilots::refusal(track)
+        .is_none()
+        .then_some("Enséñale en Entrenar a la IA")
+}
+
+/// Who races against the player on `track`: `usual`, unless it does not know the track and
+/// there is one that has learned it. And what there is to say about it.
+pub fn opponent(
+    paths: &Paths,
+    track: &Arc<Track>,
+    usual: RunPaths,
+) -> (RunPaths, Option<&'static str>) {
+    if pilots::drives(&usual, track) {
+        return (usual, None);
+    }
+    match pilots::specialist(paths, track) {
+        Some(run) => (run, Some("Rival: especialista de este circuito")),
+        None if advice(track).is_some() => (
+            usual,
+            Some("La IA no sabe este circuito: enséñale en Entrenar"),
+        ),
+        None => (usual, Some("La IA no sabe este circuito")),
+    }
 }
 
 /// Times are compared as they are read on screen: in hundredths.

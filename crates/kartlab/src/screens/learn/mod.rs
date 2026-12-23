@@ -11,22 +11,22 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use kart_core::env::EnvConfig;
-use kart_core::track::Track;
 use kart_render::surface::Surface;
 use kart_train::config::TrainConfig;
 use kart_train::policy::SavedPolicy;
 use kart_train::run::RunPaths;
 
 use crate::app::{Activity, Context, Event, Key, MouseButton};
+use crate::panels::map::CircuitMap;
 use crate::paths::Paths;
 use crate::play::pilots::{self, Attempt, Circuit, Plan, TOTAL_STEPS, Trainer};
 use crate::play::runs::env_config;
 use crate::play::settings::Settings;
-use crate::play::standings::{DEFAULT_DIFFICULTY, RaceOptions, difficulty_of};
 use crate::play::training::{Folders, TrainingJob};
 use crate::play::versions::{best_generalist_run, load_best_version};
+use crate::screens::menu::MenuScreen;
 use crate::screens::viewer::{Mode, ViewerOptions, ViewerScreen};
-use picture::Map;
+use crate::sound::Cue;
 
 pub const BUSY: &str = "Ya hay un entrenamiento en marcha";
 
@@ -39,9 +39,6 @@ const LOOK_SECONDS: f64 = 0.2;
 /// Without a window the screen waits for the trainer, but not for ever.
 const PATIENCE: Duration = Duration::from_secs(600);
 
-/// What `C` opens: the race against the specialist.
-pub type RaceSetup = Box<dyn Fn(RunPaths, Arc<Track>) -> Box<dyn Activity>>;
-
 pub struct LearnOptions {
     pub circuit: Circuit,
     /// This same program, to train in its own process.
@@ -49,8 +46,6 @@ pub struct LearnOptions {
     pub total_steps: u64,
     /// `None`: as many as the trainer chooses.
     pub threads: Option<u16>,
-    /// `None`: the race starts at once, with the saved race settings.
-    pub race: Option<RaceSetup>,
 }
 
 impl LearnOptions {
@@ -60,7 +55,6 @@ impl LearnOptions {
             program: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("kartlab")),
             total_steps: TOTAL_STEPS,
             threads: None,
-            race: None,
         }
     }
 }
@@ -109,7 +103,7 @@ pub struct LearnScreen {
     age: f64,
     since_look: f64,
     error: Vec<String>,
-    map: Map,
+    map: CircuitMap,
 }
 
 impl LearnScreen {
@@ -131,7 +125,7 @@ impl LearnScreen {
     }
 
     fn blank(paths: &Paths, options: LearnOptions) -> Self {
-        let map = Map::new(&options.circuit.track);
+        let map = CircuitMap::new(&options.circuit.track, picture::FIELD);
         Self {
             paths: paths.clone(),
             options,
@@ -364,51 +358,30 @@ impl LearnScreen {
         }
     }
 
-    fn viewer(&self, mode: Mode) -> Result<Box<dyn Activity>, String> {
-        let run = self.run.clone().ok_or("no hay especialista")?;
-        let settings = Settings::load(&self.paths.settings());
-        let difficulty = difficulty_of(&settings.race_difficulty)
-            .or_else(|| difficulty_of(DEFAULT_DIFFICULTY))
-            .ok_or("dificultad desconocida")?;
-        let screen = ViewerScreen::new(ViewerOptions {
-            run,
-            track: Arc::clone(&self.options.circuit.track),
-            mode: Some(mode),
-            embedded: true,
-            camera: None,
-            variant: settings.light,
-            version: None,
-            laps: 3,
-            versus: RaceOptions {
-                laps: settings.race_laps,
-                rivals: settings.race_rivals,
-                difficulty,
-                collisions: settings.race_collisions,
-                kart_ramp: settings.kart_ramp,
-            },
-            rays: false,
-            brain: false,
-            diagnostics: false,
-        })?;
-        Ok(Box::new(screen))
-    }
-
+    /// The specialist at the wheel.
     fn watch(&mut self, ctx: &mut Context) {
-        match self.viewer(Mode::Watch) {
-            Ok(screen) => ctx.open(screen),
+        let Some(run) = self.run.clone() else {
+            return;
+        };
+        let settings = Settings::load(&self.paths.settings());
+        let track = Arc::clone(&self.options.circuit.track);
+        let options = ViewerOptions {
+            mode: Some(Mode::Watch),
+            embedded: true,
+            variant: settings.light,
+            ..ViewerOptions::new(run, track)
+        };
+        match ViewerScreen::new(options) {
+            Ok(screen) => ctx.open(Box::new(screen)),
             Err(error) => self.fail(vec![error]),
         }
     }
 
-    fn race(&mut self, ctx: &mut Context) {
-        match (&self.options.race, &self.run) {
-            (Some(setup), Some(run)) => {
-                ctx.open(setup(run.clone(), Arc::clone(&self.options.circuit.track)));
-            }
-            _ => match self.viewer(Mode::Versus) {
-                Ok(screen) => ctx.open(screen),
-                Err(error) => self.fail(vec![error]),
-            },
+    fn race(&self, ctx: &mut Context) {
+        if let Some(run) = self.run.clone() {
+            let track = Arc::clone(&self.options.circuit.track);
+            let menu = MenuScreen::race_against(self.paths.clone(), run, track);
+            ctx.open(Box::new(menu));
         }
     }
 
@@ -519,19 +492,32 @@ impl LearnScreen {
 
 impl Activity for LearnScreen {
     fn event(&mut self, event: &Event, ctx: &mut Context) {
+        let before = (self.stage, self.stopping, self.choice);
         match *event {
             Event::KeyDown(key) => self.key(key, ctx),
             Event::MouseMove(pos) => self.pointer(pos, false, ctx),
             Event::MouseDown(pos, MouseButton::Left) => self.pointer(pos, true, ctx),
             _ => {}
         }
+        let now = (self.stage, self.stopping, self.choice);
+        if *event == Event::KeyDown(Key::Escape) {
+            ctx.sound.play(Cue::Back);
+        } else if now.0 != before.0 {
+            ctx.sound.play(Cue::Accept);
+        } else if now != before {
+            ctx.sound.play(Cue::Move);
+        }
     }
 
     fn frame(&mut self, canvas: &mut Surface, ctx: &mut Context) {
+        let stage = self.stage;
         self.follow(ctx);
         // Time stands still behind a question.
         if self.stopping.is_none() {
             self.animate(ctx.dt);
+        }
+        if self.stage != stage && self.stage == (Stage::Over { learned: true }) {
+            ctx.sound.play(Cue::Record);
         }
         self.paint(canvas, ctx.now);
     }

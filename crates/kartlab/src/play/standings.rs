@@ -206,6 +206,18 @@ pub struct RaceOptions {
     pub kart_ramp: usize,
 }
 
+impl Default for RaceOptions {
+    fn default() -> Self {
+        Self {
+            laps: DEFAULT_LAPS,
+            rivals: DEFAULT_RIVALS,
+            difficulty: DIFFICULTIES[1],
+            collisions: true,
+            kart_ramp: 0,
+        }
+    }
+}
+
 /// What the player's hands say in one step.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Controls {

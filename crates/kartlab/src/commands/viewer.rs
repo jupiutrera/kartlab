@@ -7,6 +7,7 @@ use kart_render::camera::CameraKind;
 use kart_render::palette::{KART_RAMPS, Variant};
 use kartlab::paths::Paths;
 use kartlab::play::choices::{existing_run, track};
+use kartlab::play::rival;
 use kartlab::play::runs::checkpoints;
 use kartlab::play::standings::{
     DEFAULT_LAPS, DEFAULT_RIVALS, DIFFICULTIES, MAX_RIVALS, RaceOptions,
@@ -109,7 +110,8 @@ pub fn run(options: &Options) -> Result<(), String> {
         ModeName::Progression => Mode::Progression,
         ModeName::Vsai => Mode::Versus,
     });
-    let runs = Paths::discover().runs();
+    let paths = Paths::discover();
+    let runs = paths.runs();
     let run = match &options.run {
         Some(path) => Some(existing_run(path)?),
         // The AI to race against is the best generalist, not the latest.
@@ -126,6 +128,10 @@ pub fn run(options: &Options) -> Result<(), String> {
     let circuit = match &options.track_file {
         Some(path) => track(&path.to_string_lossy())?,
         None => track(&options.track)?,
+    };
+    let (run, notice) = match &options.run {
+        None if mode == Some(Mode::Versus) => rival::opponent(&paths, &circuit, run),
+        _ => (run, None),
     };
     let screen = ViewerScreen::new(ViewerOptions {
         run,
@@ -155,6 +161,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         rays: options.rays,
         brain: options.brain,
         diagnostics: options.diagnostics,
+        notice: notice.map(str::to_owned),
     })?;
     show(Box::new(screen), &options.window)
 }

@@ -20,11 +20,11 @@ const HELP_ROWS: [(&str, &str); 17] = [
     ("F2", "cambiar el nombre"),
     ("C", "hacer cruce donde se corta"),
     ("Clic en una X", "elegir un cruce"),
-    ("B", "cruce a nivel o puente"),
-    ("O", "rama que va por arriba"),
+    ("B / O", "puente o a nivel / rama de arriba"),
     ("Ctrl + Z / Ctrl + Y", "deshacer / rehacer"),
     ("Ctrl + S", "guardar (Mayús: guardar como)"),
     ("F5 / T", "probar conduciendo"),
+    ("F6", "que la IA lo aprenda"),
 ];
 
 impl EditorApp {

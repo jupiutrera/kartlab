@@ -65,24 +65,8 @@ fn run(name: &str) -> Run {
 
 fn options(run: &Run, mode: Option<Mode>) -> ViewerOptions {
     ViewerOptions {
-        run: run.paths.clone(),
-        track: showcase_track("harbor").unwrap(),
         mode,
-        embedded: false,
-        camera: None,
-        variant: Variant::Day,
-        version: None,
-        laps: 2,
-        versus: RaceOptions {
-            laps: 3,
-            rivals: 2,
-            difficulty: DIFFICULTIES[1],
-            collisions: true,
-            kart_ramp: 0,
-        },
-        rays: false,
-        brain: false,
-        diagnostics: false,
+        ..ViewerOptions::new(run.paths.clone(), showcase_track("harbor").unwrap())
     }
 }
 

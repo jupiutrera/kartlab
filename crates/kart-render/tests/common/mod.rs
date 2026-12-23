@@ -28,6 +28,9 @@ pub fn differing(ours: &Surface, theirs: &Surface) -> usize {
 
 /// Fail unless `ours` is the golden picture `name` but for `allowed` pixels. What differs is left
 /// in `target/pictures/`: ours, and a copy with the wrong pixels in magenta.
+///
+/// With `KARTLAB_RECORD=1` the golden picture is replaced instead: only for a change of the
+/// drawing that was wanted, and after looking at it.
 pub fn assert_picture(ours: &Surface, name: &str, allowed: usize) {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("../pictures");
     let shown = folder.join(name);
@@ -35,7 +38,10 @@ pub fn assert_picture(ours: &Surface, name: &str, allowed: usize) {
     let wrong = theirs
         .as_ref()
         .map_or(usize::MAX, |theirs| differing(ours, theirs));
-    if wrong > allowed {
+    if wrong > allowed && std::env::var_os("KARTLAB_RECORD").is_some() {
+        ours.save_png(&golden(name))
+            .expect("the picture can be written");
+    } else if wrong > allowed {
         ours.save_png(&shown).expect("the picture can be written");
         if let Ok(theirs) = theirs {
             let mut marked = theirs.clone();

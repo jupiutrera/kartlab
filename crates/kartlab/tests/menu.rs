@@ -850,7 +850,7 @@ fn training(folder: &Folder) -> Stopped {
     config(folder, "mini", 200_000_000);
     let mut menu = Stopped(menu(folder));
     open(&mut menu.0, "entrenar");
-    menu.0.press(Key::Enter);
+    menu.0.keys(&[Key::Down, Key::Enter]);
     assert!(menu.0.message().is_some(), "a long training asks");
     menu.0.press(Key::Enter);
     assert!(running(&menu.0));
@@ -878,12 +878,40 @@ fn looking_around_the_training_page_never_starts_a_training() {
 }
 
 #[test]
+fn the_first_thing_to_train_is_a_circuit_and_those_it_cannot_learn_say_why() {
+    let folder = Folder::new("learn");
+    let tracks = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tracks");
+    for name in ["ejemplo", "ocho"] {
+        let text = fs::read_to_string(tracks.join(format!("{name}.json"))).unwrap();
+        folder.write(&format!("tracks/{name}.json"), &text);
+    }
+    let mut menu = menu(&folder);
+    open(&mut menu, "entrenar");
+    menu.press(Key::Enter);
+    assert_eq!(menu.page(), "track");
+    // No evaluation circuit among them: the AI is not trained on those.
+    let offered = cards(&mut menu);
+    let files = ["file:tracks/ejemplo.json", "file:tracks/ocho.json"];
+    let expected = ["harbor", "canyon", "plateau", files[0], files[1], "random"];
+    assert_eq!(offered, expected);
+    while menu.screen.0.borrow().chosen() != Some(files[1]) {
+        menu.press(Key::Right);
+    }
+    menu.press(Key::Enter);
+    let (title, text) = menu.message().unwrap();
+    assert_eq!(title, "No disponible");
+    assert_eq!(text, "La IA no aprende circuitos con cruces.");
+    menu.keys(&[Key::Enter, Key::Escape]);
+    assert_eq!(menu.page(), "train");
+}
+
+#[test]
 fn a_long_training_asks_and_escape_cancels() {
     let folder = Folder::new("long");
     config(&folder, "larga", 200_000_000);
     let mut menu = menu(&folder);
     open(&mut menu, "entrenar");
-    menu.press(Key::Enter);
+    menu.keys(&[Key::Down, Key::Enter]);
     let (title, text) = menu.message().unwrap();
     assert_eq!(title, "Entrenamiento largo");
     assert!(text.contains("tarda unos"), "{text}");
@@ -900,7 +928,7 @@ fn a_configuration_that_does_not_load_is_listed_and_cannot_be_launched() {
     );
     let mut menu = menu(&folder);
     open(&mut menu, "entrenar");
-    menu.press(Key::Enter);
+    menu.keys(&[Key::Down, Key::Enter]);
     let (title, text) = menu.message().unwrap();
     assert_eq!(title, "No se puede lanzar");
     assert!(
@@ -918,7 +946,7 @@ fn a_training_is_launched_shown_opened_and_stopped() {
     let mut menu = Stopped(menu(&folder));
     let menu_ = &mut menu.0;
     open(menu_, "entrenar");
-    menu_.press(Key::Enter);
+    menu_.keys(&[Key::Down, Key::Enter]);
     assert!(running(menu_) && launched(&folder, "log") == 1);
     // A second launch is refused while it runs.
     menu_.press(Key::Enter);

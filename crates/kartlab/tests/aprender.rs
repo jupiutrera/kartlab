@@ -7,10 +7,12 @@ use std::fs::{self, File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
 
 use kart_core::rng::Rng;
+use kart_core::track::Track;
 use kart_core::trackfile::TrackSpec;
 use kart_render::palette::rgb;
 use kart_train::config::TrainConfig;
@@ -19,9 +21,11 @@ use kart_train::run::RunPaths;
 use kartlab::app::{Key, Stage};
 use kartlab::paths::Paths;
 use kartlab::play::pilots::{self, CROSSING_REFUSAL, Circuit, EVAL_REFUSAL, Plan, Trainer};
+use kartlab::play::rival;
 use kartlab::play::training::{Folders, TrainingJob};
 use kartlab::play::versions::best_generalist_run;
 use kartlab::screens::learn::{BUSY, LearnOptions, LearnScreen, Stage as Phase};
+use kartlab::screens::menu::{MenuOptions, MenuScreen};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_kartlab");
 
@@ -112,15 +116,6 @@ impl Drop for Project {
 
 fn golden() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/policy.json")
-}
-
-/// Stands for the screen of the race.
-struct Nothing;
-
-impl kartlab::app::Activity for Nothing {
-    fn event(&mut self, _: &kartlab::app::Event, _: &mut kartlab::app::Context) {}
-
-    fn frame(&mut self, _: &mut kart_render::surface::Surface, _: &mut kartlab::app::Context) {}
 }
 
 /// A stage over a learn screen that the test can still ask things.
@@ -414,16 +409,7 @@ fn a_circuit_it_knows_shows_how_it_learned_it() {
         pilots::specialist(&project.0, &circuit.track),
         Some(run.clone())
     );
-    let raced = Rc::new(RefCell::new(None));
-    let mut options = project.options(circuit);
-    options.race = Some(Box::new({
-        let raced = Rc::clone(&raced);
-        move |run, _| {
-            *raced.borrow_mut() = Some(run);
-            Box::new(Nothing)
-        }
-    }));
-    let screen = LearnScreen::new(&project.0, options).unwrap();
+    let screen = LearnScreen::new(&project.0, project.options(circuit)).unwrap();
     let mut probe = Probe::new(screen, false);
     probe.stage.frames(1);
     assert_eq!(probe.phase(), Phase::Known);
@@ -449,9 +435,93 @@ fn a_circuit_it_knows_shows_how_it_learned_it() {
     assert_eq!(probe.screen.borrow().shown(), 0);
     probe.stage.press(Key::Enter); // skip
     assert_eq!(probe.phase(), Phase::Over { learned: true });
+
+    // «Correr contra él»: the options of the race, and leaving them comes back here.
     probe.stage.press(Key::Char('c'));
-    assert_eq!(*raced.borrow(), Some(run));
     assert_eq!(probe.stage.depth(), 2);
+    probe.stage.frames(30);
+    probe.save("correr-contra-el.png");
+    probe.stage.press(Key::Escape);
+    assert_eq!(probe.stage.depth(), 1);
+    // The race itself, which comes back here too.
+    probe.stage.press(Key::Char('c'));
+    probe.stage.press(Key::Enter);
+    probe.stage.frames(2);
+    assert_eq!(probe.stage.depth(), 3);
+    probe.stage.frames(60);
+    probe.save("carrera.png");
+    probe.stage.press(Key::Escape);
+    probe.stage.frames(1);
+    assert_eq!(probe.stage.depth(), 1);
+    assert_eq!(probe.phase(), Phase::Over { learned: true });
+}
+
+#[test]
+fn the_specialist_is_the_rival_where_the_usual_ai_does_not_drive() {
+    let project = Project::new("rival");
+    let circuit = project.plateau();
+    let usual = RunPaths {
+        root: project.0.runs().join("2026-01-01_0000_ai"),
+    };
+    fs::create_dir_all(usual.checkpoints()).unwrap();
+    fs::write(usual.config(), "name: ai\nenv: {track: plateau}\n").unwrap();
+    let untrained = SavedPolicy {
+        steps: 0,
+        policy: Policy::new(18, &[], 0.0, &mut Rng::new(0)),
+        reward_scale: None,
+    };
+    untrained.save(&usual.checkpoint(0)).unwrap();
+    untrained.save(&usual.best_model()).unwrap();
+
+    let on = |track: &Arc<Track>| rival::opponent(&project.0, track, usual.clone());
+    let (run, notice) = on(&circuit.track);
+    assert_eq!(run, usual);
+    assert!(notice.unwrap().contains("enséñale en Entrenar"));
+    assert!(rival::find(&project.0, &circuit.track, Some(&usual)).is_none());
+
+    let learned = project.record_specialist(&circuit);
+    let (run, notice) = on(&circuit.track);
+    assert_eq!(run, learned);
+    assert_eq!(notice, Some("Rival: especialista de este circuito"));
+    let (run, lap) = rival::find(&project.0, &circuit.track, Some(&usual)).unwrap();
+    assert!(run == learned && lap.lap_time > 10.0);
+    // On another circuit it is not a rival.
+    assert_eq!(on(&project.harbor().track).0, usual);
+
+    // One that knows the circuit races without a word.
+    let good = SavedPolicy::load(&golden()).unwrap();
+    good.save(&usual.best_model()).unwrap();
+    assert_eq!(on(&circuit.track), (usual.clone(), None));
+}
+
+#[test]
+fn it_is_opened_from_the_training_page_and_comes_back_to_it() {
+    let project = Project::new("menu");
+    let circuit = project.plateau();
+    project.record_specialist(&circuit);
+    let options = MenuOptions {
+        open: Some("entrenar".to_owned()),
+        backdrop: false,
+        trainer: PROGRAM.into(),
+        ..MenuOptions::default()
+    };
+    let mut stage = Stage::new(Box::new(MenuScreen::new(project.0.clone(), options)), false);
+    stage.press(Key::Enter); // «Aprender un circuito», the first row
+    stage.press(Key::Right);
+    stage.press(Key::Right); // Puerto, Cañón, Meseta
+    stage.press(Key::Enter);
+    stage.frames(2);
+    assert_eq!(stage.depth(), 2);
+    let settings = fs::read_to_string(project.0.settings()).unwrap();
+    assert!(settings.contains("plateau"), "{settings}");
+    // It knows it: nothing is trained, and Esc leads to the page it was opened from.
+    stage.press(Key::Escape);
+    assert_eq!(stage.depth(), 1);
+    stage.press(Key::Escape);
+    stage.press(Key::Escape);
+    assert_eq!(stage.depth(), 1);
+    stage.press(Key::Escape);
+    assert!(stage.is_over());
 }
 
 #[test]

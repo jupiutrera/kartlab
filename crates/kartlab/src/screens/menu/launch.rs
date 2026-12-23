@@ -1,6 +1,7 @@
 //! Opening what an entry leads to, on top of the menu. What cannot be opened is a message,
 //! never a crash.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use kart_core::track::Track;
@@ -14,8 +15,12 @@ use super::hub::{Hub, NO_RUN_REASON, Nav};
 use super::tracks::{self, NEW};
 use crate::app::Context;
 use crate::editor::{EditorApp, EditorOptions, new_track};
+use crate::paths::Paths;
+use crate::play::pilots::Circuit;
+use crate::play::rival;
 use crate::play::standings::{RaceOptions, difficulty_of};
 use crate::screens::drive::{DriveOptions, DriveScreen};
+use crate::screens::learn::{LearnOptions, LearnScreen};
 use crate::screens::live::{LiveOptions, LiveScreen};
 use crate::screens::viewer::{Mode, ViewerOptions, ViewerScreen};
 
@@ -47,8 +52,13 @@ fn camera(hub: &Hub) -> Option<CameraKind> {
 pub fn start(menu: &mut MenuScreen, what: Pending, ctx: &mut Context) {
     match what {
         Pending::Entry(flow) => {
-            // The game is opened from the list: it is where Esc leads back to.
-            menu.go_menu();
+            // Esc leads from the game back to the list, and from what the AI learns to the
+            // training page. The race of another screen is not opened from anywhere else.
+            if flow.entry.launch == Some(Launch::Learn) {
+                menu.restart_flow(ctx);
+            } else if flow.against.is_none() {
+                menu.go_menu(ctx);
+            }
             if let Some(launch) = flow.entry.launch {
                 run(menu, launch, &flow, ctx);
             }
@@ -69,6 +79,7 @@ pub fn run(menu: &mut MenuScreen, launch: Launch, flow: &Flow, ctx: &mut Context
         Launch::Progression => view(hub, flow, Mode::Progression, ctx),
         Launch::Versus => view(hub, flow, Mode::Versus, ctx),
         Launch::Editor => editor(hub, flow, ctx),
+        Launch::Learn => learn(hub, flow, ctx),
     }
 }
 
@@ -99,30 +110,37 @@ fn drive(hub: &mut Hub, flow: &Flow, time_trial: bool, ctx: &mut Context) {
 
 fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOptions, Refusal> {
     let versus = mode == Mode::Versus;
-    // Against the player, the run chosen in the options; else the best one over all circuits.
-    let run = if versus {
-        hub.opponent()
+    let (run, track, notice) = if let Some((run, track)) = flow.against.clone() {
+        (run, track, None)
     } else {
-        hub.current_run()
+        // Against the player, the run chosen in the options; else the best one over all
+        // circuits.
+        let run = if versus {
+            hub.opponent()
+        } else {
+            hub.current_run()
+        };
+        let run = run.ok_or_else(|| ("Sin IA", format!("{NO_RUN_REASON}.")))?;
+        let track = track(hub, &flow.track)?;
+        if versus && track.flat_crossings() > 0 {
+            let text = "La carrera no admite circuitos con cruces a nivel.";
+            return Err(("Circuito no válido", text.to_owned()));
+        }
+        if versus {
+            let (run, notice) = rival::opponent(&hub.paths, &track, run);
+            (run, track, notice)
+        } else {
+            (run, track, None)
+        }
     };
-    let run = run.ok_or_else(|| ("Sin IA", format!("{NO_RUN_REASON}.")))?;
-    let track = track(hub, &flow.track)?;
-    if versus && track.flat_crossings() > 0 {
-        let text = "La carrera no admite circuitos con cruces a nivel.";
-        return Err(("Circuito no válido", text.to_owned()));
-    }
     let settings = &hub.settings;
     let difficulty = difficulty_of(&settings.race_difficulty)
         .expect("the settings only hold difficulties that exist");
     Ok(ViewerOptions {
-        run,
-        track,
         mode: Some(mode),
         embedded: true,
         camera: camera(hub),
         variant: settings.light,
-        version: None,
-        laps: 2,
         versus: RaceOptions {
             laps: settings.race_laps,
             rivals: settings.race_rivals,
@@ -134,9 +152,8 @@ fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOption
                 settings.kart_ramp
             },
         },
-        rays: false,
-        brain: false,
-        diagnostics: false,
+        notice: notice.map(str::to_owned),
+        ..ViewerOptions::new(run, track)
     })
 }
 
@@ -161,6 +178,27 @@ fn live(hub: &mut Hub, run: RunPaths, ctx: &mut Context) {
     }
 }
 
+/// Watch the AI learn a circuit.
+fn learn(hub: &mut Hub, flow: &Flow, ctx: &mut Context) {
+    let circuit = match flow.track.strip_prefix("random:") {
+        Some(seed) => seed
+            .parse()
+            .map_err(|_| "No existe el circuito.".to_owned())
+            .and_then(Circuit::from_seed),
+        None => Circuit::from_choice(&hub.paths, &flow.track),
+    };
+    match circuit {
+        Ok(circuit) => {
+            let options = LearnOptions {
+                program: hub.trainer.clone(),
+                ..LearnOptions::new(circuit)
+            };
+            ctx.open(Box::new(LearnScreen::open(&hub.paths, options)));
+        }
+        Err(error) => hub.say("Circuito no válido", error),
+    }
+}
+
 fn editor(hub: &mut Hub, flow: &Flow, ctx: &mut Context) {
     let (spec, path, new) = if flow.track == NEW {
         (new_track(), None, true)
@@ -172,16 +210,30 @@ fn editor(hub: &mut Hub, flow: &Flow, ctx: &mut Context) {
             Err(error) => return hub.say("No se pudo abrir el circuito", error.to_string()),
         }
     };
-    // Trying a design is driving it freely, on top of the editor.
-    let paths = hub.paths.clone();
     let options = EditorOptions {
         new,
-        root: hub.paths.root.clone(),
-        try_out: Some(Box::new(move |_, track| {
-            Box::new(DriveScreen::new(&paths, DriveOptions::new(track)))
-        })),
+        ..editor_options(&hub.paths, &hub.trainer)
     };
     ctx.open(Box::new(EditorApp::new(spec, path, options)));
+}
+
+/// An editor that can drive a design, and have the AI learn it, on top of itself.
+pub fn editor_options(paths: &Paths, trainer: &Path) -> EditorOptions {
+    let (drive, learn, trainer) = (paths.clone(), paths.clone(), trainer.to_owned());
+    EditorOptions {
+        new: false,
+        root: paths.root.clone(),
+        try_out: Some(Box::new(move |_, track| {
+            Box::new(DriveScreen::new(&drive, DriveOptions::new(track)))
+        })),
+        learn: Some(Box::new(move |spec, track| {
+            let options = LearnOptions {
+                program: trainer.clone(),
+                ..LearnOptions::new(Circuit::new(spec, track))
+            };
+            Box::new(LearnScreen::open(&learn, options))
+        })),
+    }
 }
 
 #[cfg(test)]
@@ -189,7 +241,6 @@ mod tests {
     use super::super::MenuOptions;
     use super::super::entries::ENTRIES;
     use super::*;
-    use crate::paths::Paths;
 
     fn hub() -> Hub {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");

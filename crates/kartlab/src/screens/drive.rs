@@ -62,7 +62,7 @@ const HELP: [(&str, &str); 22] = [
     ("R", "reiniciar"),
     ("K", "contrarreloj"),
     ("F", "fantasma"),
-    ("I", "fantasma de la IA"),
+    ("I", "fantasma IA"),
     ("C", "cámara"),
     ("V", "luz"),
     ("T", "vista cenital"),
@@ -796,8 +796,10 @@ impl DriveScreen {
                 Some(medal) => (format!("Medalla: {}", medal.name()), medal_ink(medal)),
                 None => ("Sin medalla".to_owned(), ui::STONE_LIGHT),
             });
-        } else if self.paths.is_some() {
-            rows.push(("Enséñale en Entrenar a la IA".to_owned(), ui::STONE_LIGHT));
+        } else if self.paths.is_some()
+            && let Some(advice) = rival::advice(&self.track)
+        {
+            rows.push((advice.to_owned(), ui::STONE_LIGHT));
         }
         rows
     }

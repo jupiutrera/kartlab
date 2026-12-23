@@ -1,5 +1,5 @@
-//! "Entrenar a la IA": pick a configuration, launch it, watch it and stop it. Nothing starts
-//! without a key press.
+//! "Entrenar a la IA": have it learn one circuit, or pick a configuration, launch it, watch it
+//! and stop it. Nothing starts without a key press.
 
 use std::path::Path;
 use std::time::SystemTime;
@@ -12,7 +12,9 @@ use kart_train::run::RunPaths;
 use super::dialog::{Act, Dialog};
 use super::hub::{Hub, Nav};
 use super::launch::Pending;
-use super::widgets::{HINT_Y, Page, W, button, heading, hint, reason, row_at, vertical, wrapped};
+use super::widgets::{
+    HINT_Y, Page, W, button, heading, hint, reason, row_at, scroll_bar, vertical, wrapped,
+};
 use crate::app::Key;
 use crate::play::training::{ConfigInfo, TrainingJob, list_configs};
 
@@ -27,6 +29,7 @@ const BUTTONS_Y: i32 = HINT_Y - 6 - BUTTON_H - 2;
 const PANEL: Rect = Rect::new(LEFT, BUTTONS_Y - 3 - PANEL_H, WIDTH, PANEL_H);
 /// Lines of the log in the panel.
 const LOG_LINES: usize = 3;
+const BUSY: &str = "Ya hay un entrenamiento en marcha";
 const NO_RUNS: &str = "Aún no hay entrenamientos";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,8 +106,9 @@ pub fn start(hub: &mut Hub, config: &Path) {
 
 pub struct TrainPage {
     configs: Vec<ConfigInfo>,
+    /// The first row is to learn a circuit; the configurations go after it.
     selected: usize,
-    /// First configuration on screen.
+    /// First row on screen.
     scroll: usize,
     opened_at: f64,
 }
@@ -122,12 +126,20 @@ impl TrainPage {
     /// How many rows fit above the panel of the training.
     fn visible(&self) -> usize {
         let room = ((PANEL.y - 4 - TOP) / ROW) as usize;
-        self.configs.len().clamp(1, room)
+        self.count().min(room)
+    }
+
+    fn count(&self) -> usize {
+        1 + self.configs.len()
+    }
+
+    /// The configuration chosen, unless it is the first row.
+    fn config(&self) -> Option<&ConfigInfo> {
+        self.configs.get(self.selected.checked_sub(1)?)
     }
 
     fn rows(&self) -> Vec<Rect> {
-        let shown = self.visible().min(self.configs.len());
-        (0..shown)
+        (0..self.visible())
             .map(|n| Rect::new(LEFT, TOP + n as i32 * ROW, WIDTH, ROW - 2))
             .collect()
     }
@@ -137,10 +149,7 @@ impl TrainPage {
     }
 
     fn move_by(&mut self, delta: i32) {
-        if self.configs.is_empty() {
-            return;
-        }
-        self.selected = wrapped(self.selected, delta, self.configs.len());
+        self.selected = wrapped(self.selected, delta, self.count());
         let below = (self.selected + 1).saturating_sub(self.visible());
         self.scroll = self.scroll.clamp(below, self.selected);
     }
@@ -150,11 +159,11 @@ impl TrainPage {
         match button {
             Button::Launch => {
                 if hub.training_alive() {
-                    Some("Ya hay un entrenamiento en marcha")
+                    Some(BUSY)
                 } else {
-                    let config = self.configs.get(self.selected);
-                    let usable = config.is_some_and(|config| config.error.is_none());
-                    (!usable).then_some("Configuración no válida")
+                    let config = self.config();
+                    let broken = config.is_some_and(|config| config.error.is_some());
+                    broken.then_some("Configuración no válida")
                 }
             }
             Button::Stop => {
@@ -193,12 +202,13 @@ impl TrainPage {
     }
 
     fn launch(&self, hub: &mut Hub) {
-        let config = self.configs.get(self.selected);
+        let config = self.config();
         if let Some(why) = self.off(Button::Launch, hub) {
             let detail = config.and_then(|config| config.error.as_deref());
             return hub.say("No se puede lanzar", detail.unwrap_or(why));
         }
         let Some(config) = config else {
+            hub.nav = Some(Nav::Advance); // to the circuits
             return;
         };
         if config.is_long() {
@@ -210,6 +220,19 @@ impl TrainPage {
         } else {
             start(hub, &config.path);
         }
+    }
+
+    fn draw_learn(canvas: &mut Surface, rect: Rect, chosen: bool) {
+        ui::plate(
+            canvas,
+            rect,
+            if chosen { ui::YELLOW } else { ui::NAVY_LIGHT },
+        );
+        let ink = |plain| if chosen { ui::NIGHT } else { plain };
+        let (x, y) = (rect.x + 5, rect.y + 3);
+        ui::text(canvas, "Aprender un circuito", x, y, ink(ui::WHITE));
+        let detail = "La IA aprende el que elijas";
+        ui::text(canvas, detail, x, y + 9, ink(ui::STONE_LIGHT));
     }
 
     fn draw_config(canvas: &mut Surface, config: &ConfigInfo, rect: Rect, chosen: bool) {
@@ -241,9 +264,9 @@ impl TrainPage {
             (config.name.clone(), ink, detail)
         };
         let name = ui::ellipsize(&name, inner - 10);
-        ui::text(canvas, &name, rect.x + 5, rect.y + 4, name_ink);
+        ui::text(canvas, &name, rect.x + 5, rect.y + 3, name_ink);
         let detail = ui::ellipsize(&detail, inner);
-        ui::text(canvas, &detail, rect.x + 5, rect.y + 13, small);
+        ui::text(canvas, &detail, rect.x + 5, rect.y + 12, small);
     }
 
     fn draw_panel(canvas: &mut Surface, hub: &mut Hub) {
@@ -330,29 +353,26 @@ impl Page for TrainPage {
     fn draw(&mut self, canvas: &mut Surface, hub: &mut Hub) {
         heading(canvas, "ENTRENAR A LA IA", hub.t - self.opened_at);
         if self.configs.is_empty() {
-            ui::icon_outlined(canvas, ui::Icon::Warn, LEFT, TOP + 1, ui::ORANGE, ui::NIGHT);
+            let y = TOP + ROW;
+            ui::icon_outlined(canvas, ui::Icon::Warn, LEFT, y + 1, ui::ORANGE, ui::NIGHT);
             Text::new("No hay configuraciones")
                 .ink(ui::ORANGE)
                 .outline(ui::NIGHT)
-                .draw(canvas, LEFT + 8, TOP);
+                .draw(canvas, LEFT + 8, y);
         }
         let rows = self.rows();
         for (n, &rect) in rows.iter().enumerate() {
             let index = self.scroll + n;
-            Self::draw_config(canvas, &self.configs[index], rect, index == self.selected);
+            let chosen = index == self.selected;
+            match index.checked_sub(1) {
+                None => Self::draw_learn(canvas, rect, chosen),
+                Some(config) => Self::draw_config(canvas, &self.configs[config], rect, chosen),
+            }
         }
-        if self.configs.len() > self.visible() {
-            let shown = format!(
-                "{}-{} de {} ↑ ↓",
-                self.scroll + 1,
-                self.scroll + rows.len(),
-                self.configs.len()
-            );
-            Text::new(&shown)
-                .ink(ui::STONE_LIGHT)
-                .outline(ui::NIGHT)
-                .right()
-                .draw(canvas, LEFT + WIDTH, TOP - 9);
+        if self.count() > self.visible() {
+            let height = rows.len() as i32 * ROW - 2;
+            let shown = (self.scroll, rows.len(), self.count());
+            scroll_bar(canvas, (LEFT + WIDTH + 3, TOP, height), shown);
         }
         Self::draw_panel(canvas, hub);
         let mut why = None;
@@ -366,7 +386,14 @@ impl Page for TrainPage {
         }
         match why {
             Some(why) => reason(canvas, why),
-            None => hint(canvas, "Intro lanzar, V ver, P parar, O carpeta"),
+            None => hint(
+                canvas,
+                if self.selected == 0 {
+                    "Intro elegir circuito, V ver, P parar, O carpeta"
+                } else {
+                    "Intro lanzar, V ver, P parar, O carpeta"
+                },
+            ),
         }
     }
 }

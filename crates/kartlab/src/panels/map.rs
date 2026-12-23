@@ -86,17 +86,24 @@ impl CircuitMap {
             let (x, y, heading) = track.pose_at(track.length * f64::from(k) / 6.0, 0.0);
             let (sin, cos) = heading.sin_cos();
             let (px, py) = self.at(x, y);
-            let corner =
-                |back: f64, side: f64| (px - cos * back + sin * side, py + sin * back + cos * side);
-            let chevron = [corner(2.0, -2.0), corner(-1.0, 0.0), corner(2.0, 2.0)];
-            draw::lines(&mut self.background, rgb(ui::STONE), false, &chevron, 1);
+            let corner = |ahead: f64, side: f64| {
+                (px + cos * ahead - sin * side, py - sin * ahead - cos * side)
+            };
+            let chevron = [corner(-1.5, 2.5), corner(1.5, 0.0), corner(-1.5, -2.5)];
+            draw::lines(
+                &mut self.background,
+                rgb(ui::STONE_LIGHT),
+                false,
+                &chevron,
+                1,
+            );
         }
         // The line, as a chequered bar across the road.
         let (x, y, heading) = track.pose_at(0.0, 0.0);
         let (sin, cos) = heading.sin_cos();
         let (px, py) = self.at(x, y);
-        for across in -self.radius - 1..=self.radius + 1 {
-            for along in 0..2 {
+        for across in -self.radius - 3..=self.radius + 3 {
+            for along in -1..=1 {
                 let (a, l) = (f64::from(across), f64::from(along));
                 let light = (across + along).rem_euclid(2) == 0;
                 self.background.set(

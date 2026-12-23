@@ -2,7 +2,7 @@
 
 use kart_render::rect::Rect;
 use kart_render::surface::Surface;
-use kart_render::ui::{self, Text, ease_out};
+use kart_render::ui::{self, Text, ease_out, rgb};
 
 use super::hub::Hub;
 use crate::app::Key;
@@ -75,6 +75,18 @@ pub fn horizontal(key: Key) -> Option<i32> {
 /// Move `at` by `delta` in a list of `count`, round the ends.
 pub fn wrapped(at: usize, delta: i32, count: usize) -> usize {
     (at as i32 + delta).rem_euclid(count.max(1) as i32) as usize
+}
+
+/// A thin scroll bar at `x`, from `top` and `height` pixels high, for `(first, shown, all)` rows.
+pub fn scroll_bar(
+    canvas: &mut Surface,
+    (x, top, height): (i32, i32, i32),
+    (first, shown, all): (usize, usize, usize),
+) {
+    let bar = round(f64::from(height) * shown as f64 / all as f64).max(6);
+    let free = f64::from(height - bar) * first as f64 / (all - shown) as f64;
+    canvas.fill_rect(Rect::new(x, top, 3, height), rgb(ui::SLATE));
+    canvas.fill_rect(Rect::new(x, top + round(free), 3, bar), rgb(ui::YELLOW));
 }
 
 pub fn row_at(rects: &[Rect], pos: (i32, i32)) -> Option<usize> {

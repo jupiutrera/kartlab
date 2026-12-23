@@ -200,7 +200,7 @@ pub fn clean_laps(
 }
 
 /// Whether the best model of a run is a specialist of `track`.
-fn drives(run: &RunPaths, track: &Arc<Track>) -> bool {
+pub fn drives(run: &RunPaths, track: &Arc<Track>) -> bool {
     let (Ok(policy), Ok(config)) = (SavedPolicy::load(&run.best_model()), env_config(run)) else {
         return false;
     };
