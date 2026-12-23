@@ -478,7 +478,7 @@ impl DriveScreen {
     }
 
     fn on_lap(&mut self, event: LapEvent, sound: &mut Sound) {
-        let medal = self.medal_of(Some(event.lap_time).filter(|_| event.record));
+        let medal = self.medal_of(event.record.then_some(event.lap_time));
         let won = medal.filter(|_| medal > self.medal_of(event.previous));
         self.medal = won.map(|medal| (medal, self.steps));
         let lap = fmt_clock(Some(event.lap_time));

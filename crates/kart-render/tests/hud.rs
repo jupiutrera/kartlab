@@ -80,6 +80,7 @@ fn trial(record: Option<f64>, last: Option<f64>, delta: Option<f64>) -> Option<T
         record,
         last,
         delta,
+        goal: None,
     })
 }
 

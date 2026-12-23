@@ -693,6 +693,7 @@ fn a_notice_covers_no_panel_in_any_screen() {
         record: Some(60.0),
         last: Some(61.0),
         delta: Some(-0.2),
+        goal: None,
     });
     let states = [
         HudInfo {
@@ -884,6 +885,7 @@ fn the_time_trial_panel_never_changes_width_nor_reaches_the_lap_bar() {
                 record,
                 last,
                 delta,
+                goal: None,
             }),
             ..HudInfo::default()
         };
