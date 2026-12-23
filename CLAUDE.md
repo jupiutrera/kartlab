@@ -54,7 +54,7 @@ Decidida por el usuario el 23 de diciembre de 2026, en cuatro fases con su visto
 - `crates/kart-core`: la simulación, sin nada de dibujo. `crates/kartlab`: el programa (`kartlab track`, `kartlab bench`).
 - Mientras existan las dos versiones, un cambio en `src/kartlab/sim` o `env` va también a `kart-core`, y se vuelven a grabar los datos de `crates/kart-core/tests/golden/`. Nunca regrabes ni aflojes una tolerancia solo para que un test pase.
 - `tests/parity` compara con Python; `tests/rules` comprueba lo que la simulación promete (ningún truco suma, los muros paran, los karts no se atraviesan).
-- Diferencia buscada: sin `start` en el fichero, la salida va al centro de la recta más larga entre las igual de rectas (en Python lo decide el redondeo).
+- Diferencia buscada: en los circuitos generados, los de exhibición y los de fichero sin `start`, la salida va al centro de la recta más larga entre las igual de rectas (en Python lo decide el redondeo). El trazado es el mismo; la salida de Puerto se mueve 77 m y la de Evaluación 8 cambia de recta.
 - Nada de GPU ni de píxeles para la IA tampoco aquí. Una dependencia nueva tiene que ahorrar mucho código.
 
 ## Estructura

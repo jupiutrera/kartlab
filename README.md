@@ -397,7 +397,7 @@ cargo run --release -- bench                                                    
 cargo test                                                                       # tests
 ```
 
-The tests replay tracks, drives, bumps, observations and rewards recorded with the Python version and check that they come out the same. The only intended difference is the start line of track files without `start`: where several places are equally straight, the Rust version picks the middle of the straight.
+The tests replay tracks, drives, bumps, observations and rewards recorded with the Python version and check that they come out the same. The only intended difference is the start line of tracks that do not mark one (generated tracks and files without `start`). The layout is the same, but where several places are equally straight, rounding decides in Python and the Rust version picks the middle of the longest straight.
 
 ## Commands
 

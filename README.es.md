@@ -396,7 +396,7 @@ cargo run --release -- bench                                                    
 cargo test                                                                       # tests
 ```
 
-Los tests repiten circuitos, trayectorias, choques, observaciones y recompensas grabados con la versión de Python y comprueban que salen iguales. La única diferencia buscada es la línea de salida de los circuitos en fichero sin `start`: donde hay varios sitios igual de rectos, la de Rust elige el centro de la recta.
+Los tests repiten circuitos, trayectorias, choques, observaciones y recompensas grabados con la versión de Python y comprueban que salen iguales. La única diferencia buscada es la línea de salida de los circuitos que no la traen marcada (los generados y los de fichero sin `start`). El trazado es el mismo, pero donde hay varios sitios igual de rectos, en Python decide el redondeo y en Rust se elige el centro de la recta más larga.
 
 ## Comandos
 
