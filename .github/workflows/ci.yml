@@ -66,6 +66,11 @@ jobs:
       - name: Instalar Rust
         run: rustup toolchain install
 
+      # Sin él, los tests de vídeo se saltan
+      - name: Instalar ffmpeg
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
       - name: Formato
         run: cargo fmt --check
 

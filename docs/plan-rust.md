@@ -24,14 +24,14 @@ Escrito la noche del 23 de diciembre de 2026. El usuario pidió hacerlo todo sin
 - [x] B2. Puente y túnel.
 - [x] B3. Vista cenital.
 - [x] B4. HUD, vista del juego, paneles, gráfica de recompensa, vista cerebro, HUD de carrera y pantalla de título.
-- [ ] B5. Ventana sin GPU, teclado, ratón, escala entera, pantalla completa y modo sin ventana para capturas y tests.
+- [x] B5. Ventana sin GPU, teclado, ratón, escala entera, pantalla completa y modo sin ventana para capturas y tests.
 - [x] B6. Contrarreloj con los récords guardados de Python, ajustes, conductores, versiones, reglas de carrera y lanzamiento de entrenamientos.
-- [ ] B7. Conducir a mano, con derrape, fantasma y vista cenital.
-- [ ] B8. Menú principal y todas sus pantallas.
-- [ ] B9. Visor: título, ver a la IA, carrera de versiones, progresión y carrera contra la IA.
-- [ ] B10. Entrenamiento en directo.
-- [ ] B11. Galería de circuitos y medida de tiempos del render.
-- [ ] B12. Tests de Python de todo lo anterior pasados a Rust, CI, documentación, PR y fusión.
+- [x] B7. Conducir a mano, con derrape, fantasma y vista cenital.
+- [x] B8. Menú principal y todas sus pantallas.
+- [x] B9. Visor: título, ver a la IA, carrera de versiones, progresión y carrera contra la IA.
+- [x] B10. Entrenamiento en directo.
+- [x] B11. Galería de circuitos y medida de tiempos del render.
+- [x] B12. Tests de Python de todo lo anterior pasados a Rust, CI, documentación, PR y fusión.
 
 ## C. Fase 4: editor, vídeos y retirada de Python
 
