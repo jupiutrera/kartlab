@@ -134,14 +134,16 @@ impl<'a> Training<'a> {
         let (env_config, track) = config.env_config()?;
         let track = track.map(|name| resolve_track(&name)).transpose()?;
         let eval_tracks = eval_tracks(&config.eval_tracks)?;
+        // The last number tells apart the sequences of the noise and of the learner. It cannot be
+        // 0: numbers missing at the end count as zeros, and the environments use a single one.
         let workers = (0..config.n_envs as u64)
             .map(|i| {
                 let env = KartEnv::new(env_config.clone(), track.clone(), config.seed + i)?;
-                Ok(Worker::new(env, Rng::from_seeds(&[config.seed, i])))
+                Ok(Worker::new(env, Rng::from_seeds(&[config.seed, i, 1])))
             })
             .collect::<Result<Vec<_>, String>>()?;
         let ppo = &config.ppo;
-        let mut rng = Rng::from_seeds(&[config.seed, config.n_envs as u64]);
+        let mut rng = Rng::from_seeds(&[config.seed, 0, 2]);
         let policy = Policy::new(
             env_config.observation_len(),
             &ppo.net_arch,
