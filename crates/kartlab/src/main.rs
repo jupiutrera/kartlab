@@ -7,7 +7,8 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 
 use commands::{
-    bench, drive, editor, evaluate, gallery, live, menu, render_bench, track, train, video, viewer,
+    bench, drive, editor, evaluate, gallery, learn, live, menu, render_bench, track, train, video,
+    viewer,
 };
 
 #[derive(Parser)]
@@ -32,6 +33,8 @@ enum Command {
     Viewer(viewer::Options),
     /// Un entrenamiento en directo
     Live(live::Options),
+    /// La IA aprende un circuito desde cero y se ve cómo
+    Learn(learn::Options),
     /// Editor de circuitos con ratón
     Editor(editor::Options),
     /// Vídeos de 1080p a 60 fps
@@ -58,6 +61,7 @@ fn main() -> ExitCode {
         Some(Command::Drive(options)) => drive::run(&options),
         Some(Command::Viewer(options)) => viewer::run(&options),
         Some(Command::Live(options)) => live::run(&options),
+        Some(Command::Learn(options)) => learn::run(&options),
         Some(Command::Editor(options)) => editor::run(options),
         Some(Command::Video(options)) => video::run(&options),
         Some(Command::Train(options)) => train::run(options),

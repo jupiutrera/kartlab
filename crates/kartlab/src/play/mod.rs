@@ -3,6 +3,7 @@
 
 pub mod choices;
 pub mod drivers;
+pub mod pilots;
 pub mod runs;
 pub mod session;
 pub mod settings;
