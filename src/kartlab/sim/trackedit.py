@@ -164,25 +164,35 @@ def follow_crossings(spec: TrackSpec, before: TrackSpec | None = None) -> TrackS
 
     ``before`` is the design the edit started from. A crossing whose real cut did not move
     is left exactly as it was, so an edit far from a crossing never
-    nudges it. A crossing whose cut has gone, or whose road cannot be built, stays where it
-    is and the validator reports it."""
+    nudges it. While the road keeps the same number of cuts, a crossing follows its own one
+    however far it went (a fast drag moves it more than ``CROSSING_MATCH`` in one step). A
+    crossing whose cut has gone, or whose road cannot be built, stays where it is and the
+    validator reports it."""
     if not spec.crossings:
         return spec
     points = centerline(spec)
     if points is None:
         return spec
     found = find_crossings(points)
-    old = _real_cuts(before) if before is not None and before.crossings == spec.crossings else None
+    old: list[Point | None] = [None] * len(spec.crossings)
+    same_count = False
+    if before is not None and before.crossings == spec.crossings:
+        old, cuts = _real_cuts(before)
+        same_count = cuts == len(found)
     moved = list(spec.crossings)
     used: set[int] = set()
     for i, (dx, dy) in enumerate(spec.crossings):
-        near = match_declared(found, [(dx, dy)])[0]
+        was = old[i]
+        if was is not None and same_count:
+            near = min(range(len(found)), key=lambda k: math.dist(was, (found[k].x, found[k].y)))
+        else:
+            near = match_declared(found, [(dx, dy)])[0]
         if near < 0 or near in used:
             continue
         used.add(near)
         c = found[near]
-        if old is not None and old[i] is not None:
-            if math.hypot(c.x - old[i][0], c.y - old[i][1]) <= CUT_MOVED:
+        if was is not None:
+            if math.hypot(c.x - was[0], c.y - was[1]) <= CUT_MOVED:
                 continue  # the cut did not move: the declared point stays
         elif math.hypot(c.x - dx, c.y - dy) <= FOLLOW_TOLERANCE:
             continue
@@ -195,15 +205,17 @@ def follow_crossings(spec: TrackSpec, before: TrackSpec | None = None) -> TrackS
     return replace(spec, crossings=tuple(moved), start=start)
 
 
-def _real_cuts(spec: TrackSpec) -> list[Point | None]:
-    """For each declared crossing of ``spec``, where the road really crosses there (or None)."""
+def _real_cuts(spec: TrackSpec) -> tuple[list[Point | None], int]:
+    """For each declared crossing of ``spec``, where the road really crosses there (or None),
+    and how many times the road crosses itself."""
     points = centerline(spec)
     if points is None:
-        return [None] * len(spec.crossings)
+        return [None] * len(spec.crossings), 0
     found = find_crossings(points)
-    return [
+    cuts = [
         (found[k].x, found[k].y) if k >= 0 else None for k in match_declared(found, spec.crossings)
     ]
+    return cuts, len(found)
 
 
 def _follow_start(points: np.ndarray, start: Point) -> Point:

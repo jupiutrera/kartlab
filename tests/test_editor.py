@@ -677,7 +677,7 @@ def test_the_crossings_and_start_survive_editing_and_saving(make_app, tmp_path):
 
 def test_moving_a_figure_eight_so_that_the_declared_crossing_vanishes_is_red(make_app, tmp_path):
     app = make_app(EIGHT)
-    app.model.move_corner(0, -60.0, -130.0)
+    app.model.move_corner(0, 40.0, 60.0)  # the road no longer crosses itself
     app.changed()
     app.settle()
     assert app.verdict == "invalid"

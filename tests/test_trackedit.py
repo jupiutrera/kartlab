@@ -7,6 +7,7 @@ import pytest
 
 from kartlab.sim import trackedit
 from kartlab.sim.levels import BridgeSpec
+from kartlab.sim.track import find_crossings
 from kartlab.sim.trackedit import (
     centerline,
     declare_crossing,
@@ -214,3 +215,12 @@ def test_the_centerline_of_a_broken_design_is_none_not_an_error():
     close = (*example.corners[:1], (example.corners[0][0] + 1, example.corners[0][1], 20.0))
     assert centerline(replace(example, corners=close + example.corners[1:])) is None
     assert trackedit.centerline(example) is not None
+
+
+@pytest.mark.parametrize("step", [(40.0, 0.0), (-40.0, 0.0), (0.0, 40.0), (0.0, -40.0)])
+def test_one_big_move_does_not_lose_the_crossing(step):
+    """A fast drag is one mouse event of tens of metres: the cut ends farther from the
+    declared point than the validator matches, and it must follow it anyway."""
+    after = follow_crossings(moved(EIGHT, 0, *step), EIGHT)
+    (cut,) = find_crossings(centerline(after))
+    assert math.dist((cut.x, cut.y), after.crossings[0]) < 0.1
