@@ -19,4 +19,6 @@ pub struct KartVisual {
     pub lift: f64,
     /// Height of the road under the kart (m): a bridge, its ramps. The shadow is there too.
     pub ground: f64,
+    /// Where it has been, newest first; a ghost shows it as dots.
+    pub trail: Vec<(f64, f64)>,
 }
