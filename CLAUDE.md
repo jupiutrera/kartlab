@@ -37,7 +37,11 @@ cargo test                           # tests (perfil rápido de compilar)
 cargo clippy --all-targets -- -D warnings
 cargo fmt
 cargo run --release -- track validate tracks/ejemplo.json   # también: track export, bench
+cargo run --release -- train configs/random_tracks.yaml     # entrenar (--seed, --steps, --threads, --runs-dir)
+cargo run --release -- evaluate --run runs/<run>            # 3 vueltas en los circuitos reservados
+uv run python scripts/convert_models.py [run ...]           # modelos .zip de Python a .json de Rust
 uv run python crates/kart-core/tests/golden/generate.py [parte ...]   # volver a grabar los datos de referencia
+uv run python crates/kart-train/tests/golden/generate.py              # lo mismo para PPO (compara con SB3)
 ```
 
 Sin ventana (CI, capturas): `SDL_VIDEODRIVER=dummy` y `scripts/drive.py --frames N --screenshot f.png` (igual en `viewer.py` y `editor.py`).
@@ -51,7 +55,10 @@ Decidida por el usuario el 23 de diciembre de 2026, en cuatro fases con su visto
 3. Juego: render, menú, carrera, contrarreloj y visor. Capturas comparadas con las actuales.
 4. Editor y vídeos. Se retira Python y sus tests pasan a Rust.
 
-- `crates/kart-core`: la simulación, sin nada de dibujo. `crates/kartlab`: el programa (`kartlab track`, `kartlab bench`).
+- `crates/kart-core`: la simulación, sin nada de dibujo. `crates/kart-train`: PPO, runs, modelos y evaluación. `crates/kartlab`: el programa (`kartlab track`, `bench`, `train`, `evaluate`).
+- Entrenamiento: las mismas `configs/*.yaml`, que tienen que valer en las dos versiones (`vec_env` y `torch_threads` solo cuentan en Python). Cada entorno recoge su parte de la tanda por separado, así que el resultado depende de la semilla y no del número de hilos.
+- Modelos: un JSON por política (`policy.rs` y `train/policyfile.py`). El visor y el evaluador de Python leen los dos formatos; Rust solo el suyo.
+- `metrics.csv` añade a las columnas de Python las del diagnóstico: `approx_kl`, `clip_fraction`, `value_loss`, `explained_variance`, `std` y `learning_rate`. No hay TensorBoard.
 - Mientras existan las dos versiones, un cambio en `src/kartlab/sim` o `env` va también a `kart-core`, y se vuelven a grabar los datos de `crates/kart-core/tests/golden/`. Nunca regrabes ni aflojes una tolerancia solo para que un test pase.
 - `tests/parity` compara con Python; `tests/rules` comprueba lo que la simulación promete (ningún truco suma, los muros paran, los karts no se atraviesan).
 - Diferencia buscada: en los circuitos generados, los de exhibición y los de fichero sin `start`, la salida va al centro de la recta más larga entre las igual de rectas (en Python lo decide el redondeo). El trazado es el mismo; la salida de Puerto se mueve 77 m y la de Evaluación 8 cambia de recta.

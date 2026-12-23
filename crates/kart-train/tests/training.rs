@@ -1,0 +1,225 @@
+//! Whole trainings, short ones: what they leave on disk and what they must not depend on.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use kart_core::env::EnvConfig;
+use kart_core::rng::Rng;
+use kart_train::config::{LrSchedule, TrainConfig};
+use kart_train::evaluate::{End, eval_tracks, evaluate};
+use kart_train::policy::{Policy, SavedPolicy};
+use kart_train::run::RunPaths;
+use kart_train::train::{Options, train};
+
+/// A folder for one test, deleted at the end.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("kartlab-{}-{name}", std::process::id()));
+        fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+const TINY: &str = "
+name: tiny
+total_steps: 1000
+n_envs: 4
+low_priority: false
+ppo: {n_steps: 32, batch_size: 48, n_epochs: 2, net_arch: [16], lr_schedule: linear}
+checkpoint_every: 300
+checkpoint_at: [0, 100]
+eval_every: 500
+eval_tracks: [plateau]
+eval_laps: 1
+";
+
+fn run(config: &TrainConfig, folder: &Folder, threads: usize) -> RunPaths {
+    let options = Options {
+        runs_dir: &folder.0,
+        stop_file: None,
+        interrupted: &AtomicBool::new(false),
+        threads,
+        quiet: true,
+    };
+    train(config, &options).unwrap()
+}
+
+/// The rows of a CSV file, without its header.
+fn rows(path: &Path) -> Vec<Vec<f64>> {
+    let text = fs::read_to_string(path).unwrap();
+    let numbers = |line: &str| line.split(',').map(|x| x.parse().unwrap_or(-1.0)).collect();
+    text.lines().skip(1).map(numbers).collect()
+}
+
+#[test]
+fn a_run_leaves_everything_it_did_on_disk() {
+    let folder = Folder::new("complete");
+    let config = TrainConfig::parse(TINY).unwrap();
+    let run = run(&config, &folder, 2);
+
+    // 1000 steps are 8 batches of 128. Checkpoints are named after the step they were due at.
+    let mut names: Vec<String> = fs::read_dir(run.checkpoints())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    let expected = [0, 100, 300, 600, 900, 1024].map(|steps| format!("model_{steps:09}.json"));
+    assert_eq!(names[1..], expected);
+    assert_eq!(names[0], "latest.json");
+    assert_eq!(run.read_latest().unwrap().steps, 1024);
+    for name in expected {
+        let saved = SavedPolicy::load(&run.checkpoints().join(&name)).unwrap();
+        assert_eq!(name, format!("model_{:09}.json", saved.steps));
+        assert_eq!(saved.policy.observations(), 18);
+        assert_eq!(saved.reward_scale.unwrap().count > 1.0, saved.steps > 0);
+    }
+
+    let metrics = rows(&run.metrics());
+    let steps: Vec<f64> = metrics.iter().map(|row| row[0]).collect();
+    assert_eq!(
+        steps,
+        (1..=8).map(|k| f64::from(k * 128)).collect::<Vec<_>>()
+    );
+    let rates: Vec<f64> = metrics.iter().map(|row| row[13]).collect();
+    assert!(rates.windows(2).all(|pair| pair[1] < pair[0]));
+    assert_eq!(rates[7], 0.0); // linear: nothing left at the end
+    let evals = rows(&run.evals());
+    assert_eq!(
+        evals.iter().map(|row| row[0]).collect::<Vec<_>>(),
+        [500.0, 1000.0, 1024.0]
+    );
+    assert!(run.best_model().exists() && run.summary().exists());
+
+    // The copy of the configuration means the same as the original.
+    assert_eq!(TrainConfig::load(&run.config()).unwrap(), config);
+    assert_eq!(RunPaths::latest(&folder.0), Some(run));
+}
+
+#[test]
+fn the_result_does_not_depend_on_the_threads_but_on_the_seed() {
+    let folder = Folder::new("threads");
+    let mut config = TrainConfig::parse(TINY).unwrap();
+    let last = |config: &TrainConfig, threads| {
+        let path = run(config, &folder, threads).checkpoint(1024);
+        SavedPolicy::load(&path).unwrap()
+    };
+    let one = last(&config, 1);
+    assert_eq!(one, last(&config, 3));
+    config.seed = 1;
+    assert_ne!(one, last(&config, 1));
+}
+
+#[test]
+fn stopping_keeps_the_last_policy_and_skips_the_evaluation() {
+    let folder = Folder::new("stop");
+    let mut config = TrainConfig::parse(TINY).unwrap();
+    config.total_steps = 1_000_000_000; // only a stop can end it
+    let stop_file = folder.0.join("stop");
+    fs::write(&stop_file, "").unwrap();
+    for (stop_file, interrupted) in [(Some(stop_file.as_path()), false), (None, true)] {
+        let interrupted = AtomicBool::new(interrupted);
+        let options = Options {
+            runs_dir: &folder.0,
+            stop_file,
+            interrupted: &interrupted,
+            threads: 1,
+            quiet: true,
+        };
+        let run = train(&config, &options).unwrap();
+        assert_eq!(run.read_latest().unwrap().steps, 128);
+        assert!(run.checkpoint(128).exists());
+        assert!(rows(&run.evals()).is_empty() && !run.best_model().exists());
+        let summary = fs::read_to_string(run.summary()).unwrap();
+        assert!(summary.contains("interrupted: true"), "{summary}");
+        interrupted.store(false, Ordering::Relaxed);
+    }
+}
+
+/// The point of all this: driving gets better with practice. With this many steps the Python
+/// version gave rewards of 39 and 46 in its two runs on this track.
+#[test]
+fn it_learns_to_drive() {
+    let folder = Folder::new("learns");
+    let config = TrainConfig::parse(
+        "
+name: learns
+total_steps: 80000
+low_priority: false
+env: {track: plateau}
+ppo: {batch_size: 1024}
+eval_tracks: []
+",
+    )
+    .unwrap();
+    let run = run(&config, &folder, 2);
+    let rewards: Vec<f64> = rows(&run.metrics()).iter().map(|row| row[4]).collect();
+    let (first, last) = (rewards[0], rewards[rewards.len() - 1]);
+    assert!(first < 0.0 && last > 25.0, "from {first} to {last}");
+}
+
+#[test]
+fn wrong_configurations_are_refused() {
+    for (change, complaint) in [
+        ("total_step: 5", "total_step"),
+        ("ppo: {learning_rat: 1}", "learning_rat"),
+        ("ppo: {lr_schedule: cosine}", "cosine"),
+        ("ppo: {batch_size: 0}", "batch_size"),
+        ("env: {ray_cuont: 3}", "ray_cuont"),
+        ("env: {track_width: [14, 10]}", "track_width"),
+        ("env: {track: 'eval:3'}", "evaluación"),
+        ("curriculum: [{track_width: [10, 14]}]", "from_steps"),
+        ("normalize_obs: true", "normalize_obs"),
+        ("n_envs: 0", "n_envs"),
+    ] {
+        let error = TrainConfig::parse(&format!("name: x\n{change}")).unwrap_err();
+        assert!(error.contains(complaint), "{change}: {error}");
+    }
+    assert!(TrainConfig::parse("seed: 1").unwrap_err().contains("name"));
+}
+
+#[test]
+fn the_configurations_of_the_project_are_valid() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../configs");
+    let mut count = 0;
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|extension| extension != "yaml") {
+            continue;
+        }
+        let config = TrainConfig::load(&path).unwrap();
+        assert_eq!(config.ppo.batch_size, 1024, "{}", config.name);
+        if config.name == "random-tracks" {
+            assert_eq!(config.ppo.lr_schedule, LrSchedule::Linear);
+            let (env, track) = config.env_config().unwrap();
+            assert_eq!((env.track_length, track), ((700.0, 1200.0), None));
+        }
+        count += 1;
+    }
+    assert!(count >= 3);
+}
+
+#[test]
+fn a_policy_that_does_nothing_gets_stuck() {
+    let mut policy = Policy::new(18, &[8], 0.0, &mut Rng::new(0));
+    policy.actor.params.fill(0.0);
+    let tracks = eval_tracks(&["harbor".into(), "eval:1".into()]).unwrap();
+    let result = evaluate(&policy, &tracks, &EnvConfig::default(), 1).unwrap();
+    assert!(result.tracks.iter().all(|track| track.end == End::Stuck));
+    assert_eq!((result.success_rate(), result.progress_mean()), (0.0, 0.0));
+    assert_eq!(result.lap_time_mean(), None);
+
+    let blind = EnvConfig {
+        ray_count: 5,
+        ..EnvConfig::default()
+    };
+    assert!(evaluate(&policy, &tracks, &blind, 1).is_err());
+}

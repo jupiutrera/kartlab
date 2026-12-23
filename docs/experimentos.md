@@ -14,6 +14,33 @@ Registro de los entrenamientos relevantes, el más reciente arriba. Cada entrada
 - **Siguiente paso:**
 ```
 
+## 2026-12-23 · random-tracks en Rust frente a Python (29 semillas)
+
+- **Commit:** `d570694` (entrenamiento en Rust). Los de Python, con su código de entrenamiento de siempre, que esta rama no cambia.
+- **Run:** no se guardan. Se repiten con `cargo run --release -- train configs/random_tracks.yaml --seed N`.
+- **Configuración:** `configs/random_tracks.yaml` sin cambios de aprendizaje, solo la semilla. 20 semillas en Rust (0 a 19) y 9 en Python (0 a 8; la 0 es el modelo de referencia de noviembre).
+- **Qué se probó:** si el PPO propio aprende igual que el de Stable-Baselines3. Todos los modelos se miden con el evaluador de Rust, los de Python convertidos.
+- **Resultados:** medias, con el mínimo y el máximo entre paréntesis.
+
+  | | Rust | Python |
+  | --- | --- | --- |
+  | Mejor modelo, 20 circuitos de evaluación | 96,0 % (90-100) | 95,6 % (90-100) |
+  | Modelo final, 20 circuitos de evaluación | 95,0 % (85-100) | 95,0 % (90-100) |
+  | Mejor modelo, 200 circuitos al azar | 98,0 % (92-100) | 97,2 % (90-100) |
+  | Modelo final, 200 circuitos al azar | 97,3 % (88-100) | 97,7 % (90-100) |
+  | Mejor modelo, circuitos de exhibición (de 3) | 2,3 | 2,0 |
+  | Vuelta media del mejor modelo | 38,0 s | 38,0 s |
+  | Tiempo de 1,5M pasos | unos 20 s | de 8 a 19 min |
+
+  - Las curvas de recompensa se superponen desde el principio hasta el final (348 ± 20 y 347 ± 20 en el último punto).
+  - Aparte de esto, con los datos de 40 tandas grabadas en Python (163.840 pasos), Rust da los mismos episodios, las mismas recompensas y, tras 1.600 pasos de gradiente, los mismos pesos con una diferencia de 3·10⁻⁴.
+- **Conclusiones:**
+  - Las dos versiones aprenden igual: ninguna diferencia de la tabla se distingue del azar (test de permutación, p entre 0,4 y 1).
+  - La semilla importa más de lo que parecía. Con las tres primeras de Python (100 % en los 200 circuitos) parecía que Rust era peor, y era suerte.
+  - **El modelo de referencia salió de una semilla buena.** De los otros 8 runs de Python, 2 tienen un mejor modelo que supera los 20 circuitos, y ninguno de esos 2 supera además los tres de exhibición. En Rust lo consiguen 6 de 20.
+  - `eval:14` (la horquilla al final de la recta más larga) sigue siendo el caso límite: es el circuito que más falla en las dos versiones.
+- **Siguiente paso:** ahora que un entrenamiento cuesta 20 segundos, se puede entrenar con varias semillas y quedarse con la mejor, o probar entrenamientos más largos.
+
 ## 2026-11-05 · modelo de referencia en el circuito en 8 (solo medición)
 
 - **Commit:** `2c9f302` y `266e1ee` (cruces en simulación y vista), más el commit de la corrección del progreso en los saltos de rama de la misma rama `feat/circuito-ocho`. La medición se repitió con esa corrección.

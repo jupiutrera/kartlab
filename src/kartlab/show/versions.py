@@ -19,6 +19,7 @@ from kartlab.common.io import read_yaml
 from kartlab.show.drivers import Version, load_version
 from kartlab.show.overlays import version_name
 from kartlab.train.config import TrainConfig
+from kartlab.train.policyfile import load_policy
 from kartlab.train.run import RUNS_DIR, Checkpoint, RunPaths
 
 BEST = -1  # key of best_model.zip, the best evaluated policy
@@ -82,6 +83,9 @@ def best_generalist_run(runs_dir: Path = RUNS_DIR) -> RunPaths | None:
 
 def load_best_version(run: RunPaths) -> Version:
     """``best_model.zip`` (the best evaluated policy) as a driveable version."""
+    if run.best_model.suffix == ".json":  # trained with the Rust version
+        policy = load_policy(run.best_model)
+        return Version(policy.steps, policy.predict, policy.value, True)
     from stable_baselines3 import PPO
 
     from kartlab.show.drivers import model_value

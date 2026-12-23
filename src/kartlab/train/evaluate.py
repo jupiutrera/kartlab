@@ -154,9 +154,8 @@ def main(argv: list[str] | None = None) -> None:
         except TrackFileError as error:
             raise SystemExit(f"Circuito no válido:\n{error}") from None
 
-    from stable_baselines3 import PPO
-
     from kartlab.train.config import TrainConfig
+    from kartlab.train.policyfile import load_policy
     from kartlab.train.run import RunPaths, latest_run
 
     run = RunPaths(args.run) if args.run else latest_run()
@@ -176,8 +175,13 @@ def main(argv: list[str] | None = None) -> None:
     tracks = (args.track or []) + track_files
     if not tracks:
         tracks = [f"eval:{i}" for i in range(1, args.tracks + 1)]
-    model = PPO.load(model_path, device="cpu")
-    result = evaluate(model_predictor(model, stats_path), tracks, config.env_config(), args.laps)
+    if model_path.suffix == ".json":  # trained with the Rust version
+        predict = load_policy(model_path).predict
+    else:
+        from stable_baselines3 import PPO
+
+        predict = model_predictor(PPO.load(model_path, device="cpu"), stats_path)
+    result = evaluate(predict, tracks, config.env_config(), args.laps)
 
     print(f"{'circuito':>12} {'éxito':>6} {'vueltas':>8} {'avance':>7} {'fin':>10}  vueltas (s)")
     for t in result.tracks:

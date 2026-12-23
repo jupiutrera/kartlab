@@ -10,6 +10,9 @@ Layout::
     best_model.zip       best evaluated policy (and best_vecnormalize.pkl)
     checkpoints/         model_<steps>.zip, vecnormalize_<steps>.pkl and latest.json
     tensorboard/
+
+The Rust version writes the same folders, with each model in one ``.json`` file (see
+``policyfile.py``). Runs trained with either can be shown and evaluated here.
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ from kartlab.common.io import write_yaml_atomic
 from kartlab.common.paths import REPO_ROOT
 
 RUNS_DIR = REPO_ROOT / "runs"
-CHECKPOINT_PATTERN = re.compile(r"model_(\d+)\.zip$")
+CHECKPOINT_PATTERN = re.compile(r"model_(\d+)\.(zip|json)$")
 
 
 @dataclass(frozen=True)
@@ -63,7 +66,7 @@ class RunPaths:
 
     @property
     def best_model(self) -> Path:
-        return self.root / "best_model.zip"
+        return _model_file(self.root / "best_model.zip")
 
     @property
     def best_vecnormalize(self) -> Path:
@@ -84,17 +87,13 @@ class RunPaths:
     def checkpoint(self, steps: int) -> Checkpoint:
         return Checkpoint(
             steps,
-            self.checkpoints / f"model_{steps:09d}.zip",
+            _model_file(self.checkpoints / f"model_{steps:09d}.zip"),
             self.checkpoints / f"vecnormalize_{steps:09d}.pkl",
         )
 
     def list_checkpoints(self) -> list[Checkpoint]:
-        found = []
-        for path in self.checkpoints.glob("model_*.zip"):
-            match = CHECKPOINT_PATTERN.search(path.name)
-            if match:
-                found.append(self.checkpoint(int(match.group(1))))
-        return sorted(found, key=lambda c: c.steps)
+        names = (CHECKPOINT_PATTERN.search(p.name) for p in self.checkpoints.glob("model_*"))
+        return [self.checkpoint(steps) for steps in sorted({int(m[1]) for m in names if m})]
 
     def read_latest(self) -> Checkpoint | None:
         """The newest complete checkpoint, as announced by ``latest.json``."""
@@ -103,6 +102,12 @@ class RunPaths:
         except (FileNotFoundError, json.JSONDecodeError, PermissionError):
             return None
         return self.checkpoint(int(data["steps"]))
+
+
+def _model_file(path: Path) -> Path:
+    """``path``, or the policy file of the Rust version if that is the one there is."""
+    policy = path.with_suffix(".json")
+    return policy if policy.exists() and not path.exists() else path
 
 
 def git_info() -> dict[str, object]:

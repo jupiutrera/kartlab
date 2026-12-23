@@ -8,7 +8,10 @@ publish.workspace = true
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
+ctrlc = "3"
 kart-core.workspace = true
+kart-train.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

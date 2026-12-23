@@ -126,6 +126,12 @@ impl Rng {
         low + (high - low) * self.random()
     }
 
+    /// A standard normal number (Box-Muller). The only draw here that is not numpy's.
+    pub fn normal(&mut self) -> f64 {
+        let radius = (-2.0 * (1.0 - self.random()).ln()).sqrt();
+        radius * (std::f64::consts::TAU * self.random()).cos()
+    }
+
     /// `rng.integers(0, bound)` for `1 <= bound <= 2^32 - 1` (Lemire's method, unbiased).
     pub fn integers(&mut self, bound: u32) -> u32 {
         assert!(bound > 0, "the bound must be positive");

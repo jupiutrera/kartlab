@@ -15,6 +15,7 @@ from kartlab.sim.contact import RESTART_GRACE
 from kartlab.sim.kart import DT
 from kartlab.sim.track import Track
 from kartlab.train.evaluate import model_predictor
+from kartlab.train.policyfile import load_policy
 from kartlab.train.run import Checkpoint
 
 RESTART_SECONDS = 3.0  # stuck or off the track this long: back to the start line
@@ -75,6 +76,9 @@ def model_value(model, vecnormalize_path: Path | None = None):
 
 
 def load_version(checkpoint: Checkpoint) -> Version:
+    if checkpoint.model.suffix == ".json":  # trained with the Rust version
+        policy = load_policy(checkpoint.model)
+        return Version(checkpoint.steps, policy.predict, policy.value, True)
     from stable_baselines3 import PPO
 
     model = PPO.load(checkpoint.model, device="cpu")
