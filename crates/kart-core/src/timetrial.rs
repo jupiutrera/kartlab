@@ -734,6 +734,14 @@ impl TimeTrial {
         if previous.is_some_and(|previous| lap_time >= previous) {
             return event;
         }
+        // Another window may have saved a better one since this record was read.
+        if let Ok(Some(saved)) = self.store.load(&self.track)
+            && saved.lap_time <= lap_time
+        {
+            event.previous = Some(saved.lap_time);
+            self.record = Some(saved);
+            return event;
+        }
         self.sample(racer);
         self.samples.last_mut().expect("just sampled").t = lap_time;
         let record = Record::from_samples(lap_time, &self.samples, Signature::of(&self.track));

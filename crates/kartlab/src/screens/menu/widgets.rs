@@ -102,10 +102,13 @@ pub fn row(canvas: &mut Surface, rect: Rect, chosen: bool, label: &str, value: O
     let ink = if chosen { ui::NIGHT } else { ui::TEXT };
     ui::text(canvas, label, rect.x + 5, rect.y + 3, ink);
     if let Some(value) = value {
+        // Clear of the label, arrows included.
+        let room = rect.w - ui::measure(label) - 32;
+        let value = ui::ellipsize(value, room);
         let shown = if chosen {
             format!("← {value} →")
         } else {
-            value.to_owned()
+            value
         };
         Text::new(&shown)
             .ink(if chosen { ui::NIGHT } else { ui::YELLOW })

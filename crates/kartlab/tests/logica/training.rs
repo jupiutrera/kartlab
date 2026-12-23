@@ -157,6 +157,22 @@ fn a_training_runs_to_its_end_and_leaves_no_job_files() {
 }
 
 #[test]
+fn a_finished_training_does_not_forget_the_one_of_another_window() {
+    let folder = Folder::new("two-windows");
+    let folders = Folders::in_root(&folder.0);
+    let start = SystemTime::now();
+    let mut first =
+        TrainingJob::start(Path::new(PROGRAM), &config(&folder, 1024), &folders, start).unwrap();
+    wait("the end", || !first.running());
+    let other = folders.logs.join("train-9.stop");
+    write_job(&folders, std::process::id(), &other, 2);
+    let _lock = hold_lock(&other).unwrap();
+    first.update(start);
+    assert!(!first.stop_path().exists());
+    assert!(TrainingJob::adopt(&folders, start).is_some());
+}
+
+#[test]
 fn a_new_session_adopts_a_live_training_and_stops_it_cleanly() {
     let folder = Folder::new("adopt");
     let folders = Folders::in_root(&folder.0);

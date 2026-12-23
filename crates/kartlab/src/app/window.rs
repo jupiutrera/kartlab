@@ -327,7 +327,19 @@ impl ApplicationHandler for Host {
                 self.stage.request_quit();
                 if self.stage.is_over() {
                     events.exit();
+                } else if let Some(shown) = &self.shown {
+                    // Something is being asked: it has to be seen.
+                    shown.window.set_minimized(false);
+                    shown.window.focus_window();
                 }
+                return;
+            }
+            WindowEvent::ScaleFactorChanged {
+                mut inner_size_writer,
+                ..
+            } => {
+                // On a monitor with another scale the canvas keeps its size in pixels.
+                let _ = inner_size_writer.request_inner_size(size);
                 return;
             }
             WindowEvent::RedrawRequested => {
@@ -361,7 +373,17 @@ impl ApplicationHandler for Host {
                     MouseScrollDelta::PixelDelta(distance) => distance.y / 100.0,
                 },
             ),
-            WindowEvent::KeyboardInput { event, .. } => return self.key(&event),
+            // The keys already down when the window gets the keyboard are not pressed on it.
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
+                if !is_synthetic || event.state == ElementState::Released {
+                    self.key(&event);
+                }
+                return;
+            }
             _ => return,
         };
         self.stage.event(&translated);

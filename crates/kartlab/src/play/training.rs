@@ -288,6 +288,8 @@ pub struct TrainingJob {
     child: Option<Child>,
     stop_requested_at: Option<SystemTime>,
     terminated: bool,
+    /// Its files have been cleaned up.
+    forgotten: bool,
 }
 
 impl TrainingJob {
@@ -333,6 +335,7 @@ impl TrainingJob {
             child: Some(child),
             stop_requested_at: None,
             terminated: false,
+            forgotten: false,
         };
         job.save();
         Ok(job)
@@ -352,13 +355,14 @@ impl TrainingJob {
             return None;
         };
         let stopping = job.stop.exists().then_some(now);
-        let job = Self {
+        let mut job = Self {
             job,
             job_path,
             root: folders.root.clone(),
             child: None,
             stop_requested_at: stopping,
             terminated: false,
+            forgotten: false,
         };
         if job.job.format != JOB_FORMAT || !job.takes_the_lock(now) {
             job.forget();
@@ -391,10 +395,18 @@ impl TrainingJob {
         }
     }
 
-    /// The trainer ended: its job, stop and lock files are not needed any more.
-    fn forget(&self) {
-        for path in [&self.job_path, &self.job.stop, &lock_path(&self.job.stop)] {
-            let _ = fs::remove_file(path);
+    /// The trainer ended: its job, stop and lock files are not needed any more. The job file
+    /// may be by now that of a training launched from another window, which has to stay.
+    fn forget(&mut self) {
+        self.forgotten = true;
+        let _ = fs::remove_file(&self.job.stop);
+        let _ = fs::remove_file(lock_path(&self.job.stop));
+        let saved = fs::read(&self.job_path).ok();
+        let saved = saved.and_then(|text| serde_json::from_slice::<JobFile>(&text).ok());
+        if saved.is_some_and(|saved| {
+            (saved.pid, saved.started_at) == (self.job.pid, self.job.started_at)
+        }) {
+            let _ = fs::remove_file(&self.job_path);
         }
     }
 
@@ -519,7 +531,7 @@ impl TrainingJob {
     /// after one that has ended.
     pub fn update(&mut self, now: SystemTime) {
         if !self.running() {
-            if self.job_path.exists() {
+            if !self.forgotten {
                 self.forget();
             }
             return;

@@ -452,6 +452,18 @@ fn f5_drives_the_design_on_top_without_writing_anything() {
 }
 
 #[test]
+fn closing_the_window_while_driving_shows_the_warning_of_the_editor() {
+    let (mut s, _) = with_try_out("ejemplo");
+    s.key(Key::PageUp);
+    s.key(Key::F(5));
+    s.stage.request_quit();
+    assert_eq!(s.stage.depth(), 1);
+    assert!(s.message().contains("Sin guardar"));
+    s.stage.request_quit();
+    assert!(s.stage.is_over());
+}
+
+#[test]
 fn only_a_valid_design_can_be_driven() {
     let (mut s, driven) = with_try_out("ejemplo");
     let (start, target) = (s.corner(0), s.px(330.0, 250.0));
