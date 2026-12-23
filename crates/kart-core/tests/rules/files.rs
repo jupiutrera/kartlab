@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use kart_core::geometry::{closed_length, find_crossings};
+use kart_core::io::write_atomic;
 use kart_core::levels::{deck_half_length, tunnel_half_length};
 use kart_core::track::TrackParams;
 use kart_core::trackcheck::analyze;
@@ -135,4 +136,28 @@ fn an_exported_seed_is_the_same_circuit_every_time_and_close_to_the_generated_on
         assert!((built.length / generated.length - 1.0).abs() < 0.05);
         assert_eq!(built.width, generated.width);
     }
+}
+
+#[test]
+fn an_atomic_write_replaces_the_file_or_keeps_the_old_one() {
+    let folder = std::env::temp_dir().join(format!("kart-atomic-{}", std::process::id()));
+    let target = folder.join("sub").join("file.txt");
+    write_atomic(&target, b"uno\n").expect("written, folders included");
+    write_atomic(&target, "dos con tilde: ñ\n".as_bytes()).expect("replaced");
+    assert_eq!(
+        std::fs::read(&target).expect("read"),
+        "dos con tilde: ñ\n".as_bytes()
+    );
+
+    // A target that cannot be replaced (a folder) makes the write fail and leaves nothing.
+    let busy = folder.join("sub").join("busy");
+    std::fs::create_dir_all(busy.join("inside")).expect("a folder in the way");
+    assert!(write_atomic(&busy, b"nuevo").is_err());
+    let mut left: Vec<_> = std::fs::read_dir(folder.join("sub"))
+        .expect("listed")
+        .map(|entry| entry.expect("an entry").file_name())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["busy", "file.txt"]);
+    std::fs::remove_dir_all(&folder).expect("cleaned up");
 }
