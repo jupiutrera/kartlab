@@ -432,13 +432,14 @@ impl BridgeRenderer {
         SECTION / 2.0 * (pose.heading - along).cos().abs()
     }
 
-    /// Decide what this camera sees and add its parts to `parts`.
+    /// Decide what this camera sees; `parts` is left holding what there is to draw of it.
     pub fn prepare(
         &mut self,
         pose: &CameraPose,
         projection: &Projection,
         parts: &mut Vec<BridgePart>,
     ) {
+        parts.clear();
         self.view = projection.from(pose);
         let eye = self.view.eye;
         let across =

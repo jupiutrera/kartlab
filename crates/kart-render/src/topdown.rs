@@ -14,6 +14,7 @@ use kart_core::track::Track;
 use crate::draw::{self, Point};
 use crate::palette::{self, Ink, palette};
 use crate::rect::Rect;
+use crate::sparks::{blink_ink, flame_spec, hash01, heat_ink, spark_spec};
 use crate::surface::Surface;
 
 pub const GRASS: u32 = 0x0034_653A;
@@ -506,12 +507,12 @@ impl TopDownView {
 
         if drift.active {
             let charge = drift.charge();
-            let spec = looks::spark_spec(charge);
+            let spec = spark_spec(charge);
             for wheel in [-1.0, 1.0] {
                 // A glow on the rear wheels, hotter with the charge.
                 dot(
                     at(0.7, wheel * 0.5),
-                    looks::heat_ink(charge, 0.5),
+                    heat_ink(charge, 0.5),
                     big(charge > 0.5),
                 );
             }
@@ -522,8 +523,8 @@ impl TopDownView {
                 for k in 0..count {
                     let phase = drift.time / period + k as f64 / count as f64;
                     let (age, cycle) = (phase % 1.0, phase as i64);
-                    let jitter = looks::hash01(&[k, cycle, wheel as i64]);
-                    let ink = looks::blink_ink(charge, drift.time, looks::hash01(&[k, cycle, 7]));
+                    let jitter = hash01(&[k, cycle, wheel as i64]);
+                    let ink = blink_ink(charge, drift.time, hash01(&[k, cycle, 7]));
                     let spread = drift.direction * (jitter * 1.5 - 0.3) * age;
                     let spot = at(0.7 + 1.6 * spec.reach * age * period, wheel * 0.5 + spread);
                     dot(spot, ink, big(charge >= 0.75));
@@ -532,107 +533,18 @@ impl TopDownView {
         }
         if drift.pushing() {
             let heat = (drift.push_speed / drift.params.boost_speed.max(1e-9)).min(1.0);
-            let flame = looks::flame_spec(drift.push_level(), heat);
+            let flame = flame_spec(drift.push_level(), heat);
             let count = (flame.rate * flame.life).round_ties_even() as i64;
             for k in 0..count {
                 let age = (k as f64 + 0.5) / count as f64;
-                let ink = looks::heat_ink(
+                let ink = heat_ink(
                     flame.heat * (1.0 - 0.5 * age),
-                    looks::hash01(&[k, i64::from(drift.push_id)]),
+                    hash01(&[k, i64::from(drift.push_id)]),
                 );
                 let spot = at(1.35 + 1.6 * flame.speed * flame.life * age, 0.0);
                 dot(spot, ink, (flame.size * scale * 1.6).clamp(1.0, 2.0));
             }
         }
-    }
-}
-
-/// The colours and amounts of sparks and flames that this view shares with the 3D one.
-mod looks {
-    use crate::palette::{Ink, ink};
-
-    /// Brick red, orange, amber, yellow, pale yellow, white: hotter and brighter each step.
-    const HEAT_RAMP: [Ink; 6] = [
-        ink::RED,
-        ink::ORANGE,
-        ink::AMBER,
-        ink::YELLOW,
-        28,
-        ink::WHITE,
-    ];
-    /// At full charge the hottest sparks alternate between the two top inks this often.
-    const FULL_BLINK_HZ: f64 = 10.0;
-
-    /// The ink of one spark at this heat; `u`, uniform in [0, 1), picks the hotter neighbour
-    /// of the heat in proportion, so the cloud blends smoothly.
-    pub fn heat_ink(heat: f64, u: f64) -> Ink {
-        let at = heat.clamp(0.0, 1.0) * (HEAT_RAMP.len() - 1) as f64;
-        let low = at as usize;
-        if low >= HEAT_RAMP.len() - 1 {
-            return HEAT_RAMP[HEAT_RAMP.len() - 1];
-        }
-        HEAT_RAMP[low + usize::from(u < at - low as f64)]
-    }
-
-    /// Like [`heat_ink`], but at full heat the top ink flickers: it says "ready".
-    pub fn blink_ink(heat: f64, time: f64, u: f64) -> Ink {
-        if heat >= 1.0 && (time * FULL_BLINK_HZ * 2.0) as i64 % 2 == 0 {
-            HEAT_RAMP[if u < 0.85 { 4 } else { 5 }]
-        } else {
-            heat_ink(heat, u)
-        }
-    }
-
-    pub struct Sparks {
-        /// Per second.
-        pub rate: f64,
-        /// Mean life (s).
-        pub life: f64,
-        /// Mean speed backwards (m/s).
-        pub reach: f64,
-    }
-
-    pub fn spark_spec(charge: f64) -> Sparks {
-        let c = charge.clamp(0.0, 1.0);
-        let full = if c >= 1.0 { 1.0 } else { 0.0 };
-        Sparks {
-            rate: 10.0 + 58.0 * c,
-            life: 0.16 + 0.22 * c + 0.08 * full,
-            reach: 2.0 + 2.5 * c + 1.5 * full,
-        }
-    }
-
-    pub struct Flame {
-        /// Puffs per second.
-        pub rate: f64,
-        /// Edge of a puff (m).
-        pub size: f64,
-        /// Life of a puff (s).
-        pub life: f64,
-        /// Speed backwards (m/s).
-        pub speed: f64,
-        /// Where on the ramp its colour falls, in [0, 1].
-        pub heat: f64,
-    }
-
-    pub fn flame_spec(level: f64, charge: f64) -> Flame {
-        let level = level.clamp(0.0, 1.0);
-        let charge = charge.clamp(0.0, 1.0);
-        Flame {
-            rate: 90.0 * level * (0.5 + 0.5 * charge),
-            size: 0.06 + 0.10 * level,
-            life: 0.08 + 0.12 * level,
-            speed: 2.0 + 5.0 * level,
-            heat: 0.85 * charge * level, // never white: the white is for the full charge
-        }
-    }
-
-    /// A number in [0, 1) that always comes out the same for the same integers.
-    pub fn hash01(keys: &[i64]) -> f64 {
-        keys.iter().fold(0.0, |h, &k| {
-            let h = ((h + k as f64 + 1.0) * 12.9898 + 78.233).sin() * 43758.5453;
-            h - h.floor()
-        })
     }
 }
 
