@@ -199,9 +199,19 @@ fn floor_textures_and_scenery_match_the_recorded_ones() {
 
 #[test]
 fn frames_match_the_recorded_ones() {
-    let golden: Golden = common::golden_json("mundo.json");
+    check_frames("mundo.json", 90);
+}
+
+/// Karts on the bridge, in the tunnel and around, from cameras above and below.
+#[test]
+fn frames_with_a_bridge_match_the_recorded_ones() {
+    check_frames("bridge_world.json", 19);
+}
+
+fn check_frames(file: &str, at_least: usize) {
+    let golden: Golden = common::golden_json(file);
     let mut worlds: HashMap<&str, WorldRenderer> = HashMap::new();
-    assert!(golden.frames.len() > 90);
+    assert!(golden.frames.len() > at_least);
     let mut wrong = Vec::new();
     for scene in &golden.frames {
         // Skid marks change the texture: those scenes get a world of their own.

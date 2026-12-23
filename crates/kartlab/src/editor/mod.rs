@@ -19,6 +19,7 @@ pub mod model;
 mod overlays;
 mod panel;
 pub mod prompt;
+mod slug;
 pub mod viewport;
 
 use std::path::{Path, PathBuf};

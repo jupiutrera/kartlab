@@ -7,6 +7,8 @@ use kart_render::font::has_glyph;
 
 /// Modules whose text only reaches the terminal.
 const TERMINAL: [&str; 5] = ["bench.rs", "evaluate.rs", "main.rs", "track.rs", "train.rs"];
+/// Turns accents into plain letters: nothing in it is shown.
+const NOT_SHOWN: &str = "slug.rs";
 
 /// The characters of every string and character literal, with their line.
 fn literals(source: &str) -> Vec<(usize, char)> {
@@ -97,7 +99,9 @@ fn every_character_in_the_text_of_the_code_has_a_glyph() {
     let mut seen = 0;
     for path in files {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        if TERMINAL.contains(&name.as_ref()) && path.parent() == Some(&here.join("src")) {
+        let terminal =
+            TERMINAL.contains(&name.as_ref()) && path.parent() == Some(&here.join("src"));
+        if terminal || name == NOT_SHOWN {
             continue;
         }
         let source = std::fs::read_to_string(&path).expect("a readable source file");
