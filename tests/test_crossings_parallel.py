@@ -42,13 +42,6 @@ def test_collinear_stretches_of_one_side_are_not_crossings():
     assert find_crossings(straight_sided_loop()) == []
 
 
-def test_without_the_guard_that_loop_does_give_false_crossings(monkeypatch):
-    from kartlab.sim import track
-
-    monkeypatch.setattr(track, "PARALLEL_EPS", 0.0)
-    assert any(c.angle < 1e-6 for c in find_crossings(straight_sided_loop()))
-
-
 def test_a_real_crossing_is_still_found_at_any_angle_above_noise():
     s = 0.01 + np.linspace(0, 2 * np.pi, 600, endpoint=False)
     eight = np.stack([120 * np.sin(s), 60 * np.sin(2 * s)], 1)
@@ -74,6 +67,15 @@ def shifted_eight(seed: int):
         for x, y, r in EIGHT.corners
     )
     return replace(EIGHT, corners=corners, crossings=(), start=None)
+
+
+def test_without_the_guard_a_jittered_eight_does_give_false_crossings(monkeypatch):
+    from kartlab.sim import track
+
+    points = centerline(shifted_eight(19))
+    assert [c.angle > 1.0 for c in find_crossings(points)] == [True]
+    monkeypatch.setattr(track, "PARALLEL_EPS", 0.0)
+    assert any(c.angle < 1e-6 for c in find_crossings(points))
 
 
 def test_the_designs_that_used_to_crash_the_editor_are_judged_not_raised():

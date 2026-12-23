@@ -265,17 +265,14 @@ class Track:
         covered = [np.zeros(self._n, dtype=bool), np.zeros(self._n, dtype=bool)]
         if not self.crossings or self.levels is not None:  # a bridge covers nothing
             return covered[0], covered[1]
-        idx = np.arange(self._n)
         guard = self._branch_guard()
-        reach2 = (self.half_width + 0.1) ** 2
-        # In blocks of samples: the full (samples x samples) matrices take hundreds of MB.
-        for start in range(0, self._n, 128):
-            rows = slice(start, min(start + 128, self._n))
-            gap = np.abs(idx[rows, None] - idx[None, :])
-            far = np.minimum(gap, self._n - gap) > guard
-            for k, edge in enumerate((self.left_edge, self.right_edge)):
-                d2 = ((edge[rows, None, :] - self.points[None, :, :]) ** 2).sum(axis=2)
-                covered[k][rows] = np.where(far, d2, np.inf).min(axis=1) < reach2
+        reach = self.half_width + 0.1
+        for k, edge in enumerate((self.left_edge, self.right_edge)):
+            # A little wider than ``reach``: the exact test is the squared distance below.
+            i, j = close_pairs(edge, self.points, reach + 0.01)
+            gap = np.abs(i - j)
+            d2 = (edge[i, 0] - self.points[j, 0]) ** 2 + (edge[i, 1] - self.points[j, 1]) ** 2
+            covered[k][i[(np.minimum(gap, self._n - gap) > guard) & (d2 < reach**2)]] = True
         return covered[0], covered[1]
 
     def _dist2(self, x: float, y: float, i: int) -> float:
@@ -377,6 +374,22 @@ def has_clearance(points: np.ndarray, width: float, clearance: float) -> bool:
     return bool(np.all(d2[far] >= required**2))
 
 
+def close_pairs(a: np.ndarray, b: np.ndarray, reach: float) -> tuple[np.ndarray, np.ndarray]:
+    """Index pairs ``(i, j)`` with ``a[i]`` and ``b[j]`` at most ``reach`` metres apart on
+    each axis, sorted by ``i`` and then ``j``: a sweep over ``b`` sorted by ``x``."""
+    order = np.argsort(b[:, 0], kind="stable")
+    xs = b[order, 0]
+    low = np.searchsorted(xs, a[:, 0] - reach, side="left")
+    count = np.searchsorted(xs, a[:, 0] + reach, side="right") - low
+    i = np.repeat(np.arange(len(a)), count)
+    within = np.arange(len(i)) - np.repeat(np.cumsum(count) - count, count)  # 0, 1... per i
+    j = order[np.repeat(low, count) + within]
+    near = np.abs(a[i, 1] - b[j, 1]) <= reach
+    i, j = i[near], j[near]
+    by_row = np.lexsort((j, i))
+    return i[by_row], j[by_row]
+
+
 def find_crossings(points: np.ndarray) -> list[Crossing]:
     """Every place where two non-adjacent stretches of a closed polyline cross.
 
@@ -388,41 +401,41 @@ def find_crossings(points: np.ndarray) -> list[Crossing]:
     d = np.roll(points, -1, axis=0) - points
     seg_len = np.hypot(d[:, 0], d[:, 1])
     arc = np.concatenate([[0.0], np.cumsum(seg_len)[:-1]])
-    idx = np.arange(n)
+    # Two segments only cross if their first samples are at most two segments apart, so
+    # only those pairs are solved (the full n x n matrices cost hundreds of times more).
+    reach = 2.0 * float(seg_len.max()) + 1.0
+    i, j = close_pairs(points, points, reach)
+    sep = j - i
+    keep = (sep > 1) & (sep < n - 1)  # each pair once, smaller index first, not adjacent
+    i, j = i[keep], j[keep]
+    # Segment i is a_i + t d_i; segment j is a_j + u d_j.
+    dx_i, dy_i = d[i, 0], d[i, 1]
+    dx_j, dy_j = d[j, 0], d[j, 1]
+    denom = dx_i * dy_j - dy_i * dx_j
+    px = points[j, 0] - points[i, 0]
+    py = points[j, 1] - points[i, 1]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = (px * dy_j - py * dx_j) / denom
+        u = (px * dy_i - py * dx_i) / denom
+    # Parallel stretches do not cross: on long straights ``denom`` is rounding noise, not 0.
+    hit = np.abs(denom) > PARALLEL_EPS * seg_len[i] * seg_len[j]
+    hit &= (t >= 0.0) & (t < 1.0) & (u >= 0.0) & (u < 1.0)
     found: list[Crossing] = []
-    for start in range(0, n, 256):
-        rows = slice(start, min(start + 256, n))
-        # Segment i of the block is a_i + t d_i; segment j is a_j + u d_j.
-        dx_i, dy_i = d[rows, 0, None], d[rows, 1, None]
-        dx_j, dy_j = d[None, :, 0], d[None, :, 1]
-        denom = dx_i * dy_j - dy_i * dx_j
-        px = points[None, :, 0] - points[rows, 0, None]
-        py = points[None, :, 1] - points[rows, 1, None]
-        with np.errstate(divide="ignore", invalid="ignore"):
-            t = (px * dy_j - py * dx_j) / denom
-            u = (px * dy_i - py * dx_i) / denom
-        sep = np.abs(idx[rows, None] - idx[None, :])
-        # Parallel stretches do not cross: on long straights ``denom`` is rounding noise, not 0.
-        skew = np.abs(denom) > PARALLEL_EPS * seg_len[rows, None] * seg_len[None, :]
-        hit = (t >= 0.0) & (t < 1.0) & (u >= 0.0) & (u < 1.0) & (np.minimum(sep, n - sep) > 1)
-        hit &= skew
-        for row, j in np.argwhere(hit).tolist():
-            i = row + start
-            if i >= j:
-                continue  # each pair once, smaller index first
-            ti, uj = float(t[row, j]), float(u[row, j])
-            cos = abs(float(d[i] @ d[j])) / float(seg_len[i] * seg_len[j])
-            found.append(
-                Crossing(
-                    float(points[i, 0] + ti * d[i, 0]),
-                    float(points[i, 1] + ti * d[i, 1]),
-                    i,
-                    j,
-                    float(arc[i] + ti * seg_len[i]),
-                    float(arc[j] + uj * seg_len[j]),
-                    math.acos(min(cos, 1.0)),
-                )
+    for k in np.flatnonzero(hit).tolist():
+        a, b = int(i[k]), int(j[k])
+        ta, ub = float(t[k]), float(u[k])
+        cos = abs(float(d[a] @ d[b])) / float(seg_len[a] * seg_len[b])
+        found.append(
+            Crossing(
+                float(points[a, 0] + ta * d[a, 0]),
+                float(points[a, 1] + ta * d[a, 1]),
+                a,
+                b,
+                float(arc[a] + ta * seg_len[a]),
+                float(arc[b] + ub * seg_len[b]),
+                math.acos(min(cos, 1.0)),
             )
+        )
     merged: list[Crossing] = []
     for c in sorted(found, key=lambda c: (c.s_a, c.s_b)):
         if not any(math.hypot(c.x - m.x, c.y - m.y) < CROSSING_MERGE for m in merged):
