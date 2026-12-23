@@ -26,7 +26,7 @@ class Lens:
     far: float  # floor rows farther than this are left to the sky (m)
 
 
-CHASE = Lens("chase", 3.2, math.radians(7.0), math.radians(70.0), 60.0, 175.0, 230.0)
+CHASE = Lens("chase", 3.2, math.radians(7.0), math.radians(70.0), 110.0, 320.0, 420.0)
 BROADCAST = Lens("broadcast", 20.0, math.radians(30.0), math.radians(62.0), 110.0, 300.0, 380.0)
 TOP = Lens("top", 60.0, math.radians(90.0), math.radians(60.0), 1e9, 2e9, 1e9)
 

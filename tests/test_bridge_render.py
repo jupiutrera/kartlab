@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 from pathlib import Path
 
@@ -20,7 +21,12 @@ BRIDGE = ROOT / "tracks" / "ocho_puente.json"
 PLAIN = ROOT / "tracks" / "ocho.json"
 
 # sha1 of the floor of the flat eight, seen from s = 100 m with z = 0, as drawn before cameras
-# had a height: the floor must not change by a single index.
+# had a height: the floor must not change by a single index. The chase lens is the one of that
+# day: its draw distance has grown since, and that is not what this pin is about.
+PINNED_LENSES = [
+    dataclasses.replace(CHASE, fog_start=60.0, fog_end=175.0, far=230.0),
+    BROADCAST,
+]
 FLOOR_SHA1 = {
     "chase": "d0dcff589ac2eea2b5020caee95aebb2e89cba45",
     "broadcast": "47c4147f797a24f6e0711a019f340407c92b7a09",
@@ -44,7 +50,7 @@ def floor_of(texture, lens, pose) -> np.ndarray:
     return out
 
 
-@pytest.mark.parametrize("lens", [CHASE, BROADCAST], ids=lambda lens: lens.name)
+@pytest.mark.parametrize("lens", PINNED_LENSES, ids=lambda lens: lens.name)
 def test_the_floor_at_z_zero_is_the_floor_it_always_was(plain, plain_texture, lens):
     x, y, heading = plain.pose_at(100.0)
     out = floor_of(plain_texture, lens, CameraPose(x, y, heading))
