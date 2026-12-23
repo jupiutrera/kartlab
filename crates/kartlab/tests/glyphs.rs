@@ -106,7 +106,8 @@ fn every_character_in_the_text_of_the_code_has_a_glyph() {
         let source = std::fs::read_to_string(&path).expect("a readable source file");
         for (line, c) in literals(&source) {
             seen += 1;
-            if c > '~' && !has_glyph(c) {
+            // The mark some editors put at the start of a file is read, never drawn.
+            if c > '~' && c != '\u{feff}' && !has_glyph(c) {
                 missing.push(format!("{c:?} in {}:{line}", path.display()));
             }
         }
