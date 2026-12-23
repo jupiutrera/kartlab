@@ -14,7 +14,7 @@ use std::fs::{self, File, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use kart_core::io::write_atomic;
 use kart_train::config::TrainConfig;
@@ -29,6 +29,8 @@ const STEPS_PER_SECOND: f64 = 70_000.0;
 pub const LONG_MINUTES: u64 = 30;
 /// A trainer that ignores the stop file this long is ended.
 pub const STOP_WAIT: Duration = Duration::from_secs(25);
+/// A trainer holds its lock this soon after it is launched, however busy the computer is.
+const START_WAIT: Duration = Duration::from_secs(2);
 /// `metrics.csv` touched this recently: a training is running.
 const ALIVE: Duration = Duration::from_secs(60);
 pub const JOB_FILE_NAME: &str = "current-training.json";
@@ -358,11 +360,28 @@ impl TrainingJob {
             stop_requested_at: stopping,
             terminated: false,
         };
-        if job.job.format != JOB_FORMAT || !lock_is_held(&job.job.stop) {
+        if job.job.format != JOB_FORMAT || !job.takes_the_lock(now) {
             job.forget();
             return None;
         }
         Some(job)
+    }
+
+    /// Whether the trainer is alive. One launched a moment ago may still be on its way to
+    /// taking its lock.
+    fn takes_the_lock(&self, now: SystemTime) -> bool {
+        let started = UNIX_EPOCH + Duration::from_millis(self.job.started_at);
+        let age = now.duration_since(started).unwrap_or_default();
+        let deadline = Instant::now() + START_WAIT.saturating_sub(age);
+        loop {
+            if lock_is_held(&self.job.stop) {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     fn save(&self) {
