@@ -240,3 +240,78 @@ fn frames_match_the_recorded_ones() {
         wrong.len()
     );
 }
+
+/// `cargo test --release -p kart-render --test world speed -- --ignored --nocapture`
+#[test]
+#[ignore = "a measurement, not a check"]
+fn speed() {
+    use std::time::Instant;
+    let harbor = track("harbor");
+    let mut times = Vec::new();
+    let mut world = None;
+    for _ in 0..7 {
+        let start = Instant::now();
+        world = Some(WorldRenderer::new(
+            harbor.clone(),
+            CameraKind::Chase.lens(),
+            Variant::Day,
+            false,
+            0,
+        ));
+        times.push(start.elapsed().as_secs_f64() * 1000.0);
+    }
+    times.sort_by(f64::total_cmp);
+    println!("new: {:.1} ms (median of 7)", times[3]);
+    let mut world = world.unwrap();
+    let mut canvas = Surface::new(320, 180);
+    let mut camera = kart_render::camera::Camera::new(CameraKind::Chase);
+    let (mut totals, mut parts) = (Vec::new(), [0.0; 4]);
+    for step in 0..1200 {
+        let karts: Vec<KartVisual> = (0..4)
+            .map(|k| {
+                let s = f64::from(step) * 0.25 + f64::from(k) * 4.0;
+                let (x, y, heading) = harbor.pose_at(s, f64::from(k % 2) * 3.0 - 1.5);
+                KartVisual {
+                    kart: KartState {
+                        vx: heading.cos() * 15.0,
+                        vy: heading.sin() * 15.0,
+                        ..KartState::at(x, y, heading)
+                    },
+                    ramp: k as usize,
+                    label: Some(format!("Kart {k}")),
+                    on_grass: k == 3,
+                    throttle: 1.0,
+                    ..KartVisual::default()
+                }
+            })
+            .collect();
+        let start = Instant::now();
+        world.update_effects(&karts, 1.0 / 60.0);
+        let pose = camera.update(&karts[0].kart, 1.0 / 60.0, &harbor);
+        let used = world.render(&mut canvas, &pose, &karts, f64::from(step) / 60.0);
+        totals.push(start.elapsed().as_secs_f64() * 1000.0);
+        for (sum, (_, part)) in parts.iter_mut().zip(used.parts()) {
+            *sum += part / 1200.0;
+        }
+    }
+    totals.sort_by(f64::total_cmp);
+    println!(
+        "frame: median {:.2} ms, 99 % {:.2} ms, worst {:.2} ms",
+        totals[600], totals[1188], totals[1199]
+    );
+    println!("sky, floor, copy, sprites (mean ms): {parts:.3?}");
+    let mut bank = kart_render::sprites::SpriteBank::new(Variant::Day);
+    for scale in [1.0, 3.0] {
+        let start = Instant::now();
+        for view in 0..32 {
+            bank.kart(
+                0,
+                f64::from(view) * std::f64::consts::TAU / 32.0,
+                0.38,
+                scale,
+            );
+        }
+        let each = start.elapsed().as_secs_f64() * 1000.0 / 32.0;
+        println!("a new kart view at {scale} px per voxel: {each:.3} ms");
+    }
+}

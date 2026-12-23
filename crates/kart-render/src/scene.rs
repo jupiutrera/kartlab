@@ -930,3 +930,517 @@ fn blit_at(canvas: &mut Surface, picture: &Surface, x: f64, y: f64) {
         y.round_ties_even() as i32,
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use kart_core::kart::DT;
+    use kart_core::tracksets::{resolve_track, showcase_track};
+
+    use super::*;
+    use crate::camera::{CHASE, Camera, CameraKind};
+    use crate::palette::kart_ink;
+    use crate::sparks::HEAT_RAMP;
+
+    fn harbor() -> Arc<Track> {
+        showcase_track("harbor").unwrap()
+    }
+
+    fn world() -> WorldRenderer {
+        WorldRenderer::new(harbor(), CHASE, Variant::Day, false, 0)
+    }
+
+    fn kart_at(track: &Track, s: f64) -> KartState {
+        let (x, y, heading) = track.pose_at(s, 0.0);
+        KartState::at(x, y, heading)
+    }
+
+    fn pose_of(x: f64, y: f64, heading: f64) -> CameraPose {
+        CameraPose {
+            x,
+            y,
+            heading,
+            z: 0.0,
+        }
+    }
+
+    fn frame(world: &mut WorldRenderer, pose: &CameraPose, karts: &[KartVisual]) -> Surface {
+        let mut canvas = Surface::new(CANVAS_W, CANVAS_H);
+        world.render(&mut canvas, pose, karts, 0.0);
+        canvas
+    }
+
+    /// The chase camera settled behind a kart that stands still.
+    fn settled(track: &Track, kart: &KartState) -> CameraPose {
+        let mut camera = Camera::new(CameraKind::Chase);
+        let mut pose = camera.update(kart, DT, track);
+        for _ in 0..59 {
+            pose = camera.update(kart, DT, track);
+        }
+        pose
+    }
+
+    // -- the floor texture and the scenery -------------------------------------------------
+
+    #[test]
+    fn the_texture_paints_the_road_the_grass_the_start_line_and_the_kerbs() {
+        let track = harbor();
+        let texture = crate::texture::build_floor_texture(&track, 0);
+        let at = |s: f64, lateral: f64| {
+            let (x, y, _) = track.pose_at(s, lateral);
+            texture.sample(x, y)
+        };
+        let hw = track.half_width;
+        let road = [ink::ASPHALT, ink::ASPHALT_LIGHT, ink::ASPHALT_DARK];
+        assert!(road.contains(&at(300.0, 1.0)));
+        let grass = [
+            ink::GRASS,
+            ink::GRASS_LIGHT,
+            ink::GRASS_DARK,
+            ink::LEAF_LIGHT,
+        ];
+        assert!(grass.contains(&at(300.0, hw + 30.0)));
+        let line: Vec<Ink> = (0..9)
+            .map(|k| at(0.2, -hw + 0.5 + f64::from(k) * (2.0 * hw - 1.0) / 8.0))
+            .collect();
+        assert!(line.contains(&ink::BLACK) && line.contains(&ink::WHITE));
+        let corner = (0..track.len())
+            .max_by(|&a, &b| {
+                track.curvature[a]
+                    .abs()
+                    .total_cmp(&track.curvature[b].abs())
+            })
+            .unwrap();
+        let outside = -1.0f64.copysign(track.curvature[corner]);
+        let kerb = at(track.s[corner], outside * (hw + 0.4));
+        assert!([ink::KERB_RED, ink::WHITE, ink::RED, ink::MIST].contains(&kerb));
+    }
+
+    #[test]
+    fn mipmaps_halve_and_stay_in_the_palette_and_a_stamp_paints_a_disc() {
+        let track = harbor();
+        let mut texture = crate::texture::build_floor_texture(&track, 0);
+        assert!(texture.levels.len() > 4);
+        for pair in texture.levels.windows(2) {
+            assert_eq!(pair[1].width, pair[0].width / 2);
+            assert_eq!(pair[1].height, pair[0].height / 2);
+        }
+        assert!(
+            texture
+                .levels
+                .iter()
+                .all(|m| m.texels.iter().all(|&t| t < 64))
+        );
+        let (x, y, _) = track.pose_at(100.0, 0.0);
+        texture.stamp(x, y, 0.5, ink::PINK, 1.0);
+        assert_eq!(texture.sample(x, y), ink::PINK);
+    }
+
+    #[test]
+    fn scenery_stays_off_the_road() {
+        let track = harbor();
+        let props = place_props(&track, 0);
+        assert!(props.len() > 50);
+        for prop in props {
+            assert!(track.locate(prop.x, prop.y).lateral.abs() > track.half_width);
+        }
+    }
+
+    // -- the whole frame ---------------------------------------------------------------------
+
+    #[test]
+    fn a_frame_shows_the_kart_over_the_floor() {
+        let mut world = world();
+        let kart = kart_at(world.track(), 100.0);
+        let pose = settled(world.track(), &kart);
+        let shown = frame(
+            &mut world,
+            &pose,
+            &[KartVisual {
+                kart,
+                ..KartVisual::default()
+            }],
+        );
+        let orange = rgb(kart_ink(0));
+        assert!((120..170).any(|y| (120..200).any(|x| shown.get(x, y) == orange)));
+    }
+
+    #[test]
+    fn sunset_and_night_change_the_colours_of_the_same_frame() {
+        let mut world = world();
+        let (x, y, heading) = world.track().pose_at(50.0, 0.0);
+        let pose = pose_of(x, y, heading);
+        let day = frame(&mut world, &pose, &[]);
+        for variant in [Variant::Sunset, Variant::Night] {
+            world.set_variant(variant);
+            let other = frame(&mut world, &pose, &[]);
+            let changed = day
+                .pixels
+                .iter()
+                .zip(&other.pixels)
+                .filter(|(a, b)| a != b)
+                .count();
+            assert!(changed > day.pixels.len() / 2, "{variant:?}");
+            assert_ne!(day.get(0, 0), other.get(0, 0));
+        }
+    }
+
+    // -- skid marks and the air --------------------------------------------------------------
+
+    /// Whether one frame of sliding sideways changes the floor around the rear wheels.
+    fn marks_after_a_skid(lift: f64) -> bool {
+        let mut world = world();
+        let mut kart = kart_at(world.track(), 400.0);
+        let (s, c) = kart.heading.sin_cos();
+        (kart.vx, kart.vy) = (-s * 5.0, c * 5.0);
+        let before = world.texture.base().texels.clone();
+        world.update_effects(
+            &[KartVisual {
+                kart,
+                lift,
+                ..KartVisual::default()
+            }],
+            DT,
+        );
+        let after = &world.texture.base().texels;
+        let changed: Vec<Ink> = before
+            .iter()
+            .zip(after)
+            .filter(|(a, b)| a != b)
+            .map(|(_, &b)| b)
+            .collect();
+        assert!(changed.iter().all(|&t| t == ink::ASPHALT_DARK));
+        !changed.is_empty()
+    }
+
+    #[test]
+    fn skidding_leaves_marks_on_the_asphalt_but_not_from_the_air() {
+        assert!(marks_after_a_skid(0.0));
+        assert!(!marks_after_a_skid(0.3));
+    }
+
+    #[test]
+    fn a_lifted_kart_rises_and_its_shadow_stays_fainter_on_the_floor() {
+        let mut world = world();
+        let kart = kart_at(world.track(), 100.0);
+        let pose = settled(world.track(), &kart);
+        let visual = |lift| KartVisual {
+            kart,
+            lift,
+            ..KartVisual::default()
+        };
+        // Rows with the orange of the body, in the middle of the screen (cones are orange too).
+        let body = |shown: &Surface| {
+            let rows: Vec<i32> = (90..CANVAS_H)
+                .filter(|&y| shown.row(y)[120..200].contains(&rgb(kart_ink(0))))
+                .collect();
+            (rows[0], rows[rows.len() - 1])
+        };
+        let ground = body(&frame(&mut world, &pose, &[visual(0.0)]));
+        let air_frame = frame(&mut world, &pose, &[visual(0.5)]);
+        let air = body(&air_frame);
+        assert!(air.0 < ground.0 - 2 && air.1 < ground.1 - 2);
+        // There is still a shadow where the kart would stand.
+        let sy = world
+            .projection()
+            .from(&pose)
+            .project(kart.x, kart.y, 0.0)
+            .y as i32;
+        let bare = frame(&mut world, &pose, &[]);
+        let black = rgb(ink::BLACK);
+        let dark = |shown: &Surface| {
+            (sy - 1..=sy + 1)
+                .map(|y| shown.row(y).iter().filter(|&&p| p == black).count())
+                .sum::<usize>()
+        };
+        assert!(dark(&air_frame) > dark(&bare));
+    }
+
+    // -- particles ---------------------------------------------------------------------------
+
+    #[test]
+    fn particles_are_limited_fall_and_die() {
+        let mut particles = Particles::default();
+        for _ in 0..MAX_PARTICLES + 30 {
+            particles.emit(Particle {
+                z: 0.1,
+                vx: 1.0,
+                life: 0.1,
+                gravity: 9.0,
+                ..Particle::default()
+            });
+        }
+        assert_eq!(particles.items.len(), 220);
+        particles.update(0.05);
+        assert!(particles.items[0].x > 0.0 && particles.items[0].vz < 0.0);
+        particles.update(0.01);
+        assert!(particles.items.iter().all(|p| p.z >= 0.0));
+        particles.update(0.05);
+        assert!(particles.items.is_empty());
+    }
+
+    // -- drift sparks and flame ----------------------------------------------------------------
+
+    /// A drift in the middle of a sweep with about this charge.
+    fn sweeping(charge: f64) -> DriftState {
+        let mut drift = DriftState {
+            active: true,
+            direction: 1.0,
+            ..DriftState::default()
+        };
+        let cfg = drift.params;
+        drift.time = cfg.charge_delay + charge * (cfg.full_time - cfg.charge_delay);
+        drift
+    }
+
+    /// A drift in the push after a release, `level` of it left.
+    fn pushing(level: f64) -> DriftState {
+        let mut drift = DriftState::default();
+        drift.push_total = drift.params.boost_time;
+        drift.push_left = drift.push_total * level;
+        drift.push_speed = drift.params.boost_speed;
+        drift
+    }
+
+    struct Rig {
+        world: WorldRenderer,
+        kart: KartState,
+    }
+
+    impl Rig {
+        fn new(variant: Variant) -> Self {
+            let world = WorldRenderer::new(harbor(), CHASE, variant, false, 0);
+            let mut kart = kart_at(world.track(), 100.0);
+            (kart.vx, kart.vy) = (kart.heading.cos() * 16.0, kart.heading.sin() * 16.0);
+            Self { world, kart }
+        }
+
+        fn visual(&self, drift: DriftState, lift: f64) -> KartVisual {
+            KartVisual {
+                kart: self.kart,
+                drift: Some(drift),
+                lift,
+                ..KartVisual::default()
+            }
+        }
+
+        fn run(&mut self, drift: DriftState, frames: usize, lift: f64) {
+            let visual = self.visual(drift, lift);
+            for _ in 0..frames {
+                self.world.update_effects(std::slice::from_ref(&visual), DT);
+            }
+        }
+
+        /// The glowing particles emitted so far.
+        fn sparks(&self) -> Vec<Particle> {
+            let emitted = self.world.particles.emitted.iter();
+            emitted.filter(|p| p.colour >= EMISSIVE).copied().collect()
+        }
+    }
+
+    fn mean(values: impl Iterator<Item = f64>) -> f64 {
+        let all: Vec<f64> = values.collect();
+        all.iter().sum::<f64>() / all.len() as f64
+    }
+
+    fn luminance(colour: u8) -> f64 {
+        let [r, g, b] = channels(rgb(colour - EMISSIVE));
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    #[test]
+    fn sparks_get_more_bigger_and_hotter_as_the_drift_charges() {
+        let runs: Vec<Vec<Particle>> = [0.1, 0.4, 0.7, 1.0]
+            .into_iter()
+            .map(|charge| {
+                let mut rig = Rig::new(Variant::Day);
+                rig.run(sweeping(charge), 240, 0.0);
+                rig.sparks()
+            })
+            .collect();
+        for pair in runs.windows(2) {
+            assert!(pair[0].len() <= pair[1].len());
+            assert!(mean(pair[0].iter().map(|p| p.size)) <= mean(pair[1].iter().map(|p| p.size)));
+            assert!(
+                mean(pair[0].iter().map(|p| luminance(p.colour)))
+                    <= mean(pair[1].iter().map(|p| luminance(p.colour)))
+            );
+        }
+        assert!(runs[3].len() > 3 * runs[0].len());
+        assert!(mean(runs[3].iter().map(|p| p.size)) > 1.5 * mean(runs[0].iter().map(|p| p.size)));
+        assert!(
+            mean(runs[3].iter().map(|p| luminance(p.colour)))
+                > mean(runs[0].iter().map(|p| luminance(p.colour))) + 50.0
+        );
+    }
+
+    #[test]
+    fn the_dead_zone_has_hardly_any_sparks_and_dull_ones() {
+        let mut weak = Rig::new(Variant::Day);
+        let drift = DriftState {
+            time: 0.05,
+            ..sweeping(0.0)
+        };
+        assert_eq!(drift.charge(), 0.0);
+        weak.run(drift, 240, 0.0);
+        let mut full = Rig::new(Variant::Day);
+        full.run(sweeping(1.0), 240, 0.0);
+        assert!((weak.sparks().len() as f64) < 0.15 * full.sparks().len() as f64);
+        assert!(
+            weak.sparks()
+                .iter()
+                .all(|p| p.colour == emissive(HEAT_RAMP[0]))
+        );
+    }
+
+    #[test]
+    fn the_spark_rate_does_not_depend_on_the_frame_rate() {
+        let (mut slow, mut fast) = (Rig::new(Variant::Day), Rig::new(Variant::Day));
+        let visual = slow.visual(sweeping(0.8), 0.0);
+        for _ in 0..120 {
+            slow.world
+                .update_effects(std::slice::from_ref(&visual), 1.0 / 30.0);
+        }
+        fast.run(sweeping(0.8), 240, 0.0);
+        let ratio = slow.sparks().len() as f64 / fast.sparks().len() as f64;
+        assert!((ratio - 1.0).abs() < 0.2, "{ratio}");
+    }
+
+    #[test]
+    fn there_are_no_sparks_in_the_air() {
+        let mut rig = Rig::new(Variant::Day);
+        rig.run(sweeping(1.0), 60, 0.3);
+        assert!(rig.sparks().is_empty());
+        rig.run(sweeping(1.0), 60, 0.0);
+        assert!(!rig.sparks().is_empty());
+    }
+
+    #[test]
+    fn the_flame_follows_the_push_left_and_dies_with_it() {
+        let runs: Vec<Vec<Particle>> = [0.25, 0.5, 1.0]
+            .into_iter()
+            .map(|level| {
+                let mut rig = Rig::new(Variant::Day);
+                rig.world.pushes_seen.insert(0, 0); // without the flash of the release
+                rig.run(pushing(level), 240, 0.0);
+                rig.sparks()
+            })
+            .collect();
+        let count: Vec<f64> = runs.iter().map(|r| r.len() as f64).collect();
+        assert!(count[0] > 0.0 && count[2] > 2.0 * count[0]);
+        assert!((count[1] / count[2] - 0.5).abs() < 0.25);
+        assert!((count[0] / count[2] - 0.25).abs() < 0.2);
+        for pair in runs.windows(2) {
+            assert!(mean(pair[0].iter().map(|p| p.size)) <= mean(pair[1].iter().map(|p| p.size)));
+        }
+        let mut over = Rig::new(Variant::Day);
+        over.run(pushing(0.0), 120, 0.0);
+        assert!(over.sparks().is_empty());
+    }
+
+    #[test]
+    fn a_release_flashes_once_and_the_flame_starts_behind_the_bumper() {
+        let mut rig = Rig::new(Variant::Day);
+        rig.run(pushing(1.0), 120, 0.0);
+        let flash = |p: &&Particle| p.life == 0.3 && p.gravity == 4.0;
+        assert_eq!(rig.sparks().iter().filter(flash).count(), 6);
+        let (s, c) = rig.kart.heading.sin_cos();
+        for p in rig.sparks().iter().filter(|p| p.gravity == 0.0) {
+            assert!((p.x - rig.kart.x) * c + (p.y - rig.kart.y) * s < -0.9);
+        }
+    }
+
+    #[test]
+    fn frames_with_sparks_and_flame_keep_to_the_palette() {
+        for variant in Variant::ALL {
+            let mut rig = Rig::new(variant);
+            let pose = pose_of(rig.kart.x - 6.0, rig.kart.y, rig.kart.heading);
+            for drift in [sweeping(1.0), pushing(1.0)] {
+                for _ in 0..40 {
+                    rig.kart.x += rig.kart.vx * DT;
+                    rig.kart.y += rig.kart.vy * DT;
+                    rig.run(drift, 1, 0.0);
+                }
+                let visual = rig.visual(drift, 0.0);
+                let shown = frame(&mut rig.world, &pose, std::slice::from_ref(&visual));
+                assert!(shown.pixels.iter().all(|p| palette().rgb.contains(p)));
+            }
+            assert!(!rig.sparks().is_empty());
+        }
+    }
+
+    #[test]
+    fn sparks_glow_at_dusk_and_at_night() {
+        for variant in [Variant::Sunset, Variant::Night] {
+            let world = WorldRenderer::new(harbor(), CHASE, variant, false, 0);
+            let spark = HEAT_RAMP[4];
+            let mut canvas = Surface::new(CANVAS_W, CANVAS_H);
+            world.draw_particle(&mut canvas, (10.0, 10.0), 3, emissive(spark));
+            assert_eq!(canvas.get(10, 9), rgb(spark));
+            world.draw_particle(&mut canvas, (10.0, 10.0), 3, spark);
+            assert_ne!(canvas.get(10, 9), rgb(spark));
+        }
+    }
+
+    // -- a level crossing --------------------------------------------------------------------
+
+    fn eight() -> Arc<Track> {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tracks/ocho.json");
+        resolve_track(file).unwrap()
+    }
+
+    /// Distance to the nearest part of the whole centerline (both roads).
+    fn distance_to_track(track: &Track, x: f64, y: f64) -> f64 {
+        (0..track.len())
+            .map(|i| {
+                let ([ax, ay], [dx, dy]) = (track.points[i], track.segment_dirs[i]);
+                let along = ((x - ax) * dx + (y - ay) * dy).clamp(0.0, track.segment_lengths[i]);
+                (x - ax - dx * along).hypot(y - ay - dy * along)
+            })
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    /// Both roads around the crossing are one surface in the texture, with the lines and the
+    /// kerbs on the outline of the two. Without its bridge, which covers one of them.
+    #[test]
+    fn a_flat_crossing_is_plain_asphalt_with_lines_on_the_outline_of_both_roads() {
+        let mut track = (*eight()).clone();
+        track.levels = None;
+        let texture = crate::texture::build_floor_texture(&track, track.decoration_seed);
+        let crossing = track.crossings[0];
+        let hw = track.half_width;
+        let road = [ink::ASPHALT, ink::ASPHALT_LIGHT, ink::ASPHALT_DARK];
+        let (mut inside, mut lines) = (0, 0);
+        for i in -90..90 {
+            for j in -90..90 {
+                let x = crossing.x + f64::from(i) * 0.5;
+                let y = crossing.y + f64::from(j) * 0.5;
+                let (d, texel) = (distance_to_track(&track, x, y), texture.sample(x, y));
+                if d < hw - 1.0 {
+                    inside += 1;
+                    assert!(road.contains(&texel), "{texel} on the road at {x}, {y}");
+                }
+                if texel == ink::WHITE && d < hw {
+                    lines += 1;
+                    assert!(d > hw - 0.7, "a line in the middle of the road at {x}, {y}");
+                }
+                if [ink::KERB_RED, ink::RED, ink::MIST].contains(&texel) {
+                    assert!(d > hw, "a kerb on the road at {x}, {y}");
+                }
+                if d > hw + 4.0 {
+                    assert!(texel != ink::ASPHALT && texel != ink::WHITE);
+                }
+            }
+        }
+        assert!(inside > 700 && lines > 100, "{inside} {lines}");
+    }
+
+    #[test]
+    fn scenery_stays_off_both_roads_of_a_crossing() {
+        let track = eight();
+        let props = place_props(&track, track.decoration_seed);
+        assert!(props.len() > 50);
+        for prop in props {
+            assert!(distance_to_track(&track, prop.x, prop.y) > track.half_width + 1.0);
+        }
+    }
+}

@@ -96,10 +96,13 @@ fn clouds(rows: usize, width: usize, seed: u64, remap: &[Ink; COLOURS]) -> Vec<I
             let ex = cx + rng.uniform(-18.0, 18.0);
             let ey = cy + rng.uniform(-3.0, 2.0);
             let (rx, ry) = (rng.uniform(8.0, 18.0), rng.uniform(3.0, 6.0));
-            for y in 0..rows {
+            // Only the box around the puff; columns wrap around the panorama.
+            let top = (ey - ry).floor().max(0.0) as usize;
+            let bottom = ((ey + ry).ceil().max(0.0) as usize + 1).min(rows);
+            for y in top..bottom {
                 let y_at = y as f64;
-                for x in 0..width {
-                    // It wraps around the panorama.
+                for column in (ex - rx).floor() as i64..=(ex + rx).ceil() as i64 {
+                    let x = column.rem_euclid(width as i64) as usize;
                     let dx = (x as f64 - ex + around / 2.0).rem_euclid(around) - around / 2.0;
                     let (a, b) = (dx / rx, (y_at - ey) / ry);
                     if a * a + b * b <= 1.0 {
