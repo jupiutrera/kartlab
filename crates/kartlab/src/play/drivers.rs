@@ -206,8 +206,10 @@ impl PolicyDriver {
             self.tracking = on;
             self.values.clear();
             self.looks_at = None;
-            // What is done to it is only told in the panel.
-            self.sabotage.clear();
+            if !on {
+                // What is done to it is only told in the panel.
+                self.sabotage.clear();
+            }
         }
     }
 

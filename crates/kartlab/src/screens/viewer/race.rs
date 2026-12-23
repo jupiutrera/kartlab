@@ -14,6 +14,7 @@ use crate::play::drivers::{Event, PolicyDriver};
 use crate::play::session::COUNTDOWN_FRAMES;
 use crate::play::standings::grid_slot;
 use crate::play::versions::{PROGRESSION_TARGETS, Pick, pick_checkpoints};
+use crate::sound::{self, Cue};
 
 const FPS: u32 = 60;
 const MAX_SECONDS: u32 = 240;
@@ -102,15 +103,23 @@ impl Scene for Race {
         if self.drivers.is_empty() {
             return false;
         }
+        shared
+            .cues
+            .extend(sound::countdown(self.frame, COUNTDOWN_FRAMES));
         if self.frame >= COUNTDOWN_FRAMES {
-            for (driver, laps) in self.drivers.iter_mut().zip(&mut self.laps_done) {
+            let karts = self.drivers.iter_mut().zip(&mut self.laps_done);
+            for (i, (driver, laps)) in karts.enumerate() {
                 if driver.step() == Some(Event::Lap) {
                     *laps += 1;
+                    if i == self.focus && self.end.is_none() && *laps < shared.laps {
+                        shared.cues.push(Cue::Lap);
+                    }
                 }
             }
             let limit = COUNTDOWN_FRAMES + MAX_SECONDS * FPS;
             if self.end.is_none() && (self.laps_done[0] >= shared.laps || self.frame + 1 >= limit) {
                 self.end = Some(self.frame);
+                shared.cues.push(Cue::Finish);
             }
         }
         self.frame += 1;

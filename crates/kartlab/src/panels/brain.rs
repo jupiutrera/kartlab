@@ -59,8 +59,8 @@ const Y_CELLS: i32 = CHART.y + CHART_H + 3;
 const CELL_W: i32 = (WIDTH - 2 * PAD - 4) / 2;
 const HEIGHT: i32 = Y_CELLS + 2 * ROW + 2;
 /// The keys of the sabotage, under everything else.
-const KEYS: [&str; 2] = ["4 5 6 7 sabotear", "0 quitar"];
-const KEYS_H: i32 = 2 * LINE + 2;
+const KEYS: &str = "4 5 6 7 sabotear";
+const KEYS_H: i32 = LINE + 1;
 
 /// What the panel shows of the kart in one frame.
 #[derive(Clone, Copy, Debug)]
@@ -184,10 +184,7 @@ impl BrainPanel {
         ui::plate(&mut taller, all, ui::SLATE);
         taller.blit_part(&self.base, Rect::new(0, 0, WIDTH, HEIGHT - 1), 0, 0);
         ui::hline(&mut taller, 1, HEIGHT - 1, WIDTH - 2, ui::NIGHT);
-        for (line, keys) in (0..).zip(KEYS) {
-            let y = HEIGHT + 1 + line * LINE;
-            ui::text(&mut taller, keys, PAD + 1, y, ui::STONE_LIGHT);
-        }
+        ui::text(&mut taller, KEYS, PAD + 1, HEIGHT + 1, ui::STONE_LIGHT);
         self.base = taller;
         self
     }

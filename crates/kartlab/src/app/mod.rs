@@ -108,7 +108,7 @@ pub struct Context {
 }
 
 impl Context {
-    fn new(interactive: bool) -> Self {
+    fn new(interactive: bool, sound: Sound) -> Self {
         Self {
             now: 0.0,
             dt: 0.0,
@@ -116,7 +116,7 @@ impl Context {
             input: Input::default(),
             window: WindowState::default(),
             interactive,
-            sound: Sound::silent(),
+            sound,
             message: None,
             changes: Vec::new(),
         }
@@ -183,10 +183,14 @@ pub struct Stage {
 impl Stage {
     /// `interactive` is false for tests and captures: see [`Context::interactive`].
     pub fn new(first: Box<dyn Activity>, interactive: bool) -> Self {
+        Self::with_sound(first, interactive, Sound::silent())
+    }
+
+    pub fn with_sound(first: Box<dyn Activity>, interactive: bool, sound: Sound) -> Self {
         let mut stage = Self {
             stack: Vec::new(),
             canvas: Surface::new(CANVAS_W, CANVAS_H),
-            ctx: Context::new(interactive),
+            ctx: Context::new(interactive, sound),
             captures: None,
             capture_next: false,
             focused: true,

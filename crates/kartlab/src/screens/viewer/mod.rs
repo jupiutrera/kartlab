@@ -35,7 +35,7 @@ pub use attract::Attract;
 pub use progression::Progression;
 pub use race::Race;
 pub use versus::Versus;
-pub use watch::{BAR, Watch};
+pub use watch::{Watch, bar};
 
 use crate::app::{Activity, Context, Event, Key, MouseButton, Stepper};
 use crate::panels::brain::{BrainPanel, Side};
@@ -45,7 +45,10 @@ use crate::panels::title::{MenuEntry, TitleScreen};
 use crate::play::drivers::format_steps;
 use crate::play::runs::env_config;
 use crate::play::standings::{Controls, RaceOptions};
-use crate::play::versions::VersionLibrary;
+use crate::play::swarm::pick_versions;
+use crate::play::versions::{Pick, VersionLibrary};
+use crate::screens::swarm::SwarmScreen;
+use crate::sound::Cue;
 use scene::{Scene, Shared, Shot};
 
 /// S goes through these.
@@ -181,7 +184,8 @@ pub struct ViewerScreen {
     start_version: Option<u64>,
     rays: bool,
     brain: bool,
-    brain_panel: BrainPanel,
+    /// The panel, and the one of [`Mode::Watch`], with the keys of the sabotage.
+    brain_panels: [BrainPanel; 2],
     /// The panel has been switched on and has yet to slide in.
     brain_opening: bool,
     /// A track to build the view of, once the loading notice is on screen.
@@ -215,7 +219,8 @@ impl ViewerScreen {
         let config = env_config(&options.run)?;
         let mut metrics = MetricsReader::new(options.run.metrics());
         metrics.refresh();
-        let brain_panel = BrainPanel::new(config.ray_count, config.ray_fov_deg, config.ray_range);
+        let panel = || BrainPanel::new(config.ray_count, config.ray_fov_deg, config.ray_range);
+        let brain_panels = [panel(), panel().with_sabotage_keys()];
         let mut game = GameView::new(
             options.track.clone(),
             options.camera.unwrap_or(CameraKind::Broadcast),
@@ -238,6 +243,8 @@ impl ViewerScreen {
             versus: options.versus,
             controls: Controls::default(),
             interrupted: false,
+            brain: options.brain,
+            cues: Vec::new(),
         };
         let mut screen = Self {
             shared,
@@ -250,7 +257,7 @@ impl ViewerScreen {
             start_version: options.version,
             rays: options.rays,
             brain: options.brain,
-            brain_panel,
+            brain_panels,
             brain_opening: true,
             loading: None,
             stalled: false,
@@ -510,8 +517,31 @@ impl ViewerScreen {
             }
             return;
         }
+        if key == Key::Char('j') && matches!(self.show, Show::Progression(_)) {
+            return self.open_swarm(ctx);
+        }
         if !self.show.scene().key(key, &mut self.shared) {
             self.common_key(key, ctx.interactive);
+        }
+    }
+
+    /// Versions of the run all at once, on top of the viewer.
+    fn open_swarm(&mut self, ctx: &mut Context) {
+        let versions = pick_versions(self.shared.library.steps())
+            .into_iter()
+            .map(|steps| self.shared.library.load(Pick::Steps(steps)))
+            .collect::<Result<Vec<_>, _>>();
+        let track = self.shared.track.clone();
+        let config = self.shared.config.clone();
+        let swarm = versions
+            .map_err(|_| "No se pudo cargar la IA".to_owned())
+            .and_then(|versions| SwarmScreen::new(versions, track, config));
+        match swarm {
+            Ok(screen) => {
+                ctx.sound.play(Cue::Accept);
+                ctx.open(Box::new(screen));
+            }
+            Err(error) => self.shared.notify(error),
         }
     }
 
@@ -616,6 +646,7 @@ impl ViewerScreen {
     fn draw_brain(&mut self, canvas: &mut Surface) {
         let start = Instant::now();
         let now = self.shared.game.since_opened(self.shared.now);
+        let watching = matches!(self.show, Show::Watch(_));
         let scene = self.show.scene();
         let side = scene.brain_side();
         let (drivers, focus) = scene.drivers();
@@ -623,16 +654,15 @@ impl ViewerScreen {
             self.shared.game.forget_time("cerebro");
             return;
         };
+        let panel = &mut self.brain_panels[watching as usize];
         if std::mem::take(&mut self.brain_opening) {
-            self.brain_panel.open(now);
+            panel.open(now);
         }
         // On the left it covers the minimap; on the right it sits under the model panel.
         let top = if side == Side::Left { 47 } else { 54 };
-        let at = self
-            .brain_panel
-            .position(canvas.rect(), side, top, 157, now);
+        let at = panel.position(canvas.rect(), side, top, 157, now);
         let hud = Some(&mut self.shared.game.hud);
-        self.brain_panel.draw(canvas, hud, at, &driver.brain());
+        panel.draw(canvas, hud, at, &driver.brain());
         self.shared
             .game
             .time("cerebro", start.elapsed().as_secs_f64() * 1000.0);
@@ -767,6 +797,7 @@ impl Activity for ViewerScreen {
         self.housekeeping(dt, ctx.interactive);
         self.shared.controls = controls(ctx);
         self.shared.interrupted = self.paused || self.help_open;
+        self.shared.brain = self.brain;
         if self.show.scene().update(&mut self.shared) {
             self.fade_to(Then::Scene);
         }
@@ -791,6 +822,15 @@ impl Activity for ViewerScreen {
         }
         let ms = start.elapsed().as_secs_f64() * 1000.0;
         self.shared.game.time("simulación", ms);
+        for cue in self.shared.cues.drain(..) {
+            ctx.sound.play(cue);
+        }
+        if in_scene
+            && !stopped
+            && let Some(ride) = self.show.scene().ride()
+        {
+            ctx.sound.ride(ride);
+        }
         self.draw(canvas, dt, sim_dt, black, ctx.fps);
         if let Some(loading) = &mut self.loading {
             loading.shown = true;

@@ -276,6 +276,10 @@ impl Page for TrainPage {
         "train"
     }
 
+    fn mark(&self) -> usize {
+        self.selected
+    }
+
     fn dim(&self) -> i32 {
         90
     }

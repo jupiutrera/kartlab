@@ -1,31 +1,36 @@
 //! One version driving. Left and right (or the wheel, or a click on the bar) change it.
 
+use std::sync::Arc;
+
+use kart_render::CANVAS_H;
 use kart_render::camera::CameraKind;
+use kart_render::font::LINE;
 use kart_render::hud::HudInfo;
 use kart_render::rect::Rect;
 use kart_render::surface::Surface;
 use kart_render::ui::{self, Text, rgb};
-use kart_render::{CANVAS_H, CANVAS_W};
 
 use super::scene::{Scene, Shared, Shot, short_label};
 use crate::app::Key;
 use crate::panels::overlays::{chart_panel, version_name};
-use crate::play::drivers::PolicyDriver;
+use crate::play::drivers::{Event, PolicyDriver};
+use crate::play::sabotage::Trick;
 use crate::play::versions::Pick;
+use crate::sound::Cue;
 
 /// Versions past this share of the training get the chase camera.
 const CHASE_FROM: f64 = 0.15;
 /// Versions skipped by Page Up and Page Down.
 const JUMP: isize = 10;
-const BAR_WIDTH: i32 = 150;
 const PLATE_HEIGHT: i32 = 34;
-/// Where the bar of versions takes clicks.
-pub const BAR: Rect = Rect::new(
-    (CANVAS_W - BAR_WIDTH) / 2,
-    CANVAS_H - 3 - PLATE_HEIGHT + 12,
-    BAR_WIDTH,
-    12,
-);
+/// Middle of the plate with the sabotage.
+const SABOTAGE_X: i32 = 141;
+
+/// Where the bar of versions takes clicks. The brain panel leaves it less room.
+pub fn bar(brain: bool) -> Rect {
+    let (x, width) = if brain { (111, 126) } else { (85, 150) };
+    Rect::new(x, CANVAS_H - 3 - PLATE_HEIGHT + 12, width, 12)
+}
 
 pub struct Watch {
     /// The version chosen, by its place in the list.
@@ -65,11 +70,67 @@ impl Watch {
         self.index = index.clamp(0, last as isize) as usize;
     }
 
+    /// Another kart on the road. The sabotage goes on, unless the track is another one.
+    fn replace(&mut self, mut next: Option<PolicyDriver>) {
+        if let (Some(last), Some(next)) = (&self.driver, &mut next)
+            && Arc::ptr_eq(&last.racer().track, &next.racer().track)
+        {
+            next.set_tracking(last.tracking());
+            next.sabotage = last.sabotage.clone();
+        }
+        self.driver = next;
+    }
+
+    /// 4 to 7 spoil a sense of the AI and 0 gives them all back, with the brain panel open.
+    fn sabotage(&mut self, key: char, shared: &mut Shared) -> bool {
+        let trick = Trick::ALL.into_iter().find(|trick| trick.key() == key);
+        if trick.is_none() && key != '0' {
+            return false;
+        }
+        match &mut self.driver {
+            _ if !shared.brain => shared.notify("Pulsa B para sabotear a la IA"),
+            Some(driver) => match trick {
+                Some(trick) => driver.sabotage.toggle(trick),
+                None => driver.sabotage.clear(),
+            },
+            None => {}
+        }
+        true
+    }
+
+    /// What is being done to the AI, at the top.
+    fn draw_sabotage(&self, canvas: &mut Surface, shared: &mut Shared) {
+        let Some(driver) = &self.driver else {
+            return;
+        };
+        let mut lines: Vec<(&str, u8)> = driver
+            .sabotage
+            .active()
+            .map(|trick| (trick.label(), ui::ORANGE))
+            .collect();
+        if lines.is_empty() {
+            return;
+        }
+        lines.push(("0 quitar", ui::STONE_LIGHT));
+        let width = lines.iter().map(|(text, _)| ui::measure(text)).max();
+        let width = width.unwrap_or(0) + 12;
+        let height = lines.len() as i32 * LINE + 6;
+        // Between the clock and the mode panel.
+        let plate = Rect::new(SABOTAGE_X - width / 2, 3, width, height);
+        ui::plate(canvas, shared.game.hud.reserve(plate), ui::NAVY);
+        for (row, (text, ink)) in (0..).zip(lines) {
+            Text::new(text)
+                .ink(ink)
+                .center()
+                .draw(canvas, SABOTAGE_X, plate.y + 4 + row * LINE);
+        }
+    }
+
     fn install(&mut self, steps: u64, shared: &mut Shared) {
         let Ok(version) = shared.library.load(Pick::Steps(steps)) else {
             return;
         };
-        self.driver = shared.driver(version, 0);
+        self.replace(shared.driver(version, 0));
         shared.game.reset_cameras();
         // The neighbours too, so that stepping through the versions is instant.
         let all = shared.library.steps().to_vec();
@@ -85,8 +146,9 @@ impl Watch {
     fn draw_bar(&self, canvas: &mut Surface, shared: &mut Shared) {
         let steps = shared.library.steps();
         let count = steps.len();
-        let (x, y) = (BAR.x, CANVAS_H - 3 - PLATE_HEIGHT);
-        let plate = Rect::new(x - 5, y, BAR_WIDTH + 10, PLATE_HEIGHT);
+        let bar = bar(shared.brain);
+        let (x, y) = (bar.x, CANVAS_H - 3 - PLATE_HEIGHT);
+        let plate = Rect::new(x - 5, y, bar.w + 10, PLATE_HEIGHT);
         ui::plate(canvas, shared.game.hud.reserve(plate), ui::SLATE);
         let text = format!(
             "{} / {count}  {}",
@@ -96,11 +158,10 @@ impl Watch {
         Text::new(&text)
             .ink(ui::WHITE)
             .center()
-            .draw(canvas, CANVAS_W / 2, y + 4);
+            .draw(canvas, bar.center_x(), y + 4);
         let (bar_y, bar_h) = (y + 14, 8);
         let span = count.saturating_sub(1).max(1) as f64;
-        let tick =
-            |i: usize| x + (i as f64 / span * f64::from(BAR_WIDTH - 2)).round_ties_even() as i32;
+        let tick = |i: usize| x + (i as f64 / span * f64::from(bar.w - 2)).round_ties_even() as i32;
         for (i, &version) in steps.iter().enumerate() {
             let lit = shared.library.is_loaded(version);
             let ink = if lit { ui::STONE_LIGHT } else { ui::STONE };
@@ -122,7 +183,7 @@ impl Watch {
         Text::new(&short_label(steps[count - 1]))
             .ink(ui::STONE_LIGHT)
             .right()
-            .draw(canvas, x + BAR_WIDTH, y + 26);
+            .draw(canvas, bar.right(), y + 26);
     }
 }
 
@@ -173,9 +234,11 @@ impl Scene for Watch {
         self.install(want, shared);
     }
 
-    fn step(&mut self, _shared: &mut Shared) -> bool {
-        if let Some(driver) = &mut self.driver {
-            driver.step();
+    fn step(&mut self, shared: &mut Shared) -> bool {
+        if let Some(driver) = &mut self.driver
+            && driver.step() == Some(Event::Lap)
+        {
+            shared.cues.push(Cue::Lap);
         }
         false
     }
@@ -183,8 +246,9 @@ impl Scene for Watch {
     fn restart(&mut self, shared: &mut Shared) {
         self.swapping = false;
         self.broken = None;
-        if let Some(driver) = self.driver.take() {
-            self.driver = shared.driver(driver.version, 0);
+        if let Some(driver) = &self.driver {
+            let next = shared.driver(driver.version.clone(), 0);
+            self.replace(next);
         }
     }
 
@@ -228,6 +292,7 @@ impl Scene for Watch {
             );
         }
         self.draw_bar(canvas, shared);
+        self.draw_sabotage(canvas, shared);
     }
 
     fn key(&mut self, key: Key, shared: &mut Shared) -> bool {
@@ -239,6 +304,7 @@ impl Scene for Watch {
             Key::PageUp => here - JUMP,
             Key::Home => 0,
             Key::End => isize::MAX,
+            Key::Char(key) => return self.sabotage(key, shared),
             _ => return false,
         };
         self.select(to, shared);
@@ -250,8 +316,9 @@ impl Scene for Watch {
     }
 
     fn click(&mut self, (x, y): (i32, i32), shared: &mut Shared) {
-        if (BAR.x..BAR.right()).contains(&x) && (BAR.y..BAR.bottom()).contains(&y) {
-            let fraction = f64::from(x - BAR.x) / f64::from(BAR.w - 1);
+        let bar = bar(shared.brain);
+        if (bar.x..bar.right()).contains(&x) && (bar.y..bar.bottom()).contains(&y) {
+            let fraction = f64::from(x - bar.x) / f64::from(bar.w - 1);
             let last = shared.library.steps().len() - 1;
             self.select((fraction * last as f64).round_ties_even() as isize, shared);
         }

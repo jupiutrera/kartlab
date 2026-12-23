@@ -241,6 +241,9 @@ pub struct HumanRace {
     pub autopilot_on: bool,
     /// `(steer, throttle)` applied to the player's kart in the last step.
     pub controls: (f64, f64),
+    /// How fast the player ran into another kart, or the other way round, in the last step
+    /// (m/s).
+    pub struck: Option<f64>,
     pilot: Autopilot,
     /// How far behind the line the player started.
     origin: f64,
@@ -306,6 +309,7 @@ impl HumanRace {
             drift: DriftState::default(),
             autopilot_on: false,
             controls: (0.0, 0.0),
+            struck: None,
             origin: -s,
         })
     }
@@ -363,6 +367,7 @@ impl HumanRace {
         for driver in &mut self.drivers {
             driver.step();
         }
+        self.struck = None;
         if self.options.collisions && !self.me().finished() && self.ended_at.is_none() {
             self.bump(self.time());
         }
@@ -388,6 +393,8 @@ impl HumanRace {
             let Some(contact) = resolve(&mine, &theirs, state, t, DT) else {
                 continue;
             };
+            let (dvx, dvy) = (mine.kart.vx - theirs.kart.vx, mine.kart.vy - theirs.kart.vy);
+            self.struck = Some(self.struck.unwrap_or(0.0).max(dvx.hypot(dvy)));
             let [dx, dy] = contact.push_human;
             self.human.displace(dx, dy);
             let [dx, dy] = contact.push_ai;

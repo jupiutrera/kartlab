@@ -53,8 +53,6 @@ const RIVAL_RAMPS: [usize; 2] = [3, 4];
 const LABEL_MIN_GAP: f64 = 5.0;
 /// The ghosts in the view from above: the record and the AI.
 const GHOST_INKS: [u8; 2] = [47, 41];
-/// A blow against a wall sounds again after this many steps away from it.
-const WALL_QUIET: u64 = 15;
 /// How long a message stays in the view from above (s).
 const MESSAGE_SECONDS: f64 = 4.0;
 /// Usual height of the big lettering in the view from above, below its panels.
@@ -191,8 +189,7 @@ pub struct DriveScreen {
     best: Option<Record>,
     /// The medal just won, and the step it was won on.
     medal: Option<(Medal, u64)>,
-    /// The last step that scraped a wall.
-    wall_step: Option<u64>,
+    wall: sound::Contact,
     /// The last message and since when; `None` until a frame shows it.
     message: Option<(String, Option<f64>)>,
     stepper: Stepper,
@@ -254,7 +251,7 @@ impl DriveScreen {
             recorder: LapRecorder::default(),
             best: None,
             medal: None,
-            wall_step: None,
+            wall: sound::Contact::default(),
             message: None,
             stepper: Stepper::default(),
             help: None,
@@ -424,7 +421,7 @@ impl DriveScreen {
         self.recorder.begin(&self.racer);
         self.best = None;
         self.medal = None;
-        self.wall_step = None;
+        self.wall = sound::Contact::default();
         self.drift.reset();
         self.session =
             (self.trial.is_some() && self.options.race_format).then(TrialSession::default);
@@ -602,7 +599,9 @@ impl DriveScreen {
     fn physics_step(&mut self, input: &Input, sound: &mut Sound) {
         let mut finished = false;
         if let Some(session) = &mut self.session {
-            sound.countdown(session.frame, COUNTDOWN_FRAMES);
+            if let Some(beep) = sound::countdown(session.frame, COUNTDOWN_FRAMES) {
+                sound.play(beep);
+            }
             match session.advance() {
                 State::Countdown => {
                     self.controls = (0.0, 0.0);
@@ -637,13 +636,8 @@ impl DriveScreen {
             self.racer.step(steer, throttle);
         }
         self.steps += 1;
-        if self.racer.wall_hit {
-            // Scraping along a wall is one blow.
-            let since = self.wall_step.map(|step| self.steps - step);
-            if since.is_none_or(|since| since > WALL_QUIET) {
-                sound.play(Cue::Wall(sound::speed_of(&self.racer)));
-            }
-            self.wall_step = Some(self.steps);
+        if self.racer.wall_hit && self.wall.is_blow(self.steps) {
+            sound.play(Cue::Wall(sound::speed_of(&self.racer)));
         }
         if !finished {
             self.follow_laps(sound);

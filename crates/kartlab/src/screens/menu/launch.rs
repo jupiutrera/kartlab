@@ -15,7 +15,6 @@ use super::tracks::{self, NEW};
 use crate::app::Context;
 use crate::editor::{EditorApp, EditorOptions, new_track};
 use crate::play::standings::{RaceOptions, difficulty_of};
-use crate::play::versions::best_generalist_run;
 use crate::screens::drive::{DriveOptions, DriveScreen};
 use crate::screens::live::{LiveOptions, LiveScreen};
 use crate::screens::viewer::{Mode, ViewerOptions, ViewerScreen};
@@ -86,6 +85,7 @@ fn drive_options(hub: &mut Hub, flow: &Flow, time_trial: bool) -> Result<DriveOp
         time_trial,
         camera: camera(hub).unwrap_or(CameraKind::Chase),
         variant: hub.settings.light,
+        rival: hub.opponent(),
         ..DriveOptions::new(track)
     })
 }
@@ -101,8 +101,7 @@ fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOption
     let versus = mode == Mode::Versus;
     // Against the player, the run chosen in the options; else the best one over all circuits.
     let run = if versus {
-        hub.chosen_run()
-            .or_else(|| best_generalist_run(&hub.paths.runs()))
+        hub.opponent()
     } else {
         hub.current_run()
     };

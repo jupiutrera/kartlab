@@ -31,7 +31,9 @@ use crate::app::{Activity, Context, Event, Key, MouseButton};
 use crate::paths::Paths;
 use crate::play::settings::Settings;
 use crate::play::training::TrainingJob;
+use crate::sound::Cue;
 use backdrop::Backdrop;
+use dialog::Dialog;
 use entries::{ENTRIES, Step};
 use hub::{Hub, Nav};
 use widgets::{Page, W};
@@ -207,8 +209,15 @@ impl MenuScreen {
         }
     }
 
-    fn follow(&mut self, ctx: &mut Context) {
+    /// Go where the page wants. What is heard of it.
+    fn follow(&mut self, ctx: &mut Context) -> Option<Cue> {
+        let mut heard = None;
         while let Some(nav) = self.hub.nav.take() {
+            heard = match nav {
+                Nav::Back => Some(Cue::Back),
+                Nav::Advance | Nav::Open(_) => Some(Cue::Accept),
+                Nav::Leave | Nav::Quit => None,
+            };
             match nav {
                 Nav::Back => match &mut self.hub.flow {
                     Some(flow) if flow.index > 0 => {
@@ -228,6 +237,7 @@ impl MenuScreen {
                 Nav::Quit => ctx.quit(),
             }
         }
+        heard
     }
 
     fn open_entry(&mut self, index: usize, ctx: &mut Context) {
@@ -288,9 +298,35 @@ impl MenuScreen {
         }
     }
 
+    /// F9 too.
+    fn notice_sound(&mut self, ctx: &Context) {
+        if ctx.sound.is_on() != self.hub.sound {
+            self.hub.sound = ctx.sound.is_on();
+            self.hub.settings.sound = ctx.sound.is_on();
+            self.hub.save_settings();
+        }
+    }
+
     fn apply_window(&self, ctx: &mut Context) {
         ctx.window.scale = self.hub.scale;
         ctx.window.fullscreen = self.hub.fullscreen;
+    }
+
+    fn apply_sound(&self, ctx: &mut Context) {
+        let volume = self.hub.settings.sound_volume;
+        if (ctx.sound.is_on(), ctx.sound.volume()) != (self.hub.sound, volume) {
+            ctx.sound.set(self.hub.sound, volume);
+        }
+    }
+
+    /// What is marked, on the page and in the message over it.
+    fn marks(&self) -> (usize, Option<usize>) {
+        let page = self
+            .page
+            .as_ref()
+            .map_or(&self.list as &dyn Page, |page| &**page);
+        let dialog = self.hub.dialog.as_ref();
+        (page.mark(), dialog.map(Dialog::mark))
     }
 
     // -- drawing --------------------------------------------------------------------------
@@ -350,6 +386,7 @@ impl Activity for MenuScreen {
     fn opened(&mut self, ctx: &mut Context) {
         ctx.window.title = TITLE.to_owned();
         self.apply_window(ctx);
+        self.hub.sound = ctx.sound.is_on();
         // A trainer launched by an earlier session and still running is ours again.
         self.hub.job = TrainingJob::adopt(&self.hub.folders(), SystemTime::now());
         self.hub.invalidate();
@@ -376,15 +413,23 @@ impl Activity for MenuScreen {
 
     fn event(&mut self, event: &Event, ctx: &mut Context) {
         self.notice_fullscreen(ctx);
+        self.notice_sound(ctx);
         if self.hub.pending.is_some() {
             return; // something is loading: input waits
         }
+        let (marks, settings) = (self.marks(), self.hub.settings.clone());
+        let mut answered = None;
         if let Event::MouseMove(pos) = *event {
             self.hub.mouse = pos;
         }
         if let Some(dialog) = &mut self.hub.dialog {
             if let Some(answer) = dialog.event(event) {
                 self.hub.dialog = None;
+                answered = Some(if answer.is_some() {
+                    Cue::Accept
+                } else {
+                    Cue::Back
+                });
                 if let Some(action) = answer {
                     self.hub.act(action);
                 }
@@ -404,12 +449,24 @@ impl Activity for MenuScreen {
                 _ => {}
             }
         }
-        self.follow(ctx);
+        let heard = self.follow(ctx).or(answered).or_else(|| {
+            let now = self.marks();
+            if self.hub.pending.is_some() || now.1.is_some() && marks.1.is_none() {
+                Some(Cue::Accept) // a button of the page
+            } else {
+                (now != marks || self.hub.settings != settings).then_some(Cue::Move)
+            }
+        });
         self.apply_window(ctx);
+        self.apply_sound(ctx);
+        if let Some(cue) = heard {
+            ctx.sound.play(cue);
+        }
     }
 
     fn frame(&mut self, canvas: &mut Surface, ctx: &mut Context) {
         self.notice_fullscreen(ctx);
+        self.notice_sound(ctx);
         self.hub.t += ctx.dt;
         self.frames += 1;
         if self.hub.update() {

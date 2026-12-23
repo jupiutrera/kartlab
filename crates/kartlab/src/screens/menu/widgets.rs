@@ -17,6 +17,9 @@ pub const HINT_Y: i32 = 171;
 pub trait Page {
     fn name(&self) -> &'static str;
 
+    /// Which of its lines, cards or colours is marked: when it changes, it is heard.
+    fn mark(&self) -> usize;
+
     /// What is chosen, on a picker.
     fn chosen(&self) -> Option<&str> {
         None

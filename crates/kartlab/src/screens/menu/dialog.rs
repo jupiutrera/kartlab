@@ -103,6 +103,11 @@ impl Dialog {
         (&self.title, &self.text)
     }
 
+    /// Which of its buttons is marked.
+    pub fn mark(&self) -> usize {
+        self.selected
+    }
+
     /// `Some` when the box closes, with what there is to do.
     pub fn event(&mut self, event: &Event) -> Option<Option<Act>> {
         match *event {

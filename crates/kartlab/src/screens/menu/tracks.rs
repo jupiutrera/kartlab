@@ -422,6 +422,10 @@ impl Page for TrackPage {
         "track"
     }
 
+    fn mark(&self) -> usize {
+        self.selected
+    }
+
     fn chosen(&self) -> Option<&str> {
         self.cards.get(self.selected).map(|card| card.key.as_str())
     }

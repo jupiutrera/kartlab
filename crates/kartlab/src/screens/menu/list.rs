@@ -120,6 +120,10 @@ impl Page for List {
         "menu"
     }
 
+    fn mark(&self) -> usize {
+        self.selected
+    }
+
     fn enter(&mut self, hub: &Hub) {
         self.opened_at = hub.t;
     }

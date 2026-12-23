@@ -74,16 +74,6 @@ impl Sound {
         self.order(Order::Play(cue));
     }
 
-    /// The beeps of a countdown of `total` steps, from its step number `frame`: one every
-    /// second and another one at the end.
-    pub fn countdown(&mut self, frame: u32, total: u32) {
-        if frame == total {
-            self.play(Cue::Go);
-        } else if frame < total && (total - frame).is_multiple_of(60) {
-            self.play(Cue::Count);
-        }
-    }
-
     /// How the followed kart goes in this frame.
     pub fn ride(&mut self, ride: Ride) {
         self.next_ride = ride;
@@ -107,6 +97,33 @@ impl Sound {
         if let Some(speaker) = &self.speaker {
             speaker.send(order);
         }
+    }
+}
+
+/// The beep of step number `frame` of a countdown of `total` steps: one every second and another
+/// one at the end.
+pub fn countdown(frame: u32, total: u32) -> Option<Cue> {
+    match total.checked_sub(frame)? {
+        0 => Some(Cue::Go),
+        left => left.is_multiple_of(60).then_some(Cue::Count),
+    }
+}
+
+/// Contact with a wall or with another kart. It goes on for many steps and it is one blow, not
+/// one on every step.
+#[derive(Clone, Debug, Default)]
+pub struct Contact {
+    last: Option<u64>,
+}
+
+impl Contact {
+    /// Steps without touching anything after which the next touch is another blow.
+    const QUIET: u64 = 15;
+
+    /// There is contact in step number `step`: whether it is a new blow.
+    pub fn is_blow(&mut self, step: u64) -> bool {
+        let last = self.last.replace(step);
+        last.is_none_or(|last| step - last > Self::QUIET)
     }
 }
 

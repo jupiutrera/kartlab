@@ -15,13 +15,51 @@ use crate::panels::racehud::{self, Results};
 use crate::play::Banner;
 use crate::play::drivers::PolicyDriver;
 use crate::play::session::COUNTDOWN_FRAMES;
-use crate::play::standings::{HumanRace, classify};
+use crate::play::standings::{Controls, HumanRace, classify};
+use crate::sound::{self, Contact, Cue, Ride};
+
+/// A bump at this speed (m/s) is as loud as they get.
+const HARD_BUMP: f64 = 8.0;
 
 #[derive(Default)]
 pub struct Versus {
     /// `None` until the AI has been loaded.
     pub race: Option<HumanRace>,
     failed: bool,
+    /// The player against a wall, and against another kart.
+    wall: Contact,
+    kart: Contact,
+}
+
+impl Versus {
+    /// One step of the race, and what is heard of it.
+    fn advance(&mut self, input: Controls, cues: &mut Vec<Cue>) {
+        let Some(race) = &mut self.race else {
+            return;
+        };
+        cues.extend(sound::countdown(race.frame, COUNTDOWN_FRAMES));
+        let (laps, pushes) = (race.me().laps_done(), race.drift.push_id);
+        let charge = race.drift.charge();
+        race.step(input);
+        let step = u64::from(race.steps);
+        if race.drift.push_id != pushes {
+            cues.push(Cue::Boost(charge as f32));
+        }
+        if race.human.wall_hit && self.wall.is_blow(step) {
+            cues.push(Cue::Wall(sound::speed_of(&race.human)));
+        }
+        if let Some(speed) = race.struck.filter(|_| self.kart.is_blow(step)) {
+            cues.push(Cue::Bump((speed / HARD_BUMP).min(1.0) as f32));
+        }
+        let (me, all) = (race.me(), race.options.laps);
+        if me.laps_done() > laps && laps < all {
+            cues.push(match all - me.laps_done().min(all) {
+                0 => Cue::Finish,
+                1 => Cue::LastLap,
+                _ => Cue::Lap,
+            });
+        }
+    }
 }
 
 impl Scene for Versus {
@@ -47,9 +85,7 @@ impl Scene for Versus {
     }
 
     fn step(&mut self, shared: &mut Shared) -> bool {
-        if let Some(race) = &mut self.race {
-            race.step(shared.controls);
-        }
+        self.advance(shared.controls, &mut shared.cues);
         false
     }
 
@@ -221,6 +257,12 @@ impl Scene for Versus {
     fn drivers(&mut self) -> (&mut [PolicyDriver], usize) {
         let drivers = self.race.as_mut().map(|race| race.drivers.as_mut_slice());
         (drivers.unwrap_or_default(), 0)
+    }
+
+    fn ride(&mut self) -> Option<Ride> {
+        let race = self.race.as_ref()?;
+        let sweep = race.manual().then_some(&race.drift);
+        Some(sound::ride_of(&race.human, race.controls.1, sweep))
     }
 
     fn brain_side(&self) -> Side {

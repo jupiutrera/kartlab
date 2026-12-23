@@ -14,6 +14,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use kart_core::rng::Rng;
 use kart_render::palette::{KART_RAMPS, rgb};
+use kart_render::rect::Rect;
 use kart_render::surface::Surface;
 use kart_train::policy::{Policy, SavedPolicy};
 use kart_train::run::RunPaths;
@@ -21,6 +22,7 @@ use kartlab::app::{Activity, Context, Event, Key, MouseButton, Stage};
 use kartlab::paths::Paths;
 use kartlab::play::training::hold_lock;
 use kartlab::screens::menu::{MenuOptions, MenuScreen};
+use kartlab::sound::{Cue, Sound};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_kartlab");
 
@@ -217,7 +219,14 @@ fn follow(name: &str) {
         let number = |i: usize| step[i].as_i64().unwrap() as i32;
         match text(0) {
             "frames" => menu.frames(number(1) as usize),
-            "snap" => pictures.push(menu.canvas.clone()),
+            "snap" => {
+                pictures.push(menu.canvas.clone());
+                if name == "options" && pictures.len() == 4 {
+                    // From the last row of Python over the two new ones.
+                    menu.event(&Event::KeyDown(Key::Down));
+                    menu.event(&Event::KeyDown(Key::Down));
+                }
+            }
             "key" => {
                 let key = key_named(text(1));
                 menu.event(&Event::KeyDown(key));
@@ -235,7 +244,9 @@ fn follow(name: &str) {
             other => panic!("unknown step {other}"),
         }
     }
-    sheet::assert_strip(&pictures, &format!("menu_{name}.png"));
+    // The rows of the sound are new.
+    let hole = (name == "options").then_some(Rect::new(30, 111, 260, 28));
+    sheet::assert_strip_around(&pictures, &format!("menu_{name}.png"), hole);
 }
 
 macro_rules! pictures {
@@ -676,6 +687,76 @@ fn options_change_the_window_at_once_and_are_saved() {
             .read("settings.json")
             .contains(r#""camera": "broadcast""#)
     );
+}
+
+#[test]
+fn the_sound_and_its_volume_are_options_and_so_is_f9() {
+    let folder = Folder::new("sound");
+    let mut menu = menu(&folder);
+    let saved = |wanted: &str| {
+        let text = folder.read("settings.json");
+        assert!(text.contains(wanted), "{wanted} in {text}");
+    };
+    open(&mut menu, "opciones");
+    menu.keys(&[Key::Up, Key::Right]);
+    saved(r#""sound_volume": 6"#);
+    assert_eq!(menu.ctx.sound.volume(), 6);
+    menu.keys(&[Key::Left; 8]);
+    assert_eq!(menu.ctx.sound.volume(), 0);
+    menu.keys(&[Key::Right; 12]);
+    assert_eq!(menu.ctx.sound.volume(), 10);
+    menu.keys(&[Key::Up, Key::Enter]);
+    saved(r#""sound": false"#);
+    assert!(!menu.ctx.sound.is_on());
+    menu.keys(&[Key::F(9)]);
+    saved(r#""sound": true"#);
+    assert!(menu.ctx.sound.is_on());
+}
+
+#[test]
+fn a_session_without_sound_is_not_a_setting() {
+    let folder = Folder::new("mute");
+    folder.write("settings.json", r#"{"sound": true, "sound_volume": 3}"#);
+    let mut sound = Sound::silent();
+    sound.set(false, 3); // --mute
+    let options = MenuOptions {
+        backdrop: false,
+        ..MenuOptions::default()
+    };
+    let menu = MenuScreen::new(Paths::new(&folder.0), options);
+    let mut stage = Stage::with_sound(Box::new(menu), false, sound);
+    let to_the_options = [Key::End, Key::Up, Key::Enter, Key::Down, Key::Down];
+    for key in to_the_options.into_iter().chain([Key::Right]) {
+        stage.press(key);
+    }
+    assert!(!stage.ctx.sound.is_on());
+    let saved = folder.read("settings.json");
+    assert!(saved.contains(r#""light": "sunset""#), "{saved}");
+    assert!(saved.contains(r#""sound": true"#), "{saved}");
+}
+
+#[test]
+fn the_menu_is_heard() {
+    let folder = Folder::new("heard");
+    let mut menu = menu(&folder);
+    menu.keys(&[
+        Key::Down,
+        Key::Enter,
+        Key::Right,
+        Key::Enter,
+        Key::Escape,
+        Key::Char('z'),
+    ]);
+    let heard = std::mem::take(&mut menu.ctx.sound.heard);
+    let wanted = [Cue::Move, Cue::Accept, Cue::Move, Cue::Accept, Cue::Back];
+    assert_eq!(heard, wanted);
+    // Without a run the AI entries answer with a message, and any key closes it.
+    menu.keys(&[Key::Escape, Key::Home, Key::Enter]);
+    assert!(menu.message().is_some());
+    menu.press(Key::Enter);
+    let wanted = [Cue::Back, Cue::Move, Cue::Accept, Cue::Back];
+    assert_eq!(menu.ctx.sound.heard, wanted);
+    assert!(!menu.ctx.sound.current_ride().engine);
 }
 
 #[test]

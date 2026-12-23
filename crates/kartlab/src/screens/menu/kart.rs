@@ -73,6 +73,10 @@ impl Page for KartPage {
         "kart"
     }
 
+    fn mark(&self) -> usize {
+        self.selected
+    }
+
     fn chosen(&self) -> Option<&str> {
         Some(KART_COLOR_NAMES[self.selected])
     }

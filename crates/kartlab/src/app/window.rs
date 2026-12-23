@@ -39,13 +39,12 @@ pub struct Setup {
 pub fn run(first: Box<dyn Activity>, setup: Setup) -> Result<(), String> {
     let failed = |error: &dyn std::fmt::Display| format!("No se puede abrir la ventana: {error}");
     let events = EventLoop::new().map_err(|error| failed(&error))?;
-    let mut stage = Stage::new(first, true);
+    let mut stage = Stage::with_sound(first, true, setup.sound);
     let title = std::mem::take(&mut stage.ctx.window.title);
     stage.ctx.window = WindowState {
         title,
         ..setup.window
     };
-    stage.ctx.sound = setup.sound;
     stage.captures = Some(setup.captures);
     let mut host = Host {
         stage,

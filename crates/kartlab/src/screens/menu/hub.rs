@@ -14,6 +14,7 @@ use crate::paths::Paths;
 use crate::play::runs::checkpoints;
 use crate::play::settings::Settings;
 use crate::play::training::{Folders, TrainingJob, live_run};
+use crate::play::versions::best_generalist_run;
 
 /// How long what was read from `runs/` is trusted (s).
 const CACHE_SECONDS: f64 = 2.0;
@@ -71,6 +72,8 @@ pub struct Hub {
     /// changes them.
     pub scale: Option<u32>,
     pub fullscreen: bool,
+    /// Whether there is sound in this session: `--mute` is not a setting.
+    pub sound: bool,
     pub dialog: Option<Dialog>,
     pub nav: Option<Nav>,
     pub flow: Option<Flow>,
@@ -92,6 +95,7 @@ impl Hub {
         Self {
             scale: options.scale.or(settings.scale),
             fullscreen: options.fullscreen || settings.fullscreen,
+            sound: settings.sound,
             settings,
             paths,
             trainer: options.trainer,
@@ -176,6 +180,12 @@ impl Hub {
     /// The run the AI modes show: the chosen one, else the latest.
     pub fn current_run(&mut self) -> Option<RunPaths> {
         self.chosen_run().or_else(|| self.runs().first().cloned())
+    }
+
+    /// The run that races against the player: the chosen one, else the best over all circuits.
+    pub fn opponent(&mut self) -> Option<RunPaths> {
+        self.chosen_run()
+            .or_else(|| best_generalist_run(&self.paths.runs()))
     }
 
     pub fn disabled_reason(&mut self, entry: &Entry) -> Option<&'static str> {
