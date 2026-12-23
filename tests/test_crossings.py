@@ -72,6 +72,10 @@ def problems(spec: TrackSpec) -> str:
     return "\n".join(validate_spec(spec).problems)
 
 
+def codes(spec: TrackSpec) -> list[str]:
+    return [issue.code for issue in validate_spec(spec).issues]
+
+
 # -- the file format ---------------------------------------------------------------------
 
 
@@ -110,7 +114,7 @@ def test_crossings_need_format_2_and_format_2_needs_crossings():
     "bad", [5, "x", [[1]], [[1, "a"]], [[0, 0]] * 5, [[float("nan"), 0]]], ids=str
 )
 def test_malformed_crossings_are_reported(bad):
-    with pytest.raises(TrackFileError, match="cruce|crossings"):
+    with pytest.raises(TrackFileError, match="[Cc]ruce|crossings"):
         spec_from_dict({**spec_to_dict(EIGHT), "crossings": bad})
 
 
@@ -130,23 +134,22 @@ def test_the_figure_eight_is_valid_and_has_one_clean_crossing(eight, crossing):
 
 def test_a_crossing_must_be_declared():
     undeclared = replace(EIGHT, crossings=())
-    assert "se cruza a sí mismo" in problems(undeclared)  # the format 1 rule, unchanged
+    assert codes(undeclared) == ["polygon_cross"]  # the format 1 rule, unchanged
     # Declared far from the real one: both the declaration and the real crossing are errors.
     elsewhere = replace(EIGHT, crossings=((100.0, 100.0),))
-    text = problems(elsewhere)
-    assert "no existe" in text and "no está declarado" in text
+    assert {"crossing_missing", "crossing_undeclared"} <= set(codes(elsewhere))
 
 
 def test_an_enormous_track_with_crossings_is_rejected_before_the_quadratic_checks():
     huge = replace(EIGHT, corners=tuple((x * 8.0, y * 8.0, 45.0) for x, y, _ in EIGHT.corners))
     report = validate_spec(huge)
-    assert not report.ok and "longitud" in "\n".join(report.problems)
+    assert not report.ok and "Longitud" in "\n".join(report.problems)
 
 
 def test_a_declared_crossing_must_exist():
     corners = EIGHT.corners[:1] + ((300.0, 0.0, 40.0), (150.0, 200.0, 40.0))
     plain = replace(EIGHT, corners=corners, start=None)
-    assert "no existe" in problems(plain)
+    assert "crossing_missing" in codes(plain)
 
 
 def test_an_oblique_crossing_is_rejected():
@@ -162,19 +165,19 @@ def test_an_oblique_crossing_is_rejected():
         0,
         ((0.0, 0.0),),
     )
-    assert "demasiado oblicuo" in problems(spec)
+    assert "crossing_oblique" in codes(spec)
 
 
 def test_a_crossing_next_to_a_corner_is_rejected():
     # Same design, one corner pulled in so its fillet starts almost at the crossing.
     corners = ((-60.0, -60.0, 45.0), *EIGHT.corners[1:])
-    assert "demasiado cerca de una curva" in problems(replace(EIGHT, corners=corners))
+    assert "crossing_curve" in codes(replace(EIGHT, corners=corners))
 
 
 def test_a_crossing_on_the_start_line_is_rejected(eight, crossing):
     rolled = np.roll(eight.points, -crossing.index_a, axis=0)
-    text = "\n".join(check_centerline(rolled, eight.width, EIGHT.crossings).problems)
-    assert "línea de meta" in text
+    report = check_centerline(rolled, eight.width, EIGHT.crossings)
+    assert "crossing_start" in [issue.code for issue in report.issues]
 
 
 def test_the_build_keeps_the_start_away_from_the_crossing(eight):
@@ -211,14 +214,14 @@ def test_without_start_the_line_is_still_placed_automatically(crossing):
 
 
 def test_a_bad_start_is_rejected(eight):
-    assert "no está sobre el circuito" in problems(replace(EIGHT, start=(0.0, 300.0)))
+    assert codes(replace(EIGHT, start=(0.0, 300.0))) == ["start_off_track"]
     huge = problems(replace(EIGHT, start=(1e308, 1e308)))
-    assert "no está sobre el circuito" in huge and len(huge) < 200  # no 300-digit distances
+    assert "más de 10000 m" in huge and len(huge) < 200  # no 300-digit distances
     bend = np.argmax(np.abs(eight.curvature))
     corner = tuple(float(v) for v in eight.points[bend])
-    assert "está en una curva" in problems(replace(EIGHT, start=corner))
+    assert codes(replace(EIGHT, start=corner)) == ["start_in_curve"]
     near = (eight.crossings[0].x, eight.crossings[0].y)
-    assert "línea de meta" in problems(replace(EIGHT, start=near))
+    assert "crossing_start" in codes(replace(EIGHT, start=near))
 
 
 def test_start_is_part_of_format_2_only(tmp_path):
@@ -494,3 +497,9 @@ def test_the_reward_through_the_crossing_is_plain_progress(eight, crossing):
 
 def test_crossing_dataclass_is_plain_data(crossing):
     assert isinstance(crossing, Crossing) and crossing.index_a < crossing.index_b
+
+
+def test_a_point_in_a_message_has_no_negative_zero():
+    spec = replace(EIGHT, crossings=(*EIGHT.crossings, (-0.3, -300.4)))
+    (message,) = [p for p in validate_spec(spec).problems if "no existe" in p]
+    assert message.endswith("de (0, -300)"), message

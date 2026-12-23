@@ -113,6 +113,13 @@ def problems(spec: TrackSpec) -> str:
     return "\n".join(report.problems)
 
 
+def codes(spec: TrackSpec) -> list[str]:
+    """The structured problems' codes: what the editor reads instead of the text."""
+    report = validate_spec(spec)
+    assert not report.ok
+    return [issue.code for issue in report.issues]
+
+
 # -- format and round trip -------------------------------------------------------------
 
 
@@ -180,7 +187,7 @@ def good_dict() -> dict:
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"crossings": []}, "reservado"),
+        ({"crossings": []}, "no admite 'crossings'"),
         ({"surprise": 1}, "desconocidos"),
         ({"format": 2}, "no soportado"),
         ({"format": "1"}, "'format'"),
@@ -193,9 +200,9 @@ def good_dict() -> dict:
         ({"decoration_seed": -1}, "'decoration_seed'"),
         ({"decoration_seed": 1.5}, "'decoration_seed'"),
         ({"corners": "nope"}, "'corners'"),
-        ({"corners": [[0, 0]]}, "esquina 1"),
-        ({"corners": [[0, 0, "r"]]}, "esquina 1"),
-        ({"corners": [[0, 0, None]]}, "esquina 1"),
+        ({"corners": [[0, 0]]}, "Esquina 1"),
+        ({"corners": [[0, 0, "r"]]}, "Esquina 1"),
+        ({"corners": [[0, 0, None]]}, "Esquina 1"),
     ],
 )
 def test_structural_errors_are_reported(change, message):
@@ -218,10 +225,10 @@ def test_decoration_seed_is_optional():
     assert spec_from_dict(data).decoration_seed == 0
 
 
-def test_crossings_are_reserved_for_a_future_version():
+def test_crossings_need_the_second_format():
     with pytest.raises(TrackFileError) as error:
         spec_from_dict({**good_dict(), "crossings": [[0, 1]]})
-    assert "'crossings'" in str(error.value) and "futura" in str(error.value)
+    assert "'crossings'" in str(error.value) and "format': 2" in str(error.value)
 
 
 def test_a_json_array_is_not_a_track():
@@ -286,7 +293,7 @@ def test_a_good_design_is_valid():
 
 @pytest.mark.parametrize("width", [MIN_WIDTH - 0.5, 0.0, -3.0, 21.0, 60.0])
 def test_width_out_of_range_is_rejected(width):
-    assert "anchura" in problems(replace(GOOD, width=width))
+    assert codes(replace(GOOD, width=width)) == ["width_range"]
 
 
 def test_minimum_width_is_accepted():
@@ -296,13 +303,16 @@ def test_minimum_width_is_accepted():
 def test_corner_radius_below_the_kart_limit_is_rejected():
     corners = list(GOOD.corners)
     corners[2] = (400.0, 100.0, MIN_RADIUS - 1.0)
-    assert "esquina 3: radio" in problems(replace(GOOD, corners=tuple(corners)))
+    report = validate_spec(replace(GOOD, corners=tuple(corners)))
+    (issue,) = report.issues
+    assert issue.code == "corner_radius_min" and issue.corners == (2,)
+    assert issue.message.startswith("Esquina 3: radio")
 
 
 def test_radius_that_does_not_fit_between_neighbours_is_rejected():
     # A 90 degree corner on a 25 m edge cannot hold a 20 m arc and stays below the minimum.
     corners = [(0.0, 0.0, 30.0), (200.0, 0.0, 30.0), (200.0, 25.0, 20.0), (0.0, 25.0, 30.0)]
-    assert "no cabe" in problems(TrackSpec("Corto", 12.0, tuple(corners)))
+    assert "corner_radius_fit" in codes(TrackSpec("Corto", 12.0, tuple(corners)))
 
 
 def test_a_large_radius_is_shrunk_to_fit_like_in_the_generator():
@@ -321,7 +331,7 @@ def test_self_intersecting_polygon_is_rejected():
         12.0,
         ((0.0, 0.0, 20.0), (300.0, 300.0, 20.0), (300.0, 0.0, 20.0), (0.0, 300.0, 20.0)),
     )
-    assert "se cruza a sí mismo" in problems(bowtie)
+    assert codes(bowtie) == ["polygon_cross"]
 
 
 def test_figure_eight_is_rejected_until_crossings_exist():
@@ -335,35 +345,35 @@ def test_figure_eight_is_rejected_until_crossings_exist():
             (300.0, 150.0, 30.0),
         ),
     )
-    assert "se cruza a sí mismo" in problems(eight)
+    assert codes(eight) == ["polygon_cross"]
 
 
 def test_corners_too_close_are_rejected():
     corners = list(GOOD.corners)
     corners.insert(1, (3.0, 1.0, 20.0))
-    assert "separa más" in problems(replace(GOOD, corners=tuple(corners)))
+    assert "edge_short" in codes(replace(GOOD, corners=tuple(corners)))
 
 
 def test_duplicate_corner_is_rejected_without_crashing():
     corners = list(GOOD.corners)
     corners.insert(1, corners[0])
-    assert "separa más" in problems(replace(GOOD, corners=tuple(corners)))
+    assert "edge_short" in codes(replace(GOOD, corners=tuple(corners)))
 
 
 def test_too_few_or_too_many_corners_are_rejected():
-    assert "esquinas" in problems(replace(GOOD, corners=GOOD.corners[:2]))
-    assert "esquinas" in problems(replace(GOOD, corners=()))
+    assert "corner_count" in codes(replace(GOOD, corners=GOOD.corners[:2]))
+    assert "corner_count" in codes(replace(GOOD, corners=()))
     ring = tuple(
         (float(500 * np.cos(t)), float(500 * np.sin(t)), 30.0)
         for t in np.linspace(0, 2 * np.pi, 60, endpoint=False)
     )
-    assert "esquinas" in problems(replace(GOOD, corners=ring))
+    assert "corner_count" in codes(replace(GOOD, corners=ring))
 
 
 def test_coordinates_out_of_range_are_rejected():
     corners = list(GOOD.corners)
     corners[0] = (1e6, 0.0, 40.0)
-    assert "se sale" in problems(replace(GOOD, corners=tuple(corners)))
+    assert "corner_position" in codes(replace(GOOD, corners=tuple(corners)))
 
 
 def test_too_short_track_is_rejected():
@@ -372,7 +382,7 @@ def test_too_short_track_is_rejected():
         12.0,
         ((0.0, 0.0, 20.0), (100.0, 0.0, 20.0), (100.0, 100.0, 20.0), (0.0, 100.0, 20.0)),
     )
-    assert "longitud" in problems(square)
+    assert codes(square) == ["length_range"]
 
 
 def test_too_long_track_is_rejected():
@@ -381,35 +391,36 @@ def test_too_long_track_is_rejected():
         12.0,
         ((0.0, 0.0, 40.0), (1500.0, 0.0, 40.0), (1500.0, 1500.0, 40.0), (0.0, 1500.0, 40.0)),
     )
-    assert "longitud" in problems(big)
+    assert "length_range" in codes(big)
     assert MAX_LENGTH < 6000
 
 
 def test_two_sections_too_close_are_rejected_with_the_gap():
     message = problems(tongue(15.0))
-    assert "demasiado cerca" in message and "hierba" in message
+    assert codes(tongue(15.0)) == ["clearance"]
+    assert message.startswith("Dos tramos muy cerca") and "hierba" in message
     assert validate_spec(tongue(60.0)).ok
 
 
 def test_tight_centerline_is_rejected():
     assert all(c[2] >= MIN_RADIUS for c in TIGHT.corners)
-    assert "curva demasiado cerrada" in problems(TIGHT)
+    assert "tight_curve" in codes(TIGHT)
 
 
 def test_check_centerline_rejects_tight_curves_and_crossings():
     s = np.linspace(0, 2 * np.pi, 80, endpoint=False)
     circle = 12.7 * np.stack([np.cos(s), np.sin(s)], 1)  # radius 12.7 m, 1 m spacing
-    assert "curva demasiado cerrada" in "\n".join(check_centerline(circle, 8.0).problems)
+    assert "tight_curve" in [i.code for i in check_centerline(circle, 8.0).issues]
 
     s = 0.01 + np.linspace(0, 2 * np.pi, 600, endpoint=False)
     eight = np.stack([120 * np.sin(s), 60 * np.sin(2 * s)], 1)  # crosses itself in the middle
-    assert "se cruza" in "\n".join(check_centerline(eight, 12.0).problems)
+    assert "self_crossing" in [i.code for i in check_centerline(eight, 12.0).issues]
 
 
 def test_build_track_refuses_invalid_specs():
-    with pytest.raises(TrackFileError, match="demasiado cerca"):
+    with pytest.raises(TrackFileError, match="Dos tramos muy cerca"):
         build_track(tongue(15.0))
-    with pytest.raises(TrackFileError, match="anchura"):
+    with pytest.raises(TrackFileError, match="Anchura"):
         build_track(replace(GOOD, width=2.0))
 
 
@@ -417,8 +428,7 @@ def test_all_problems_are_listed_not_only_the_first():
     spec = replace(
         GOOD, width=2.0, corners=GOOD.corners[:1] + ((1.0, 1.0, 5.0),) + GOOD.corners[2:]
     )
-    text = problems(spec)
-    assert "anchura" in text and "radio" in text and "separa más" in text
+    assert {"width_range", "corner_radius_min", "edge_short"} <= set(codes(spec))
 
 
 # -- generated, showcase and shipped tracks pass ----------------------------------------
@@ -555,7 +565,7 @@ def test_cli_validate_exit_codes_and_messages(tmp_path, capsys):
     assert ok.value.code == 0
     assert "OK" in capsys.readouterr().out
 
-    for path, message in ((bad, "demasiado cerca"), (cut, "incompleto")):
+    for path, message in ((bad, "muy cerca"), (cut, "incompleto")):
         with pytest.raises(SystemExit) as fail:
             cli_main(["validate", str(good), str(path)])
         assert fail.value.code == 1
@@ -605,7 +615,7 @@ def test_evaluate_script_refuses_an_invalid_track_file(tmp_path):
     result = run_script("scripts/evaluate.py", "--track-file", str(path))
     assert result.returncode != 0
     assert "Traceback" not in result.stderr
-    assert "Circuito no válido" in result.stderr and "demasiado cerca" in result.stderr
+    assert "Circuito no válido" in result.stderr and "muy cerca" in result.stderr
 
 
 def test_evaluate_script_refuses_a_corrupt_track_file(tmp_path):
@@ -658,7 +668,7 @@ def test_huge_integers_are_a_clear_error_not_a_traceback(tmp_path):
     data = good_dict()
     data["corners"][0][0] = 10**400
     path = write_json(tmp_path / "t.json", json.dumps(data))
-    with pytest.raises(TrackFileError, match="esquina 1"):
+    with pytest.raises(TrackFileError, match="Esquina 1"):
         load_spec(path)
     data = good_dict()
     data["width"] = 10**400
@@ -699,7 +709,7 @@ def test_enormous_tracks_are_rejected_quickly():
     square += ((-3000.0, 3000.0, 40.0),)
     for corners in (star, square):
         text, seconds = _timed_problems(TrackSpec("Enorme", 12.0, corners))
-        assert "longitud" in text
+        assert "Longitud" in text
         assert seconds < 2.0
 
 

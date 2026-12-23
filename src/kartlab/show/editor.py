@@ -7,10 +7,13 @@ built through the loader's own path (``trackfile``): the road is the smoothed ce
 the AI and ``drive.py`` would get, and the verdict is the validator's, in Spanish, with the
 offending corners and sections highlighted (``trackissues``).
 
-Format 2 files (with level crossings) are opened and edited like any other: the declared
-``crossings`` and ``start`` are kept untouched and written back on save. The editor has no
-control to declare or move them; if a dragged corner makes a declared crossing disappear
-the validator says so in red, as for any other mistake.
+Crossings are made here too. When the road cuts itself and nothing declares the cut, the
+panel offers ``C`` (or a click on the notice) to declare it at the real point; the design
+then becomes a format 2 one, with an automatic ``start`` if it had none (``trackedit``). A
+crossing is chosen with a click on its X; then ``B`` swaps level crossing and bridge (a file
+has at most one), ``O`` picks the branch that goes over and Del removes it. Dragging a corner
+moves the declared points with the real cut; if the cut goes away the crossing stays and is
+shown in red with its reason. With no crossing left the file is format 1 again.
 
 ``EditorModel`` (the design and its undo history) knows nothing of the screen. ``Viewport``
 maps metres to pixels. ``EditorApp`` owns the window, the input and the drawing.
@@ -46,9 +49,21 @@ from kartlab.render.display import (
     to_logical,
 )
 from kartlab.render.palette import Ink
+from kartlab.sim.levels import bridge_reach, deck_half_length, tunnel_half_length
+from kartlab.sim.track import find_crossings
+from kartlab.sim.trackedit import (
+    centerline,
+    declare_crossing,
+    flip_over,
+    follow_crossings,
+    free_crossings,
+    remove_crossing,
+    toggle_bridge,
+)
 from kartlab.sim.trackfile import (
     MAX_COORDINATE,
     MAX_CORNERS,
+    MAX_CROSSINGS,
     MAX_DECORATION_SEED,
     MAX_NAME,
     MAX_RADIUS,
@@ -59,6 +74,7 @@ from kartlab.sim.trackfile import (
     TrackFileError,
     TrackSpec,
     load_spec,
+    match_declared,
     save_spec,
 )
 from kartlab.sim.trackissues import Analysis, Issue, analyze
@@ -94,6 +110,7 @@ ZOOM_MAX = 6.0
 ZOOM_KEY_FACTOR = 1.25
 ZOOM_WHEEL_FACTOR = 1.15
 CORNER_PICK = 4.0  # px
+CROSS_PICK = 4.0  # px, the X of a crossing
 EDGE_PICK = 3.0  # px
 FIT_MARGIN = 14  # px
 GRID_STEPS = (1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0)
@@ -118,26 +135,28 @@ TOAST_INKS = {"ok": ui.GREEN, "error": ui.RED, "warn": ui.YELLOW, "info": ui.TEX
 TOAST_ICONS = {"ok": "check", "error": "cross", "warn": "warn"}
 
 HELP_ROWS: tuple[tuple[str, str], ...] = (
-    ("Arrastrar esquina", "moverla (Ctrl: a 5 m)"),
-    ("Clic en un borde", "insertar una esquina"),
-    ("Clic der. / Supr", "borrar esquina (mín. 3)"),
+    ("Arrastrar esquina", "mover (Ctrl: de 5 en 5 m)"),
+    ("Clic en un borde", "añadir una esquina"),
+    ("Clic der. / Supr", "quitar la esquina o el cruce"),
     ("Rueda sobre esquina", "radio ±2 m (Mayús ±10 m)"),
-    ("Rueda, + / -", "zoom"),
+    ("Rueda, + / -, F", "zoom y encuadrar"),
     ("Botón central / Espacio", "mover la vista"),
-    ("F", "encuadrar el circuito"),
-    ("Flechas", "mover esquina 1 m (Mayús 10)"),
-    ("Re Pág / Av Pág", "anchura del asfalto ±1 m"),
+    ("Flechas", "mover la esquina 1 m (Mayús 10)"),
+    ("Re Pág / Av Pág", "anchura ±1 m"),
     ("D / Mayús + D", "cambiar el decorado"),
     ("F2", "cambiar el nombre"),
+    ("C", "hacer cruce donde se corta"),
+    ("Clic en una X", "elegir un cruce"),
+    ("B", "cruce a nivel o puente"),
+    ("O", "rama que va por arriba"),
     ("Ctrl + Z / Ctrl + Y", "deshacer / rehacer"),
-    ("Ctrl + S", "guardar (si es válido)"),
-    ("Ctrl + Mayús + S", "guardar como"),
+    ("Ctrl + S", "guardar (Mayús: guardar como)"),
     ("F5 / T", "probar conduciendo"),
-    ("H", "ayuda"),
-    ("Esc", "salir"),
 )
 
 HINTS = ("H  AYUDA", "F5  PROBAR", "CTRL+S  GUARDAR")
+CUT_HINTS = ("C  HACER CRUCE", "H  AYUDA", "F5  PROBAR")
+CROSSING_HINTS = ("B  PUENTE", "O  RAMA DE ARRIBA", "SUPR  QUITAR")
 
 
 # -- pure helpers ----------------------------------------------------------------------------
@@ -247,6 +266,10 @@ class EditorModel:
             self._key, self._key_time = key, now
         self._redo.clear()
 
+    def _follow(self, spec: TrackSpec) -> TrackSpec:
+        """``spec``, an edit of the current design, with its crossings kept on the road."""
+        return follow_crossings(spec, self.spec)
+
     def apply(self, spec: TrackSpec, key: object = None, now: float = 0.0) -> bool:
         """Replace the design as one undoable step. False if nothing changed."""
         if spec == self.spec:
@@ -290,7 +313,7 @@ class EditorModel:
         corners = list(self.spec.corners)
         x, y = _round_xy(x, y)
         corners[index] = (x, y, corners[index][2])
-        return self.apply(replace(self.spec, corners=tuple(corners)), None, now)
+        return self.apply(self._follow(replace(self.spec, corners=tuple(corners))), None, now)
 
     def insert_corner(self, edge: int, x: float, y: float) -> int:
         """Insert a corner on the edge from corner ``edge`` to the next one, at (x, y).
@@ -303,7 +326,7 @@ class EditorModel:
         index = edge + 1
         corners.insert(index, (x, y, radius if radius else DEFAULT_RADIUS))
         self.begin_drag()
-        self.apply(replace(self.spec, corners=tuple(corners)))
+        self.apply(self._follow(replace(self.spec, corners=tuple(corners))))
         return index
 
     def delete_corner(self, index: int, now: float = 0.0) -> bool:
@@ -311,24 +334,26 @@ class EditorModel:
             return False
         corners = list(self.spec.corners)
         del corners[index]
-        return self.apply(replace(self.spec, corners=tuple(corners)), None, now)
+        return self.apply(self._follow(replace(self.spec, corners=tuple(corners))), None, now)
 
     def set_radius(self, index: int, radius: float, now: float = 0.0) -> bool:
         corners = list(self.spec.corners)
         x, y, _ = corners[index]
         corners[index] = (x, y, round(clamp(radius, MIN_RADIUS, MAX_RADIUS), 1))
-        return self.apply(replace(self.spec, corners=tuple(corners)), ("radius", index), now)
+        spec = self._follow(replace(self.spec, corners=tuple(corners)))
+        return self.apply(spec, ("radius", index), now)
 
     def nudge_corner(self, index: int, dx: float, dy: float, now: float = 0.0) -> bool:
         x, y, _ = self.spec.corners[index]
         corners = list(self.spec.corners)
         nx, ny = _round_xy(x + dx, y + dy)
         corners[index] = (nx, ny, corners[index][2])
-        return self.apply(replace(self.spec, corners=tuple(corners)), ("nudge", index), now)
+        spec = self._follow(replace(self.spec, corners=tuple(corners)))
+        return self.apply(spec, ("nudge", index), now)
 
     def set_width(self, width: float, now: float = 0.0) -> bool:
         width = round(clamp(width, MIN_WIDTH, MAX_WIDTH), 1)
-        return self.apply(replace(self.spec, width=width), "width", now)
+        return self.apply(self._follow(replace(self.spec, width=width)), "width", now)
 
     def set_seed(self, seed: int, now: float = 0.0) -> bool:
         seed = int(seed) % (MAX_DECORATION_SEED + 1)
@@ -336,6 +361,29 @@ class EditorModel:
 
     def set_name(self, name: str, now: float = 0.0) -> bool:
         return self.apply(replace(self.spec, name=name.strip()), None, now)
+
+    # crossings (``trackedit`` decides what each one means)
+
+    def declare_crossing(self, near: tuple[float, float] | None = None, now: float = 0.0) -> bool:
+        """Declare the real cut nearest to ``near`` as a crossing. False if there is none."""
+        spec = declare_crossing(self.spec, near)
+        return spec is not None and self.apply(spec, None, now)
+
+    def remove_crossing(self, index: int, now: float = 0.0) -> bool:
+        return self.apply(remove_crossing(self.spec, index), None, now)
+
+    def toggle_bridge(self, index: int, now: float = 0.0) -> str:
+        """Level crossing <-> bridge: ``bridge`` or ``level`` (the new state), or ``busy``
+        (the one bridge a file may have is at another crossing)."""
+        spec = toggle_bridge(self.spec, index)
+        if spec is None:
+            return "busy"
+        self.apply(spec, None, now)
+        return "bridge" if spec.bridge is not None else "level"
+
+    def flip_over(self, index: int, now: float = 0.0) -> bool:
+        spec = flip_over(self.spec, index)
+        return spec is not None and self.apply(spec, None, now)
 
 
 # -- camera ------------------------------------------------------------------------------------
@@ -525,7 +573,8 @@ class EditorApp:
         self.running = False
         self.quit_requested = False  # the window was closed (the main menu closes too)
         self.selected: int | None = None
-        self.hover: tuple | None = None  # ("corner", i) or ("edge", i, (x, y))
+        self.sel_cross: int | None = None  # the chosen crossing (index into spec.crossings)
+        self.hover: tuple | None = None  # ("corner", i), ("crossing", k) or ("edge", i, (x, y))
         self.mouse: tuple[int, int] | None = None
         self.space_down = False
         self.show_help = False
@@ -551,7 +600,8 @@ class EditorApp:
         self.quick_cost = 0.0  # seconds of the last quick analysis
         self.full_cost = 0.0  # seconds of the last complete validation
         self.draw_cost = 0.0
-        self._geometry: tuple[Analysis, np.ndarray, np.ndarray] | None = None
+        self._geometry: tuple[Analysis, np.ndarray, np.ndarray, np.ndarray] | None = None
+        self._bridge_cache: tuple[Analysis, dict | None] | None = None
         self._issue_rows: list[tuple[pygame.Rect, int]] = []
         self.banner_rect = pygame.Rect(0, 0, 0, 0)  # the verdict banner, as last drawn
         self._layout()
@@ -644,6 +694,8 @@ class EditorApp:
         self._redraw = True
         if self.selected is not None and self.selected >= len(self.spec.corners):
             self.selected = None
+        if self.sel_cross is not None and self.sel_cross >= len(self.spec.crossings):
+            self.sel_cross = None
         self._update_hover()
 
     def _run_quick(self) -> None:
@@ -736,8 +788,51 @@ class EditorApp:
             norm[norm == 0] = 1.0
             normal = np.column_stack([-tangent[:, 1], tangent[:, 0]]) / norm[:, None]
             half = self.analysis_spec.width / 2
-            self._geometry = (self.analysis, points + normal * half, points - normal * half)
+            self._geometry = (
+                self.analysis,
+                points + normal * half,
+                points - normal * half,
+                normal,
+            )
         return self._geometry[1], self._geometry[2]
+
+    def _bridge_view(self) -> dict | None:
+        """Where the bridge of the analysed design is, for drawing: the samples of the stretch
+        that goes over (deck and ramps) and of the tunnel under it, as the validator's own
+        ``levels`` would place them. None without a bridge or while its crossing is not there."""
+        spec, points = self.analysis_spec, self.analysis.points
+        if spec.bridge is None or points is None:
+            return None
+        if self._bridge_cache is None or self._bridge_cache[0] is not self.analysis:
+            self._bridge_cache = (self.analysis, self._find_bridge(spec, points))
+        return self._bridge_cache[1]
+
+    @staticmethod
+    def _find_bridge(spec: TrackSpec, points: np.ndarray) -> dict | None:
+        found = find_crossings(points)
+        k = match_declared(found, spec.crossings)[spec.bridge.crossing] if found else -1
+        if k < 0:
+            return None
+        crossing = found[k]
+        seg = np.roll(points, -1, axis=0) - points
+        seg_len = np.hypot(seg[:, 0], seg[:, 1])
+        length = float(seg_len.sum())
+        arc = np.concatenate([[0.0], np.cumsum(seg_len)[:-1]])
+        first = spec.bridge.over == "first"
+        s_over = crossing.s_a if first else crossing.s_b
+        s_under = crossing.s_b if first else crossing.s_a
+
+        def away(s: float) -> np.ndarray:
+            return np.abs((arc - s + length / 2) % length - length / 2)
+
+        reach = bridge_reach(spec.width, crossing.angle, spec.bridge)
+        tunnel = tunnel_half_length(spec.width, crossing.angle)
+        return {
+            "over": away(s_over) <= reach,
+            "deck": away(s_over) <= deck_half_length(spec.width, crossing.angle),
+            "under": away(s_under) <= tunnel,
+            "crossing": spec.bridge.crossing,
+        }
 
     # -- picking ------------------------------------------------------------------------------
 
@@ -752,6 +847,20 @@ class EditorApp:
             d = (sx - pos[0]) ** 2 + (sy - pos[1]) ** 2
             if d <= best_d:
                 best, best_d = i, d
+        return best
+
+    def crossing_screen(self, index: int) -> tuple[float, float]:
+        x, y = self.spec.crossings[index]
+        return self.view.to_screen(x, y)
+
+    def pick_crossing(self, pos: tuple[float, float]) -> int | None:
+        """The crossing whose X is under ``pos``."""
+        best, best_d = None, CROSS_PICK**2
+        for k in range(len(self.spec.crossings)):
+            sx, sy = self.crossing_screen(k)
+            d = (sx - pos[0]) ** 2 + (sy - pos[1]) ** 2
+            if d <= best_d:
+                best, best_d = k, d
         return best
 
     def pick_edge(self, pos: tuple[float, float]) -> tuple[int, tuple[float, float]] | None:
@@ -771,6 +880,10 @@ class EditorApp:
     def _update_hover(self) -> None:
         self.hover = None
         if self.mouse is None or not self.canvas.collidepoint(self.mouse) or self._drag:
+            return
+        crossing = self.pick_crossing(self.mouse)
+        if crossing is not None:
+            self.hover = ("crossing", crossing)
             return
         corner = self.pick_corner(self.mouse)
         if corner is not None:
@@ -794,16 +907,22 @@ class EditorApp:
         if button == 2 or (button == 1 and self.space_down):
             self._drag = {"kind": "pan", "last": pos}
             return
-        if button == 3:
-            corner = self.pick_corner(pos)
-            if corner is not None:
+        if button == 3:  # the same thing a left click would choose is removed
+            crossing = self.pick_crossing(pos)
+            if crossing is not None:
+                self.remove_crossing(crossing)
+            elif (corner := self.pick_corner(pos)) is not None:
                 self.delete_corner(corner)
             return
         if button != 1:
             return
+        crossing = self.pick_crossing(pos)
+        if crossing is not None:
+            self.sel_cross, self.selected = crossing, None
+            return
         corner = self.pick_corner(pos)
         if corner is not None:
-            self.selected = corner
+            self.selected, self.sel_cross = corner, None
             wx, wy = self.view.to_world(*pos)
             cx, cy, _ = self.spec.corners[corner]
             self.model.begin_drag()
@@ -815,11 +934,11 @@ class EditorApp:
                 self.say(f"Como máximo {MAX_CORNERS} esquinas", "warn")
                 return
             index = self.model.insert_corner(edge[0], *edge[1])
-            self.selected = index
+            self.selected, self.sel_cross = index, None
             self._drag = {"kind": "corner", "index": index, "offset": (0.0, 0.0)}
             self.changed()
             return
-        self.selected = None
+        self.selected = self.sel_cross = None
         self._drag = {"kind": "pan", "last": pos}
 
     def on_mouse_motion(self, pos: tuple[int, int], mods: int | None = None) -> None:
@@ -859,7 +978,7 @@ class EditorApp:
         if corner is not None:
             mods = pygame.key.get_mods() if mods is None else mods
             step = RADIUS_STEP * (5 if mods & pygame.KMOD_SHIFT else 1)
-            self.selected = corner
+            self.selected, self.sel_cross = corner, None
             radius = self.spec.corners[corner][2] + step * (1 if dy > 0 else -1) * abs(
                 round(dy) or 1
             )
@@ -883,14 +1002,19 @@ class EditorApp:
         for rect, index in self._issue_rows:
             if rect.collidepoint(pos):
                 issue = self.analysis.issues[index]
+                if issue.is_cut:  # the notice offers the crossing: a click on it makes it
+                    self.make_crossing(issue.points[0] if issue.points else None)
+                    return
                 self.focus_issue(issue)
                 self.say(issue.message, "error", 8.0)  # the list cuts long messages: show it all
                 return
 
     def focus_issue(self, issue: Issue) -> None:
         """Select the first corner an issue names and bring it into view."""
-        if issue.corners:
-            self.selected = issue.corners[0]
+        if issue.crossing is not None and issue.crossing < len(self.spec.crossings):
+            self.sel_cross, self.selected = issue.crossing, None
+        elif issue.corners:
+            self.selected, self.sel_cross = issue.corners[0], None
         if issue.points:
             sx, sy = self.view.to_screen(*issue.points[0])
             if not self.canvas.inflate(-30, -30).collidepoint(sx, sy):
@@ -907,6 +1031,64 @@ class EditorApp:
         if self.selected == index:
             self.selected = None
         self.changed()
+
+    def make_crossing(self, near: tuple[float, float] | None = None) -> bool:
+        """Declare the cut the road makes with itself as a crossing (``C``, or a click on the
+        notice that offers it)."""
+        if len(self.spec.crossings) >= MAX_CROSSINGS:
+            self.say(f"Como máximo {MAX_CROSSINGS} cruces", "warn")
+            return False
+        had_start = self.spec.start is not None
+        if near is None:  # C: the first cut the design shows, or the one under the notice
+            near = next((i.points[0] for i in self.analysis.issues if i.is_cut and i.points), None)
+        if not self.model.declare_crossing(near, time.perf_counter()):
+            if centerline(self.spec) is None:  # no road yet: nobody knows where it cuts
+                why = "Corrige antes los otros problemas"
+            elif self.spec.crossings and not free_crossings(self.spec):
+                why = "Todos los cortes ya son cruces"
+            else:
+                why = "El circuito no se corta consigo mismo"
+            self.say(why, "warn")
+            return False
+        self.sel_cross, self.selected = len(self.spec.crossings) - 1, None
+        self.changed()
+        self.say("Cruce hecho" if had_start else "Cruce hecho, con salida", "ok")
+        return True
+
+    def toggle_bridge(self) -> None:
+        """``B``: the chosen crossing is a level crossing or a bridge."""
+        k = self.sel_cross
+        if k is None:
+            self.say("Elige un cruce con un clic en su X", "warn")
+            return
+        state = self.model.toggle_bridge(k, time.perf_counter())
+        if state == "busy":
+            self.say(f"Ya hay un puente en el cruce {self.spec.bridge.crossing + 1}", "warn")
+            return
+        self.changed()
+        self.say(f"Cruce {k + 1}: {'puente' if state == 'bridge' else 'a nivel'}", "info", 2.5)
+
+    def flip_bridge(self) -> None:
+        """``O``: the other branch of the bridge goes over."""
+        k = self.sel_cross
+        if k is None:
+            self.say("Elige un cruce con un clic en su X", "warn")
+            return
+        if not self.model.flip_over(k, time.perf_counter()):
+            self.say(f"El cruce {k + 1} es a nivel: B lo hace puente", "warn")
+            return
+        self.changed()
+        self.say(f"Arriba va la {self._over_name(self.spec.bridge.over)} rama", "info", 2.5)
+
+    @staticmethod
+    def _over_name(over: str) -> str:
+        return "primera" if over == "first" else "segunda"
+
+    def remove_crossing(self, k: int) -> None:
+        self.model.remove_crossing(k, time.perf_counter())
+        self.sel_cross = None
+        self.changed()
+        self.say(f"Cruce {k + 1} quitado", "info", 2.5)
 
     def undo(self) -> None:
         if self.model.undo():
@@ -959,9 +1141,22 @@ class EditorApp:
         elif ctrl and key == pygame.K_y:
             self.redo()
         elif key in (pygame.K_DELETE, pygame.K_BACKSPACE):
-            index = self.hover[1] if self.hover and self.hover[0] == "corner" else self.selected
+            under = self.hover[0] if self.hover else None
+            over_corner = under == "corner"
+            # What is under the pointer first, then whatever is chosen.
+            crossing = self.hover[1] if under == "crossing" else self.sel_cross
+            if crossing is not None and not over_corner:
+                self.remove_crossing(crossing)
+                return
+            index = self.hover[1] if over_corner else self.selected
             if index is not None:
                 self.delete_corner(index)
+        elif key == pygame.K_c and not ctrl:
+            self.make_crossing()
+        elif key == pygame.K_b and not ctrl:
+            self.toggle_bridge()
+        elif key == pygame.K_o and not ctrl:
+            self.flip_bridge()
         elif key in (pygame.K_PLUS, pygame.K_KP_PLUS, pygame.K_EQUALS):
             self.zoom_keys(ZOOM_KEY_FACTOR)
         elif key in (pygame.K_MINUS, pygame.K_KP_MINUS):
@@ -1201,7 +1396,7 @@ class EditorApp:
     def _set_cursor(self) -> None:
         if self._drag is not None:
             wanted = pygame.SYSTEM_CURSOR_SIZEALL
-        elif self.hover is not None and self.hover[0] == "corner":
+        elif self.hover is not None and self.hover[0] in ("corner", "crossing"):
             wanted = pygame.SYSTEM_CURSOR_HAND
         elif self.hover is not None:
             wanted = pygame.SYSTEM_CURSOR_CROSSHAIR
@@ -1290,8 +1485,59 @@ class EditorApp:
         pygame.draw.lines(surface, edge, True, left.tolist())
         pygame.draw.lines(surface, edge, True, right.tolist())
         pygame.draw.lines(surface, ui.rgb(ui.STONE), True, centre[::6].tolist())
+        self._draw_bridge(surface)
         self._draw_arrows(surface)
         self._draw_start_line(surface)
+
+    @staticmethod
+    def _runs(mask: np.ndarray) -> list[np.ndarray]:
+        """The sample indices of each stretch of a closed road where ``mask`` holds, in
+        driving order (a stretch may cross the start line)."""
+        if not mask.any():
+            return []
+        if mask.all():
+            return [np.arange(len(mask))]
+        n = len(mask)
+        shift = int(np.flatnonzero(~mask)[0])
+        idx = (np.flatnonzero(np.roll(mask, -shift)) + shift) % n
+        return [run for run in np.split(idx, np.flatnonzero(np.diff(idx) % n != 1) + 1) if len(run)]
+
+    def _draw_bridge(self, surface: pygame.Surface) -> None:
+        """The bridge as the top-down view draws it: the road that goes under dimmed, and the
+        road that goes over with double edges (the parapets) and a lighter deck."""
+        view = self._bridge_view()
+        if view is None or self._geometry is None:
+            return
+        _, left, right, normal = self._geometry
+        points = self.analysis.points
+        half = self.analysis_spec.width / 2
+        gap = max(1.3, 2.4 / self.view.zoom)  # the parapet: at least two pixels apart
+        sides = {
+            "left": self.view.to_screen_array(left),
+            "right": self.view.to_screen_array(right),
+            "outer_left": self.view.to_screen_array(points + normal * (half + gap)),
+            "outer_right": self.view.to_screen_array(points - normal * (half + gap)),
+        }
+
+        def strip(run: np.ndarray, a: str, b: str, ink: int) -> None:
+            ring = np.concatenate([sides[a][run], sides[b][run][::-1]])
+            if len(ring) >= 3:
+                pygame.draw.polygon(surface, ui.rgb(ink), ring.tolist())
+
+        for run in self._runs(view["under"]):  # the lower road, under the deck: dimmed
+            strip(run, "left", "right", Ink.ASPHALT)
+            for side in ("left", "right"):
+                if len(run) > 1:
+                    pygame.draw.lines(surface, ui.rgb(ui.STONE), False, sides[side][run].tolist())
+        for run in self._runs(view["over"]):  # the upper road: parapets, then the road
+            strip(run, "outer_left", "outer_right", ui.STONE_LIGHT)
+            strip(run, "left", "right", Ink.ASPHALT_LIGHT)
+            for side in ("outer_left", "outer_right", "left", "right"):
+                if len(run) > 1:
+                    ink = ui.STONE if side.startswith("outer") else ui.WHITE
+                    pygame.draw.lines(surface, ui.rgb(ink), False, sides[side][run].tolist())
+        for run in self._runs(view["deck"]):  # the flat deck, where the lower road passes
+            strip(run, "left", "right", ui.STONE)
 
     def _draw_arrows(self, surface: pygame.Surface) -> None:
         points = self.analysis.points
@@ -1337,9 +1583,25 @@ class EditorApp:
         if len(pts) < 2:
             return
         pygame.draw.lines(surface, ui.rgb(ui.CYAN), True, pts)
-        for x, y in self.analysis_spec.crossings:  # declared level crossings (format 2)
-            sx, sy = self.view.to_screen(x, y)
-            ui.icon(surface, "cross", round(sx) - 2, round(sy) - 2, ui.YELLOW, outline=ui.NIGHT)
+        self._draw_crossings(surface)
+
+    def _draw_crossings(self, surface: pygame.Surface) -> None:
+        """An X on each declared crossing: yellow, red if the validator has a reason against it,
+        white for the bridge; the chosen one gets a frame, and a number when there are several."""
+        bad = {i.crossing for i in self.analysis.issues if i.crossing is not None}
+        bridge = self.spec.bridge.crossing if self.spec.bridge else None
+        many = len(self.spec.crossings) > 1
+        for k in range(len(self.spec.crossings)):
+            sx, sy = (round(v) for v in self.crossing_screen(k))
+            ink = ui.RED if k in bad else ui.WHITE if k == bridge else ui.YELLOW
+            hot = k == self.sel_cross or (self.hover == ("crossing", k))
+            ui.icon(surface, "cross", sx - 2, sy - 2, ink, outline=ui.NIGHT)
+            if hot:  # a frame, so the road under the X stays in sight
+                frame = pygame.Rect(sx - 5, sy - 5, 11, 11)
+                ui.box(surface, frame.inflate(2, 2), ui.NIGHT)
+                ui.box(surface, frame, ui.WHITE if k == self.sel_cross else ui.ORANGE)
+            if many:
+                ui.text(surface, str(k + 1), sx + 7, sy - 4, ui.YELLOW, outline=ui.NIGHT)
 
     def _draw_issues(self, surface: pygame.Surface) -> None:
         red = ui.rgb(ui.RED)
@@ -1492,15 +1754,40 @@ class EditorApp:
             )
         y += len(rows) * ROW + 1
         if spec.crossings:
-            n_cross = len(spec.crossings)
-            note = "1 CRUCE A NIVEL" if n_cross == 1 else f"{n_cross} CRUCES A NIVEL"
-            y = ui.paragraph(surface, note, x, y, inner, ui.YELLOW, max_lines=2, pitch=ui.LINE)
+            for line in self._crossing_note():
+                y = ui.paragraph(surface, line, x, y, inner, ui.YELLOW, max_lines=1, pitch=ui.LINE)
         ui.hline(surface, x - 1, y, inner + 2, ui.NIGHT)
         y += 4
-        hints_top = rect.bottom - len(HINTS) * ROW - 3
+        hints = self._hints()
+        hints_top = rect.bottom - len(hints) * ROW - 3
         self._draw_issue_list(surface, x, y, inner, hints_top - 2)
-        for k, hint in enumerate(HINTS):
+        for k, hint in enumerate(hints):
             ui.text(surface, hint, x, hints_top + k * ROW, ui.STONE_LIGHT)
+
+    def _crossing_note(self) -> list[str]:
+        """The panel lines about crossings: the chosen one (type and branch over) or the count.
+        One line only while there are problems: their reasons need the room."""
+        spec, k = self.spec, self.sel_cross
+        short = bool(self.analysis.issues)
+        if k is not None and k < len(spec.crossings):
+            if spec.bridge is not None and spec.bridge.crossing == k:
+                above = 1 if spec.bridge.over == "first" else 2
+                if short:
+                    return [f"PUENTE {k + 1}: RAMA {above}"]
+                return [f"CRUCE {k + 1}: PUENTE", f"ARRIBA: RAMA {above}"]
+            return [f"CRUCE {k + 1}: A NIVEL"]
+        n = len(spec.crossings)
+        count = f"{n} CRUCE{'S' if n != 1 else ''}"
+        if spec.bridge is None:
+            return [count]
+        return [f"{count}, PUENTE"] if short else [count, "1 PUENTE"]
+
+    def _hints(self) -> tuple[str, ...]:
+        if self.sel_cross is not None:
+            return CROSSING_HINTS
+        if any(issue.is_cut for issue in self.analysis.issues):
+            return CUT_HINTS
+        return HINTS
 
     def _draw_issue_list(
         self, surface: pygame.Surface, x: int, y: int, inner: int, limit: int
@@ -1511,18 +1798,22 @@ class EditorApp:
             message = "SIN PROBLEMAS" if self.verdict == "valid" else "COMPROBANDO…"
             ui.paragraph(surface, message, x, y, inner, ui.TEXT, pitch=ui.LINE)
             return
-        ui.icon(surface, "cross", x, y + 1, ui.RED)
-        ui.text(surface, "PROBLEMAS", x + 8, y + 1, ui.RED)
-        y += ui.LINE + 1
+        # No heading: the banner above already counts them, and with a bridge the panel has
+        # no line to spare. The first reason is always listed, cut to the room there is.
         for index, issue in enumerate(issues):
             lines = pixelfont.wrap(issue.message, inner - 8)
-            if len(lines) > 3:  # a long message is cut: clicking the row shows all of it
-                lines = [*lines[:2], pixelfont.ellipsize(lines[2] + " …", inner - 8)]
-            height = len(lines) * ui.LINE + 1
-            if y + height > limit:
+            offer = issue.is_cut  # the notice carries the way out: C makes the crossing
+            more = ui.LINE if index + 1 < len(issues) else 0  # for "and N more"
+            room = (limit - y - more - 1) // ui.LINE - offer
+            # One reason alone may fill the panel; several are cut at three lines each.
+            most = max(1, room if len(issues) == 1 else min(room, 3))
+            if index and room < min(len(lines), most):
                 rest = len(issues) - index
                 ui.text(surface, f"… Y {rest} MÁS", x, y + 1, ui.STONE_LIGHT)
                 break
+            if len(lines) > most:  # a long message is cut: clicking the row shows all of it
+                lines = [*lines[: most - 1], pixelfont.ellipsize(lines[most - 1] + " …", inner - 8)]
+            height = (len(lines) + offer) * ui.LINE + 1
             row = pygame.Rect(x - 2, y - 1, inner + 4, height)
             located = bool(issue.corners or issue.points)
             if self.mouse is not None and row.collidepoint(self.mouse) and located:
@@ -1532,6 +1823,8 @@ class EditorApp:
             for line in lines:
                 ui.text(surface, line, x + 8, ly + 1, ui.TEXT)
                 ly += ui.LINE
+            if offer:
+                ui.text(surface, "C: HACER CRUCE", x + 8, ly + 1, ui.YELLOW)
             self._issue_rows.append((row, index))
             y += height + 1
 

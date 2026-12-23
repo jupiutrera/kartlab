@@ -163,7 +163,8 @@ def test_a_bridge_with_unknown_field_and_a_good_one_reports_the_unknown_field():
 
 def test_a_bridge_on_a_crossing_that_does_not_exist_is_a_problem(spec):
     mine = replace(spec, bridge=BridgeSpec(3))
-    assert "usa el cruce 3" in "\n".join(validate_spec(mine).problems)
+    assert "bridge_crossing" in [i.code for i in validate_spec(mine).issues]
+    assert "usa el cruce 4" in "\n".join(validate_spec(mine).problems)
     with pytest.raises(TrackFileError):
         build_track(mine)
 
@@ -171,24 +172,23 @@ def test_a_bridge_on_a_crossing_that_does_not_exist_is_a_problem(spec):
 def test_the_ramp_may_not_reach_the_start_line(spec, monkeypatch):
     # The real start is 290 m from the bridge; pretend the safety margin is enormous.
     monkeypatch.setattr(trackfile, "START_CLEARANCE", 400.0)
-    text = "\n".join(validate_spec(spec).problems)
-    assert "llega a la línea de meta" in text
-    located = [i for i in analyze(spec).issues if "llega a la línea de meta" in i.message]
+    assert "bridge_ramp_start" in [i.code for i in validate_spec(spec).issues]
+    located = [i for i in analyze(spec).issues if i.code == "bridge_ramp_start"]
     assert located and located[0].points  # the editor can mark the spot
 
 
 def test_the_track_must_be_much_longer_than_the_bridge(spec, monkeypatch):
     monkeypatch.setattr(trackfile, "MIN_LENGTH_RATIO", 50.0)
     assert "al menos 50 veces más largo" in "\n".join(validate_spec(spec).problems)
+    assert "bridge_too_short" in [i.code for i in validate_spec(spec).issues]
 
 
 def test_the_deck_must_be_straight(spec, monkeypatch):
     monkeypatch.setattr(trackfile, "CROSSING_MAX_CURVATURE", -1.0)
-    text = "\n".join(validate_spec(spec).problems)
-    assert "no es recto" in text
+    assert "bridge_deck_bend" in [i.code for i in validate_spec(spec).issues]
 
 
 def test_issues_carry_a_place_for_the_editor(spec, monkeypatch):
     monkeypatch.setattr(trackfile, "MIN_LENGTH_RATIO", 50.0)
-    issues = [i for i in analyze(spec).issues if "veces más largo" in i.message]
+    issues = [i for i in analyze(spec).issues if i.code == "bridge_too_short"]
     assert issues and issues[0].points

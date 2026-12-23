@@ -324,7 +324,11 @@ Lo que se ve es lo que se carga: el asfalto y la línea central salen de las mis
 | --- | --- |
 | Arrastrar una esquina | La mueve (con `Ctrl` se ajusta a 5 m; las posiciones se guardan con 0,1 m) |
 | Clic en un borde del polígono | Inserta una esquina ahí y la arrastra; un clic sin mover la deja en el borde |
-| Clic derecho o `Supr` | Borra la esquina (siempre quedan al menos 3) |
+| Clic derecho o `Supr` | Borra la esquina (siempre quedan al menos 3) o el cruce |
+| `C`, o un clic en el aviso | Convierte en cruce el punto donde la carretera se corta |
+| Clic en la X de un cruce | Lo elige |
+| `B` | El cruce elegido: a nivel o puente (como mucho un puente) |
+| `O` | Cambia cuál de las dos carreteras va por arriba en el puente |
 | Rueda sobre una esquina | Cambia su radio: ±2 m (con `Mayús`, ±10 m) |
 | Rueda en otro sitio, `+` y `-` | Acerca y aleja (sobre el cursor con la rueda) |
 | Botón central, `Espacio` + arrastrar, o arrastrar en vacío | Mueve la vista; `F` encuadra el circuito |
@@ -350,7 +354,9 @@ Reglas del editor:
 - **Guardar** (`Ctrl`+`S`) escribe sobre el fichero abierto: para conservar el original, guarda una copia con `Ctrl`+`Mayús`+`S`. Solo escribe un circuito válido (la validación completa se ejecuta justo antes) y lo hace de forma atómica, en UTF-8 y con LF. Un circuito inválido se rechaza con un mensaje y el fichero no se toca. «Guardar como» solo escribe dentro del proyecto (salvo sobre el propio fichero abierto). Un circuito nuevo no sobrescribe un fichero que ya exista: se avisa y se elige otro nombre con `Ctrl`+`Mayús`+`S`.
 - **Probar** (`F5`) necesita un circuito válido. Si está guardado y sin cambios, se conduce el propio fichero; si no, una copia temporal, así que probar no escribe nada en `tracks/`. Solo hay una prueba a la vez.
 - **Abrir un fichero inválido** (pero bien formado) está permitido, para poder arreglarlo; un fichero que no se puede leer se rechaza con el motivo.
-- **Formato 2 (cruces a nivel).** `tracks/ocho.json` se abre y se edita como cualquier otro, y `crossings` y `start` se conservan sin tocar al guardar. El editor no sabe declarar ni mover cruces: si al arrastrar una esquina un cruce declarado deja de existir, el validador lo dice en rojo, como cualquier otro error. Declarar cruces desde el editor queda para cuando se decida.
+- **Cruces y puentes (formato 2).** Dibuja una carretera que se corte y pulsa `C`: el cruce se declara en el punto real y, si el diseño no tenía `start`, se escribe también. Al arrastrar una esquina, los puntos declarados se mueven con el corte; si el corte desaparece, el cruce se queda en rojo con su motivo hasta que arregles la carretera o lo borres. Sin ningún cruce, el fichero vuelve a ser de formato 1. La salida no se puede mover a mano: si un cambio la deja en una curva, borra los cruces y hazlos otra vez.
+
+![El editor con un puente elegido: pretiles, tablero y el resumen en el panel](docs/img/editor-cruces.png)
 - **Coste.** La carretera se reconstruye a cada movimiento con una validación rápida (parámetros, polígono, redondeo, longitud y curva más cerrada; 2-30 ms) y, si tarda más de 12 ms, como mucho cada tres veces su coste mientras arrastras. La validación completa (comparar cada tramo con los demás, 70-250 ms en circuitos normales y más en uno de 40 esquinas) corre en un hilo aparte, 0,12 s después del último cambio y nunca a mitad de un arrastre; si editas mientras tanto, su respuesta se descarta y se pide la del diseño nuevo. Hasta que llega, el panel dice «Comprobando…» salvo que ya haya un error seguro; con la completa en marcha el fotograma más lento medido es de unos 20-35 ms (frente a 100-185 ms si corriera en el hilo principal). Guardar y probar (`F5`) esperan siempre a una validación completa y reciente.
 
 Sin ventana (capturas y pruebas): `SDL_VIDEODRIVER=dummy uv run python scripts/editor.py tracks/ejemplo.json --frames 3 --size 1280x800 --screenshot docs/img/editor.png`.

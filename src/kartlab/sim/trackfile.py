@@ -58,8 +58,8 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -156,19 +156,48 @@ class TrackSpec:
     bridge: BridgeSpec | None = None  # one crossing as a bridge over a tunnel (format 2 only)
 
 
+Point = tuple[float, float]
+
+
+@dataclass(frozen=True)
+class Problem:
+    """One thing wrong with a design: which (``code``), where and the numbers behind it.
+
+    The editor reads ``code`` and the places, never the text. ``message`` is the Spanish
+    sentence the console and ``TrackFileError`` show. Places are what the validator knows
+    for free: ``corners`` are 0-based indices into ``TrackSpec.corners``, ``edges`` pairs of
+    corner indices (polygon sides), ``points`` world positions (m) and ``crossing`` the
+    0-based index of the declared crossing the problem is about. Any may be empty (a bad
+    width has no place). ``data`` holds the figures of the message (limits, measures).
+    """
+
+    code: str
+    message: str
+    corners: tuple[int, ...] = ()
+    edges: tuple[tuple[int, int], ...] = ()
+    points: tuple[Point, ...] = ()
+    crossing: int | None = None
+    data: Mapping[str, float] = field(default_factory=dict)
+
+
 @dataclass(frozen=True)
 class TrackReport:
-    """Result of validating a spec: ``problems`` is empty when the track is valid."""
+    """Result of validating a spec: ``issues`` is empty when the track is valid."""
 
-    problems: tuple[str, ...]
+    issues: tuple[Problem, ...]
     length: float | None = None  # centerline length (m)
     min_radius: float | None = None  # tightest radius of the centerline (m)
     gap: float | None = None  # narrowest grass gap between non-adjacent sections (m)
     crossings: int = 0  # level crossings found on the centerline
 
     @property
+    def problems(self) -> tuple[str, ...]:
+        """The messages, one per problem."""
+        return tuple(issue.message for issue in self.issues)
+
+    @property
     def ok(self) -> bool:
-        return not self.problems
+        return not self.issues
 
 
 # -- reading and writing ---------------------------------------------------------------
@@ -206,9 +235,8 @@ def spec_from_dict(data: Any) -> TrackSpec:
         )
     elif version == FORMAT_VERSION and "crossings" in data:
         problems.append(
-            "el campo 'crossings' está reservado para una versión futura del formato y el "
-            f"formato {FORMAT_VERSION} no lo admite; los circuitos con cruces a nivel usan "
-            f"'format': {CROSSINGS_FORMAT_VERSION}"
+            f"El formato {FORMAT_VERSION} no admite 'crossings' (usa 'format': "
+            f"{CROSSINGS_FORMAT_VERSION})"
         )
     elif version == CROSSINGS_FORMAT_VERSION and not data.get("crossings"):
         problems.append(
@@ -265,7 +293,7 @@ def spec_from_dict(data: Any) -> TrackSpec:
         else:
             bridge = _parse_bridge(data["bridge"], len(crossings), problems)
     if problems:
-        raise TrackFileError(problems)
+        raise TrackFileError([_capital(problem) for problem in problems])
     return TrackSpec(
         str(name).strip(), float(width), tuple(parsed), int(seed), crossings, start, bridge
     )
@@ -406,7 +434,7 @@ def load_spec(path: Path | str) -> TrackSpec:
     path = Path(path)
     try:
         if path.stat().st_size > MAX_FILE_BYTES:
-            raise TrackFileError(f"{path}: el fichero es demasiado grande para ser un circuito")
+            raise TrackFileError(f"{path}: el fichero es demasiado grande")
         # utf-8-sig: PowerShell 5.1 writes a BOM; files are always written without one
         text = path.read_text(encoding="utf-8-sig")
     except FileNotFoundError:
@@ -418,11 +446,9 @@ def load_spec(path: Path | str) -> TrackSpec:
     try:
         data = json.loads(text, parse_constant=_reject_constant)
     except RecursionError:
-        raise TrackFileError(f"{path}: JSON anidado demasiado hondo para ser un circuito") from None
+        raise TrackFileError(f"{path}: JSON demasiado anidado") from None
     except ValueError as error:
-        raise TrackFileError(
-            f"{path}: JSON no válido o incompleto ({error}); ¿está truncado o corrupto?"
-        ) from None
+        raise TrackFileError(f"{path}: JSON no válido o incompleto ({error})") from None
     try:
         return spec_from_dict(data)
     except TrackFileError as error:
@@ -501,12 +527,28 @@ def _crossing(points: np.ndarray, stride: int = 1) -> tuple[int, int] | None:
     return (int(found[0, 0]), int(found[0, 1])) if len(found) else None
 
 
-def narrowest_gap(points: np.ndarray, width: float, crossings: Sequence[Crossing] = ()) -> float:
-    """Smallest grass gap (m) between parts of the track that ``has_clearance`` compares
-    (or, with ``crossings``, ``has_clearance_with_crossings``).
+def _capital(text: str) -> str:
+    """A message starts with a capital letter (one that starts with a quoted field name stays)."""
+    return text[:1].upper() + text[1:] if text[:1].isalpha() else text
 
-    Informative only: whether a track is valid is decided by the clearance check itself.
-    """
+
+def _xy(x: float, y: float) -> str:
+    """A point in a message: whole metres and no negative zero, ``(95, -70)``."""
+    return f"({round(x):d}, {round(y):d})"
+
+
+def _num(value: float, digits: int | None = None) -> str:
+    """A figure of a message with the Spanish decimal comma: ``12.5`` -> ``12,5``."""
+    shown = f"{value:g}" if digits is None else f"{value:.{digits}f}"
+    return shown.replace(".", ",")
+
+
+def _closest_parts(
+    points: np.ndarray, width: float, crossings: Sequence[Crossing] = ()
+) -> tuple[float, Point, Point] | None:
+    """The two samples of non-adjacent sections that come closest to each other, with the
+    grass gap between the roads (m): the pairs ``has_clearance`` compares (or, with
+    ``crossings``, ``has_clearance_with_crossings``). None if no pair is compared."""
     sub = points[::2]
     spacing = closed_length(points) / len(sub)
     idx = np.arange(len(sub))
@@ -518,36 +560,87 @@ def narrowest_gap(points: np.ndarray, width: float, crossings: Sequence[Crossing
         inside = np.hypot(sub[:, 0] - c.x, sub[:, 1] - c.y) <= crossing_zone(width, CLEARANCE)
         far &= ~(inside[:, None] & inside[None, :])
     if not far.any():
-        return math.inf
+        return None
     d2 = np.sum(sub**2, axis=1)[:, None] + np.sum(sub**2, axis=1)[None, :] - 2.0 * sub @ sub.T
-    return float(math.sqrt(max(float(d2[far].min()), 0.0)) - width)
+    d2 = np.where(far, d2, np.inf)
+    i, j = np.unravel_index(int(np.argmin(d2)), d2.shape)
+    gap = float(math.sqrt(max(float(d2[i, j]), 0.0)) - width)
+    return gap, (float(sub[i, 0]), float(sub[i, 1])), (float(sub[j, 0]), float(sub[j, 1]))
 
 
-def _check_parameters(spec: TrackSpec) -> list[str]:
+def narrowest_gap(points: np.ndarray, width: float, crossings: Sequence[Crossing] = ()) -> float:
+    """Smallest grass gap (m) between parts of the track that ``has_clearance`` compares
+    (or, with ``crossings``, ``has_clearance_with_crossings``).
+
+    Informative only: whether a track is valid is decided by the clearance check itself.
+    """
+    closest = _closest_parts(points, width, crossings)
+    return math.inf if closest is None else closest[0]
+
+
+def _check_parameters(spec: TrackSpec) -> list[Problem]:
     problems = []
     if not MIN_WIDTH <= spec.width <= MAX_WIDTH:
         problems.append(
-            f"anchura {spec.width:g} m fuera de rango: debe estar entre {MIN_WIDTH:g} y "
-            f"{MAX_WIDTH:g} m"
+            Problem(
+                "width_range",
+                f"Anchura {_num(spec.width)} m: entre {_num(MIN_WIDTH)} y {_num(MAX_WIDTH)} m",
+                data={"width": spec.width, "min": MIN_WIDTH, "max": MAX_WIDTH},
+            )
         )
     count = len(spec.corners)
     if not MIN_CORNERS <= count <= MAX_CORNERS:
-        problems.append(f"{count} esquinas: debe haber entre {MIN_CORNERS} y {MAX_CORNERS}")
-    for i, (x, y, radius) in enumerate(spec.corners, start=1):
+        problems.append(
+            Problem(
+                "corner_count",
+                f"Esquinas: entre {MIN_CORNERS} y {MAX_CORNERS}",
+                data={"count": count, "min": MIN_CORNERS, "max": MAX_CORNERS},
+            )
+        )
+    for i, (x, y, radius) in enumerate(spec.corners):
+        here = {"corners": (i,), "points": ((x, y),)}
         if abs(x) > MAX_COORDINATE or abs(y) > MAX_COORDINATE:
             problems.append(
-                f"esquina {i}: la posición ({x:g}, {y:g}) se sale de ±{MAX_COORDINATE:g} m"
+                Problem(
+                    "corner_position",
+                    f"Esquina {i + 1}: fuera del límite de ±{_num(MAX_COORDINATE)} m",
+                    data={"limit": MAX_COORDINATE},
+                    **here,
+                )
             )
         if radius < MIN_RADIUS:
             problems.append(
-                f"esquina {i}: radio {radius:g} m demasiado cerrado; el mínimo es {MIN_RADIUS:g} m"
+                Problem(
+                    "corner_radius_min",
+                    f"Esquina {i + 1}: radio {_num(radius)} m, mínimo {_num(MIN_RADIUS)} m",
+                    data={"radius": radius, "min": MIN_RADIUS},
+                    **here,
+                )
             )
         elif radius > MAX_RADIUS:
-            problems.append(f"esquina {i}: radio {radius:g} m excesivo (máximo {MAX_RADIUS:g} m)")
+            problems.append(
+                Problem(
+                    "corner_radius_max",
+                    f"Esquina {i + 1}: radio {_num(radius)} m, máximo {_num(MAX_RADIUS)} m",
+                    data={"radius": radius, "max": MAX_RADIUS},
+                    **here,
+                )
+            )
     return problems
 
 
-def _check_polygon(corners: np.ndarray, allow_crossings: bool = False) -> list[str]:
+def _segment_intersection(a: Point, b: Point, c: Point, d: Point) -> Point:
+    """Where segment ab meets cd (the mean of the four ends if they are parallel)."""
+    r = (b[0] - a[0], b[1] - a[1])
+    s = (d[0] - c[0], d[1] - c[1])
+    denom = r[0] * s[1] - r[1] * s[0]
+    if abs(denom) > 1e-12:
+        t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / denom
+        return a[0] + t * r[0], a[1] + t * r[1]
+    return (a[0] + b[0] + c[0] + d[0]) / 4, (a[1] + b[1] + c[1] + d[1]) / 4
+
+
+def _check_polygon(corners: np.ndarray, allow_crossings: bool = False) -> list[Problem]:
     """Edge lengths and crossings of the corner polygon, before any rounding.
 
     With ``allow_crossings`` (a format 2 file) the polygon may cross itself: whether each
@@ -556,24 +649,39 @@ def _check_polygon(corners: np.ndarray, allow_crossings: bool = False) -> list[s
     edges = np.roll(corners, -1, axis=0) - corners
     lengths = np.hypot(edges[:, 0], edges[:, 1])
     n = len(corners)
-    for i in np.flatnonzero(lengths < MIN_EDGE):
+    for i in np.flatnonzero(lengths < MIN_EDGE).tolist():
+        j = (i + 1) % n
         problems.append(
-            f"las esquinas {i + 1} y {(i + 1) % n + 1} están a {lengths[i]:.1f} m: "
-            f"separa más las esquinas (mínimo {MIN_EDGE:g} m entre dos consecutivas)"
+            Problem(
+                "edge_short",
+                f"Esquinas {i + 1} y {j + 1} a {_num(float(lengths[i]), 1)} m: "
+                f"mínimo {_num(MIN_EDGE)} m",
+                corners=(i, j),
+                edges=((i, j),),
+                points=tuple((float(corners[k, 0]), float(corners[k, 1])) for k in (i, j)),
+                data={"distance": float(lengths[i]), "min": MIN_EDGE},
+            )
         )
     if problems or allow_crossings:
         return problems
     pair = _crossing(corners)
     if pair is not None:
-        (a, b), (c, d) = (pair[0] + 1, (pair[0] + 1) % n + 1), (pair[1] + 1, (pair[1] + 1) % n + 1)
+        a, c = pair
+        b, d = (a + 1) % n, (c + 1) % n
+        where = _segment_intersection(*(tuple(map(float, corners[k])) for k in (a, b, c, d)))
         problems.append(
-            f"el circuito se cruza a sí mismo: el tramo de la esquina {a} a la {b} "
-            f"corta el de la {c} a la {d}"
+            Problem(
+                "polygon_cross",
+                f"El tramo {a + 1}-{b + 1} corta el tramo {c + 1}-{d + 1}",
+                corners=(a, b, c, d),
+                edges=((a, b), (c, d)),
+                points=(where,),
+            )
         )
     return problems
 
 
-def _build_points(spec: TrackSpec) -> tuple[np.ndarray | None, list[str]]:
+def _build_points(spec: TrackSpec) -> tuple[np.ndarray | None, list[Problem]]:
     """Centerline of a spec through the generator's own functions, plus the problems found
     while rounding the corners.
 
@@ -588,11 +696,17 @@ def _build_points(spec: TrackSpec) -> tuple[np.ndarray | None, list[str]]:
     # use more than 90 % of an edge it shrinks, and only a result below the minimum
     # radius is rejected.
     problems = []
-    for i, (want, got) in enumerate(zip(corners[:, 2], used, strict=True), start=1):
+    for i, (want, got) in enumerate(zip(corners[:, 2], used, strict=True)):
         if got < MIN_RADIUS - 1e-6:
             problems.append(
-                f"esquina {i}: el radio {want:g} m no cabe entre sus vecinas y se queda en "
-                f"{got:.1f} m (mínimo {MIN_RADIUS:g} m); separa las esquinas o acorta el radio"
+                Problem(
+                    "corner_radius_fit",
+                    f"Esquina {i + 1}: el radio {_num(float(want))} m no cabe, "
+                    f"queda en {_num(float(got), 1)} m",
+                    corners=(i,),
+                    points=((float(corners[i, 0]), float(corners[i, 1])),),
+                    data={"radius": float(want), "fits": float(got), "min": MIN_RADIUS},
+                )
             )
     if problems:
         return None, problems
@@ -611,35 +725,44 @@ def _build_points(spec: TrackSpec) -> tuple[np.ndarray | None, list[str]]:
     return finish_centerline(path, spec.width, 0.0, -spec.width), []
 
 
-def _check_start(points: np.ndarray, start: tuple[float, float]) -> list[str]:
+def _check_start(points: np.ndarray, start: tuple[float, float]) -> list[Problem]:
     """A declared start must be on the centerline, on a straight stretch (sample 0 is it)."""
     offset = math.hypot(points[0, 0] - start[0], points[0, 1] - start[1])
     if offset > START_SNAP:
-        away = f"{offset:.1f} m" if offset < 10_000 else "más de 10000 m"
+        away = f"{_num(offset, 1)} m" if offset < 10_000 else "más de 10000 m"
         return [
-            f"la salida ({start[0]:g}, {start[1]:g}) no está sobre el circuito: la línea central "
-            f"más cercana queda a {away} (máximo {START_SNAP:g} m)"
+            Problem(
+                "start_off_track",
+                f"La salida está a {away} del circuito (máximo {_num(START_SNAP)} m)",
+                points=(start,),
+                data={"distance": offset, "max": START_SNAP},
+            )
         ]
     reach = round(START_HALF_WINDOW * len(points) / closed_length(points))
     window = np.arange(-reach, reach + 1) % len(points)
     if float(np.max(np.abs(curvature(points))[window])) > START_MAX_CURVATURE:
         return [
-            f"la salida ({start[0]:g}, {start[1]:g}) está en una curva: la línea de meta necesita "
-            f"{2 * START_HALF_WINDOW:g} m rectos a su alrededor"
+            Problem(
+                "start_in_curve",
+                f"La salida está en una curva: hacen falta {_num(2 * START_HALF_WINDOW)} m rectos",
+                points=(start,),
+                data={"straight": 2 * START_HALF_WINDOW},
+            )
         ]
     return []
 
 
-def _length_problem(length: float) -> str:
-    return (
-        f"longitud {length:.0f} m fuera de rango: debe estar entre {MIN_LENGTH:g} y "
-        f"{MAX_LENGTH:g} m"
+def _length_problem(length: float) -> Problem:
+    return Problem(
+        "length_range",
+        f"Longitud {_num(length, 0)} m: entre {_num(MIN_LENGTH)} y {_num(MAX_LENGTH)} m",
+        data={"length": length, "min": MIN_LENGTH, "max": MAX_LENGTH},
     )
 
 
 def _check_crossings(
     points: np.ndarray, width: float, declared: Sequence[tuple[float, float]]
-) -> tuple[list[str], list[Crossing]]:
+) -> tuple[list[Problem], list[Crossing]]:
     """The centerline may cross itself only where declared, and only as a clean X."""
     found = find_crossings(points)
     problems = []
@@ -650,34 +773,62 @@ def _check_crossings(
         best = int(np.argmin(dist)) if dist else -1
         if best < 0 or dist[best] > CROSSING_MATCH:
             problems.append(
-                f"el cruce {k} declarado en ({dx:g}, {dy:g}) no existe: la línea central no se "
-                f"cruza a menos de {CROSSING_MATCH:g} m de ahí"
+                Problem(
+                    "crossing_missing",
+                    f"El cruce {k} no existe: no hay corte a {_num(CROSSING_MATCH)} m de "
+                    f"{_xy(dx, dy)}",
+                    points=((dx, dy),),
+                    crossing=k - 1,
+                    data={"match": CROSSING_MATCH},
+                )
             )
         elif best in claimed:
-            problems.append(f"los cruces {claimed[best]} y {k} declaran el mismo cruce")
+            problems.append(
+                Problem(
+                    "crossing_duplicate",
+                    f"Los cruces {claimed[best]} y {k} son el mismo",
+                    points=((dx, dy),),
+                    crossing=k - 1,
+                )
+            )
         else:
             claimed[best] = k
     bend = np.abs(curvature(points))
     for n, c in enumerate(found):
-        where = f"({c.x:.0f}, {c.y:.0f})"
+        where = _xy(c.x, c.y)
+        here = {"points": ((c.x, c.y),), "crossing": claimed[n] - 1 if n in claimed else None}
         if n not in claimed:
             problems.append(
-                f"la línea central se cruza en {where} y ese cruce no está declarado en 'crossings'"
+                Problem("crossing_undeclared", f"Cruce en {where} sin declarar", **here)
             )
             continue
         if c.angle < CROSSING_MIN_ANGLE:
             problems.append(
-                f"el cruce en {where} es demasiado oblicuo: {math.degrees(c.angle):.0f}° "
-                f"(mínimo {math.degrees(CROSSING_MIN_ANGLE):.0f}°)"
+                Problem(
+                    "crossing_oblique",
+                    f"Cruce en {where} muy oblicuo: {_num(math.degrees(c.angle), 0)}°, "
+                    f"mínimo {_num(math.degrees(CROSSING_MIN_ANGLE), 0)}°",
+                    data={
+                        "angle": math.degrees(c.angle),
+                        "min": math.degrees(CROSSING_MIN_ANGLE),
+                    },
+                    **here,
+                )
             )
         near = np.hypot(points[:, 0] - c.x, points[:, 1] - c.y) <= zone
         if float(np.max(bend[near])) > CROSSING_MAX_CURVATURE:
             problems.append(
-                f"el cruce en {where} está demasiado cerca de una curva: los dos tramos deben "
-                f"ser rectos en {zone:g} m a su alrededor"
+                Problem(
+                    "crossing_curve",
+                    f"Cruce en {where} muy cerca de una curva: hacen falta {_num(zone)} m rectos",
+                    data={"straight": zone},
+                    **here,
+                )
             )
         if math.hypot(c.x - points[0, 0], c.y - points[0, 1]) < zone + CROSSING_START_MARGIN:
-            problems.append(f"el cruce en {where} está demasiado cerca de la línea de meta")
+            problems.append(
+                Problem("crossing_start", f"Cruce en {where} muy cerca de la meta", **here)
+            )
     return problems, found
 
 
@@ -698,19 +849,23 @@ def _check_bridge(
     found: Sequence[Crossing],
     declared: Sequence[tuple[float, float]],
     bridge: BridgeSpec,
-) -> list[str]:
+) -> list[Problem]:
     """The bridge must fit: its crossing exists, the ramp stays clear of the start line, the
     deck is straight, the track is long enough and nothing else touches the ramps."""
     if not 0 <= bridge.crossing < len(declared):
         return [
-            f"el puente usa el cruce {bridge.crossing} pero 'crossings' declara "
-            f"{len(declared)} cruce(s)"
+            Problem(
+                "bridge_crossing",
+                f"El puente usa el cruce {bridge.crossing + 1}, que no existe",
+                data={"crossing": bridge.crossing, "crossings": len(declared)},
+            )
         ]
     k = match_declared(found, declared)[bridge.crossing]
     if k < 0:
         return []  # the declared crossing does not exist: already reported
     crossing = found[k]
-    where = f"({crossing.x:.0f}, {crossing.y:.0f})"
+    where = _xy(crossing.x, crossing.y)
+    here = {"points": ((crossing.x, crossing.y),), "crossing": bridge.crossing}
     seg = np.roll(points, -1, axis=0) - points
     seg_len = np.hypot(seg[:, 0], seg[:, 1])
     length = float(seg_len.sum())
@@ -726,23 +881,43 @@ def _check_bridge(
     deck_half = deck_half_length(width, crossing.angle)
     if abs(float(wrap(0.0 - s_over))) <= reach + START_CLEARANCE:
         problems.append(
-            f"la rampa del puente en {where} llega a la línea de meta: necesita "
-            f"{reach + START_CLEARANCE:.0f} m libres desde el cruce; aleja el cruce de la meta "
-            "o acorta 'ramp'"
+            Problem(
+                "bridge_ramp_start",
+                f"La rampa del puente en {where} llega a la meta: hacen falta "
+                f"{_num(reach + START_CLEARANCE, 0)} m libres desde el cruce",
+                data={"clear": reach + START_CLEARANCE},
+                **here,
+            )
         )
     deck = np.abs(wrap(arc - s_over)) <= deck_half
     if float(np.max(np.abs(curvature(points))[deck])) > CROSSING_MAX_CURVATURE:
         problems.append(
-            f"el tablero del puente en {where} no es recto: debe serlo en {2 * deck_half:.0f} m "
-            "alrededor del cruce"
+            Problem(
+                "bridge_deck_bend",
+                f"El tablero del puente en {where} no es recto: hacen falta "
+                f"{_num(2 * deck_half, 0)} m rectos",
+                data={"straight": 2 * deck_half},
+                **here,
+            )
         )
     if length < MIN_LENGTH_RATIO * 2.0 * reach:
         problems.append(
-            f"el puente en {where} mide {2 * reach:.0f} m con sus rampas y el circuito "
-            f"{length:.0f} m: debe ser al menos {MIN_LENGTH_RATIO:g} veces más largo"
+            Problem(
+                "bridge_too_short",
+                f"El puente en {where} mide {_num(2 * reach, 0)} m con las rampas: el circuito "
+                f"({_num(length, 0)} m) debe ser al menos {_num(MIN_LENGTH_RATIO)} veces más largo",
+                data={"bridge": 2 * reach, "length": length, "ratio": MIN_LENGTH_RATIO},
+                **here,
+            )
         )
     if abs(float(wrap(s_over - s_under))) <= 2.0 * (reach + width):
-        problems.append(f"las dos ramas del cruce en {where} están demasiado juntas para un puente")
+        problems.append(
+            Problem(
+                "bridge_branches_close",
+                f"Las dos ramas del puente en {where} están muy juntas",
+                **here,
+            )
+        )
     # No other part of the road may run through the ground under the ramps.
     tunnel = tunnel_half_length(width, crossing.angle) + 2.0
     others = (np.abs(wrap(arc - s_over)) > reach + width) & (np.abs(wrap(arc - s_under)) > tunnel)
@@ -750,8 +925,31 @@ def _check_bridge(
     if others.any() and len(ramp):
         d2 = ((points[others, None, :] - ramp[None, :, :]) ** 2).sum(axis=2).min(axis=1)
         if float(d2.min()) < (width / 2 + 1.0 + 1.0) ** 2:
-            problems.append(f"otra parte del circuito pasa por la rampa del puente en {where}")
+            problems.append(
+                Problem(
+                    "bridge_ramp_blocked",
+                    f"Otra parte del circuito pasa por la rampa del puente en {where}",
+                    **here,
+                )
+            )
     return problems
+
+
+def check_curve(points: np.ndarray) -> tuple[float, Problem | None]:
+    """The tightest radius of a centerline (m) and the problem if it is below the minimum
+    (placed at the tightest point). The cheap part of ``check_centerline``."""
+    bend = np.abs(curvature(points))
+    kappa = float(np.max(bend))
+    min_radius = 1.0 / kappa if kappa > 0 else math.inf
+    if kappa * MIN_RADIUS <= 1.0:
+        return min_radius, None
+    i = int(np.argmax(bend))
+    return min_radius, Problem(
+        "tight_curve",
+        f"Curva muy cerrada: radio {_num(min_radius, 1)} m, mínimo {_num(MIN_RADIUS)} m",
+        points=((float(points[i, 0]), float(points[i, 1])),),
+        data={"radius": min_radius, "min": MIN_RADIUS},
+    )
 
 
 def check_centerline(
@@ -767,17 +965,13 @@ def check_centerline(
     With ``declared`` crossings (a format 2 file) the centerline may cross itself exactly
     there, see ``_check_crossings``; without them any self-crossing is an error. A
     ``bridge`` adds the checks of ``_check_bridge``."""
-    problems = []
+    problems: list[Problem] = []
     length = closed_length(points)
-    kappa = float(np.max(np.abs(curvature(points))))
-    min_radius = 1.0 / kappa if kappa > 0 else math.inf
+    min_radius, tight = check_curve(points)
     if not MIN_LENGTH <= length <= MAX_LENGTH:
         problems.append(_length_problem(length))
-    if kappa * MIN_RADIUS > 1.0:
-        problems.append(
-            f"curva demasiado cerrada: radio mínimo {min_radius:.1f} m en el trazado "
-            f"(mínimo {MIN_RADIUS:g} m); ensancha alguna esquina o aléjala de las vecinas"
-        )
+    if tight is not None:
+        problems.append(tight)
     if not MIN_LENGTH <= length <= MAX_LENGTH:
         # The O(samples^2) checks below are skipped: the track may be enormous.
         return TrackReport(tuple(problems), length, min_radius)
@@ -786,22 +980,43 @@ def check_centerline(
     if declared:
         crossing_problems, found = _check_crossings(points, width, declared)
         problems += crossing_problems
-        gap = narrowest_gap(points, width, found)
+        closest = _closest_parts(points, width, found)
+        gap = math.inf if closest is None else closest[0]
         if not has_clearance_with_crossings(points, width, CLEARANCE, found):
+            where = closest[1:] if closest is not None else ()
             problems.append(
-                f"dos partes del circuito están demasiado cerca fuera de los cruces: quedan "
-                f"{gap:.1f} m de hierba entre ellas y se necesitan al menos {CLEARANCE:g} m"
+                Problem(
+                    "clearance_crossings",
+                    f"Dos tramos muy cerca fuera de los cruces: {_num(gap, 1)} m de hierba, "
+                    f"mínimo {_num(CLEARANCE)} m",
+                    points=where,
+                    data={"gap": gap, "min": CLEARANCE},
+                )
             )
         if bridge is not None:
             problems += _check_bridge(points, width, found, declared, bridge)
-    elif _crossing(points, stride=2) is not None:
-        problems.append("la línea central se cruza a sí misma")
+    elif (pair := _crossing(points, stride=2)) is not None:
+        pts = points[::2]
+        n = len(pts)
+        a, b = pair
+        where = _segment_intersection(
+            *(tuple(map(float, pts[k % n])) for k in (a, a + 1, b, b + 1))
+        )
+        problems.append(
+            Problem("self_crossing", "El circuito se cruza consigo mismo", points=(where,))
+        )
     else:
-        gap = narrowest_gap(points, width)
+        closest = _closest_parts(points, width)
+        gap = math.inf if closest is None else closest[0]
         if not has_clearance(points, width, CLEARANCE):
+            where = closest[1:] if closest is not None else ()
             problems.append(
-                f"dos partes del circuito están demasiado cerca: quedan {gap:.1f} m de hierba "
-                f"entre ellas y se necesitan al menos {CLEARANCE:g} m"
+                Problem(
+                    "clearance",
+                    f"Dos tramos muy cerca: {_num(gap, 1)} m de hierba, mínimo {_num(CLEARANCE)} m",
+                    points=where,
+                    data={"gap": gap, "min": CLEARANCE},
+                )
             )
     return TrackReport(tuple(problems), length, min_radius, gap, len(found))
 

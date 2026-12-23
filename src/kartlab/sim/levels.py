@@ -61,6 +61,17 @@ class BridgeSpec:
     ramp: float = DEFAULT_RAMP
 
 
+MIN_TRIG = 1e-3  # a crossing this close to parallel is invalid anyway: no division by ~0
+
+
+def _sin(angle: float) -> float:
+    return max(math.sin(angle), MIN_TRIG)
+
+
+def _tan(angle: float) -> float:
+    return max(math.tan(angle), MIN_TRIG)
+
+
 def deck_half_length(width: float, angle: float) -> float:
     """Half the flat deck (m): it covers the whole footprint of the road underneath.
 
@@ -69,14 +80,14 @@ def deck_half_length(width: float, angle: float) -> float:
     ``width / sin`` plus the upper road's own half width over ``tan`` on each end.
     """
     half = width / 2
-    return width / math.sin(angle) / 2 + half / math.tan(angle) + DECK_MARGIN
+    return width / _sin(angle) / 2 + half / _tan(angle) + DECK_MARGIN
 
 
 def tunnel_half_length(width: float, angle: float) -> float:
     """Half the tunnel (m), measured along the lower road (same geometry as the deck)."""
     half = width / 2
     reach = half + EMBANKMENT_MARGIN
-    return reach / math.sin(angle) + half / math.tan(angle) + PORTAL_MARGIN
+    return reach / _sin(angle) + half / _tan(angle) + PORTAL_MARGIN
 
 
 def bridge_reach(width: float, angle: float, bridge: BridgeSpec) -> float:
