@@ -8,6 +8,7 @@ use kart_train::config::TrainConfig;
 use kart_train::evaluate::{TrackResult, eval_tracks, evaluate};
 use kart_train::policy::SavedPolicy;
 use kart_train::run::{RunPaths, write_yaml};
+use kartlab::paths::Paths;
 use serde::Serialize;
 
 #[derive(Args)]
@@ -15,9 +16,9 @@ pub struct Options {
     /// Carpeta del run (por defecto, el último)
     #[arg(long)]
     run: Option<PathBuf>,
-    /// Carpeta de los runs
-    #[arg(long, default_value = "runs")]
-    runs_dir: PathBuf,
+    /// Carpeta de los runs (por defecto, la de KART LAB)
+    #[arg(long)]
+    runs_dir: Option<PathBuf>,
     /// best, latest o el número de pasos de un checkpoint
     #[arg(long, default_value = "best")]
     checkpoint: String,
@@ -55,8 +56,12 @@ pub fn run(options: &Options) -> Result<(), String> {
 
     let run = match &options.run {
         Some(root) => RunPaths { root: root.clone() },
-        None => RunPaths::latest(&options.runs_dir)
-            .ok_or_else(|| format!("no hay ningún run en {}", options.runs_dir.display()))?,
+        None => {
+            let runs = options.runs_dir.clone();
+            let runs = runs.unwrap_or_else(|| Paths::discover().runs());
+            RunPaths::latest(&runs)
+                .ok_or_else(|| format!("no hay ningún run en {}", runs.display()))?
+        }
     };
     let (env_config, _) = TrainConfig::load(&run.config())?.env_config()?;
     let path = model_path(&run, &options.checkpoint)?;

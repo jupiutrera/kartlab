@@ -311,7 +311,10 @@ impl Activity for EditorApp {
     fn resumed(&mut self, ctx: &mut Context) {
         // Whatever was held or pointed at when the other screen opened is gone.
         self.mouse = ctx.input.mouse;
-        self.toast = None;
+        // If the window was closed from the other screen, the warning is there to be read.
+        if self.now > self.quit_armed_until {
+            self.toast = None;
+        }
         self.update_hover();
     }
 

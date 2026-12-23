@@ -78,4 +78,13 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: Tests
-        run: cargo test --locked
+        run: cargo test --locked --no-fail-fast
+
+      # Lo que se ha dibujado y, en magenta, lo que no coincide con la referencia
+      - name: Guardar las capturas que fallan
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: capturas-${{ matrix.os }}
+          path: target/pictures
+          if-no-files-found: ignore

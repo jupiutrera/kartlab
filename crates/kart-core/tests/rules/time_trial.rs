@@ -118,6 +118,18 @@ fn rotated(track: &Track, by: usize) -> Arc<Track> {
 }
 
 #[test]
+fn a_worse_lap_never_replaces_a_record_saved_meanwhile_from_another_window() {
+    let (folder, track) = (Folder::new("windows"), harbor());
+    let mut run = Run::new(&track, &folder);
+    folder.store().save(&track, &scaled(&lap(), 0.9)).unwrap();
+    let better = folder.store().load(&track).unwrap().unwrap();
+    let event = run.lap(1.0, true);
+    assert!(event.valid && !event.record);
+    assert_eq!(event.previous, Some(better.lap_time));
+    assert_eq!(folder.store().load(&track).unwrap().unwrap(), better);
+}
+
+#[test]
 fn a_saved_record_loads_again_from_a_small_utf8_file_with_unix_line_ends() {
     let (folder, track, record) = (Folder::new("round"), harbor(), lap());
     let path = folder.store().save(&track, &record).unwrap();

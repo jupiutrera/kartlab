@@ -61,6 +61,8 @@ pub struct VideoWriter {
     said: Option<JoinHandle<VecDeque<String>>>,
     bytes: Vec<u8>,
     frames: u64,
+    /// The file has every frame: it is kept even if it cannot take its name.
+    whole: bool,
 }
 
 impl VideoWriter {
@@ -112,6 +114,7 @@ impl VideoWriter {
             said: Some(said),
             bytes: vec![0; (CANVAS_W * CANVAS_H * 4) as usize],
             frames: 0,
+            whole: false,
         })
     }
 
@@ -153,8 +156,14 @@ impl VideoWriter {
         if !done {
             return Err(self.failure());
         }
-        std::fs::rename(&self.part, &self.path)
-            .map_err(|error| format!("no se puede guardar {}: {error}", self.path.display()))?;
+        self.whole = true;
+        std::fs::rename(&self.part, &self.path).map_err(|error| {
+            format!(
+                "no se puede guardar {}: {error}\nEl vídeo está en {}",
+                self.path.display(),
+                self.part.display()
+            )
+        })?;
         Ok(self.path.clone())
     }
 
@@ -179,7 +188,9 @@ impl Drop for VideoWriter {
         // After `finish` or a failure there is no process left to stop and no part file.
         let _ = self.child.kill();
         let _ = self.child.wait();
-        let _ = std::fs::remove_file(&self.part);
+        if !self.whole {
+            let _ = std::fs::remove_file(&self.part);
+        }
     }
 }
 

@@ -204,6 +204,19 @@ fn a_video_that_is_not_finished_leaves_nothing_behind() {
 }
 
 #[test]
+fn a_whole_video_that_cannot_take_its_name_is_kept_and_said() {
+    let Some(ffmpeg) = ffmpeg() else { return };
+    let folder = Folder::new("busy");
+    let out = folder.0.join("a.mp4");
+    fs::create_dir(&out).unwrap(); // as when a player has the old video open
+    let mut writer = VideoWriter::new(&ffmpeg, &out).unwrap();
+    writer.write(&Surface::new(320, 180)).unwrap();
+    let error = writer.finish().unwrap_err();
+    assert!(error.contains("a.part.mp4"), "{error}");
+    assert!(folder.0.join("a.part.mp4").is_file());
+}
+
+#[test]
 fn when_ffmpeg_dies_its_last_words_are_shown() {
     let Some(ffmpeg) = ffmpeg() else { return };
     let folder = Folder::new("dies");
