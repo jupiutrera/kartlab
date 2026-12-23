@@ -30,7 +30,32 @@ uv run python scripts/track_file.py validate tracks/ejemplo.json     # validar /
 uv run python scripts/editor.py tracks/ejemplo.json   # editor de circuitos con ratón (--new para uno nuevo)
 ```
 
+Versión en Rust (en curso):
+
+```sh
+cargo test                           # tests (perfil rápido de compilar)
+cargo clippy --all-targets -- -D warnings
+cargo fmt
+cargo run --release -- track validate tracks/ejemplo.json   # también: track export, bench
+uv run python crates/kart-core/tests/golden/generate.py [parte ...]   # volver a grabar los datos de referencia
+```
+
 Sin ventana (CI, capturas): `SDL_VIDEODRIVER=dummy` y `scripts/drive.py --frames N --screenshot f.png` (igual en `viewer.py` y `editor.py`).
+
+## Migración a Rust
+
+Decidida por el usuario el 23 de diciembre de 2026, en cuatro fases con su visto bueno al final de cada una. La versión de Python sigue funcionando hasta la fase 4.
+
+1. Núcleo: física, circuitos, rayos y entorno. Mismas trayectorias, observaciones y recompensas que Python.
+2. Entrenamiento: PPO propio en CPU, checkpoints y evaluación. Mismo porcentaje de circuitos superados y modelos ya entrenados convertidos.
+3. Juego: render, menú, carrera, contrarreloj y visor. Capturas comparadas con las actuales.
+4. Editor y vídeos. Se retira Python y sus tests pasan a Rust.
+
+- `crates/kart-core`: la simulación, sin nada de dibujo. `crates/kartlab`: el programa (`kartlab track`, `kartlab bench`).
+- Mientras existan las dos versiones, un cambio en `src/kartlab/sim` o `env` va también a `kart-core`, y se vuelven a grabar los datos de `crates/kart-core/tests/golden/`. Nunca regrabes ni aflojes una tolerancia solo para que un test pase.
+- `tests/parity` compara con Python; `tests/rules` comprueba lo que la simulación promete (ningún truco suma, los muros paran, los karts no se atraviesan).
+- Diferencia buscada: en los circuitos generados, los de exhibición y los de fichero sin `start`, la salida va al centro de la recta más larga entre las igual de rectas (en Python lo decide el redondeo). El trazado es el mismo; la salida de Puerto se mueve 77 m y la de Evaluación 8 cambia de recta.
+- Nada de GPU ni de píxeles para la IA tampoco aquí. Una dependencia nueva tiene que ahorrar mucho código.
 
 ## Estructura
 

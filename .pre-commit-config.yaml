@@ -28,6 +28,12 @@ repos:
         entry: uv run --frozen ruff format
         language: system
         types_or: [python, pyi]
+      - id: cargo-fmt
+        name: cargo fmt
+        entry: cargo fmt
+        language: system
+        types: [rust]
+        pass_filenames: false
       - id: uv-lock
         name: uv lock --check
         entry: uv lock --check

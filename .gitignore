@@ -47,3 +47,6 @@ docs/especificacion.md
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Rust
+/target/
