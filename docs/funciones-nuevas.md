@@ -41,7 +41,7 @@ Se construyen **después** del port completo (fases 3 y 4 de `docs/plan-rust.md`
 
 ## F1. La IA aprende tu circuito
 
-**Qué es:** eliges un circuito, la IA lo aprende desde cero en unos segundos y ves en un mapa cómo cada intento llega un poco más lejos.
+**Qué es:** eliges un circuito, la IA lo aprende desde cero en alrededor de un minuto y ves en un mapa cómo cada intento llega un poco más lejos.
 
 ### Dónde está
 1. Pantalla "Entrenar a la IA": primera fila nueva, `Aprender un circuito`, con la descripción `La IA aprende el que elijas`. Las configuraciones siguen debajo igual.
@@ -66,6 +66,7 @@ Se construyen **después** del port completo (fases 3 y 4 de `docs/plan-rust.md`
 - Esc con el entrenamiento en marcha: cuadro `¿Dejar de aprender?` con `Seguir` / `Parar`.
 
 **Final:**
+- Su mejor vuelta se dibuja en blanco, y en naranja donde derrapa.
 - `¡APRENDIDO!` si el mejor modelo da 3 vueltas limpias. Si no, `Aún no completa la vuelta`.
 - Con éxito: `Intro verlo conducir`, `C correr contra él`, `R repetir`, `Esc volver`.
 - Sin éxito: `Intro probar otra vez` (semilla + 1), `R repetir`, `Esc volver`.
@@ -78,7 +79,7 @@ Se construyen **después** del port completo (fases 3 y 4 de `docs/plan-rust.md`
 
 ### Técnica
 - Proceso aparte: el propio ejecutable con `train pilots/<clave>/aprende.yaml --runs-dir pilots/<clave> --stop-file <ruta>`, hilos por defecto y prioridad baja.
-- `aprende.yaml` (escrito con serde, no a mano por las rutas de Windows): `name: aprende`, `seed: 0`, `total_steps: 1000000`, `n_envs: 8`, `env.track: <ruta de circuito.json>`, `ppo: {n_steps: 512, batch_size: 1024, n_epochs: 10, learning_rate: 0.0003}`, `checkpoint_at: [0, 8000, 16000, 24000, 32000, 48000, 64000, 96000, 128000, 200000, 300000, 500000, 750000, 1000000]`, `checkpoint_every: 1000000`, `eval_every: 100000`, `eval_tracks: [<la misma ruta>]`, `eval_laps: 3`.
+- `aprende.yaml` (escrito con serde, no a mano por las rutas de Windows) sale de `recipe()`, en `play/pilots.rs`. Con derrape desde el 24 de diciembre de 2026: la mayor parte de los intentos son en circuitos al azar (`practice`), porque quien solo ve uno no aprende a derrapar (ver `experimentos.md`). Los que se dibujan son siempre en el elegido.
 - No usa `logs/current-training.json`. **El proceso hijo muere** al parar, al salir de la pantalla y al cerrar el juego (no se adopta: dura segundos).
 - Si ya hay un entrenamiento del menú en marcha: `Ya hay un entrenamiento en marcha` y no arranca.
 - Si el proceso falla: cuadro `No se pudo aprender` con las últimas líneas del registro.

@@ -29,7 +29,7 @@ Driving and editing tracks work right away. To watch the AI or race against it, 
 
 ## Principles
 
-- **The AI does not see the screen.** It gets 18 numbers: 11 distances to the edges of the track, its speed, its heading and little else. The drawing is a separate layer that only reads the state of the simulation, and it does not run while training.
+- **The AI does not see the screen.** It gets 22 numbers: 11 distances to the edges of the track, its speed, its heading, how the drift is going and little else. The drawing is a separate layer that only reads the state of the simulation, and it does not run while training.
 - **CPU only.** No CUDA, OpenGL or shaders. It is meant for a modest laptop.
 - **All original.** Graphics, lettering, tracks and sound come out of the code. The only outside piece is the colour palette, listed in [docs/assets.md](docs/assets.md) (in Spanish).
 
@@ -71,7 +71,7 @@ If the AI knows the track, its ghost races beside you and its best lap sets the 
 
 ![Drift with sparks](docs/img/derrape.png)
 
-Above 36 km/h, steering and off the grass, hold **Shift**: the kart slides and turns tighter. Steer in to close the drift and counter-steer to open it. Letting go gives a turbo in proportion to the time drifted, up to 2.4 s. Touching the grass loses it. The AI does not drift.
+Above 36 km/h, steering and off the grass, hold **Shift**: the kart slides and turns tighter. Steer in to close the drift and counter-steer to open it. Letting go gives a turbo in proportion to the time drifted, up to 2.4 s. Touching the grass loses it. The AI has the same button and learns to use it on its own: long drifts in the corners and short ones, one after another, on the straights.
 
 ## The AI
 
@@ -99,9 +99,9 @@ Each training creates `runs/<date>_<name>/` with the configuration, the commit, 
 
 The algorithm is PPO, written in this project (`crates/kart-train`):
 
-- **What it gets:** 11 distance rays in a 180° fan, speed, angle to the track, its last action, the actual position of the wheel and the sideways speed.
-- **What it decides:** steering and throttle or brake, about 15 times per second.
-- **What it is rewarded for:** the metres driven along the track (going back takes them away) and completed laps. It loses a little for jerky steering and more for leaving the road, which ends the attempt.
+- **What it gets:** 11 distance rays in a 180° fan, speed, angle to the track, its last action, the actual position of the wheel, the sideways speed and the state of the drift and the turbo.
+- **What it decides:** steering, throttle or brake and the drift button, about 15 times per second.
+- **What it is rewarded for:** the metres driven along the track (going back takes them away), less those it would drive in that time at 50 km/h: going slowly does not pay. It loses a little for jerky steering and more for leaving the road, which ends the attempt.
 
 ### Watch it drive
 
@@ -137,7 +137,7 @@ cargo run --release -- viewer --mode race --track canyon  # straight to a race o
 
 ![Brain panel with the AI blind on the left](docs/img/sabotaje.png)
 
-It shows what the network gets and decides at each moment: the 11 rays, the wheel, the throttle, the brake and **V(s)**, the reward it expects from there on, over the last 10 seconds. The ray that moves the wheel the most is white, with the label «Mira» (looks at). When you sabotage it, the blinded rays turn grey and you can see V(s) fall.
+It shows what the network gets and decides at each moment: the 11 rays, the wheel, the throttle, the brake and **V(s)**, the reward it expects from there on, over the last 10 seconds. The ray that moves the wheel the most is white, with the label «Mira» (looks at). At the bottom, DER is the turbo earned so far in the drift. When you sabotage it, the blinded rays turn grey and you can see V(s) fall.
 
 ### Swarm
 
