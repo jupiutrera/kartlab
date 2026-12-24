@@ -221,9 +221,11 @@ cargo run --release -- track validate tracks/ejemplo.json
 cargo run --release -- track export --showcase canyon --out tracks/my-canyon.json
 ```
 
-![Track editor](docs/img/editor.png)
+![Track editor, with an X where the AI leaves the road](docs/img/editor.png)
 
 You draw with the mouse and it is checked as you go. The panel says whether the track is valid and, if not, what fails and where; click the message to go there.
+
+As soon as you let go of a corner, the AI tries the track. The panel gives its lap time or, if it does not finish, says that it leaves the road, and an X marks where.
 
 | Gesture or key | What it does |
 | --- | --- |

@@ -14,7 +14,7 @@ use super::entries::{Flow, Launch};
 use super::hub::{Hub, NO_RUN_REASON, Nav};
 use super::tracks::{self, NEW};
 use crate::app::Context;
-use crate::editor::{EditorApp, EditorOptions, new_track};
+use crate::editor::{EditorApp, EditorOptions, TestDriver, new_track};
 use crate::paths::Paths;
 use crate::play::duel::{Duel, DuelOptions};
 use crate::play::pilots::Circuit;
@@ -238,19 +238,25 @@ fn editor(hub: &mut Hub, flow: &Flow, ctx: &mut Context) {
             Err(error) => return hub.say("No se pudo abrir el circuito", error.to_string()),
         }
     };
+    let usual = hub.opponent();
     let options = EditorOptions {
         new,
-        ..editor_options(&hub.paths, &hub.trainer)
+        ..editor_options(&hub.paths, &hub.trainer, usual)
     };
     ctx.open(Box::new(EditorApp::new(spec, path, options)));
 }
 
-/// An editor that can drive a design, and have the AI learn it, on top of itself.
-pub fn editor_options(paths: &Paths, trainer: &Path) -> EditorOptions {
+/// An editor that can drive a design, and have the AI learn it, on top of itself. `usual` is
+/// the AI that tries every design.
+pub fn editor_options(paths: &Paths, trainer: &Path, usual: Option<RunPaths>) -> EditorOptions {
     let (drive, learn, trainer) = (paths.clone(), paths.clone(), trainer.to_owned());
     EditorOptions {
         new: false,
         root: paths.root.clone(),
+        driver: Some(TestDriver {
+            paths: paths.clone(),
+            usual,
+        }),
         try_out: Some(Box::new(move |_, track| {
             let settings = Settings::load(&drive.settings());
             let options = DriveOptions {

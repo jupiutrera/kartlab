@@ -6,6 +6,7 @@ use clap::Args;
 use kart_core::trackfile::TrackSpec;
 use kartlab::editor::{EditorApp, EditorOptions, new_track};
 use kartlab::paths::Paths;
+use kartlab::play::rival;
 use kartlab::screens::menu::editor_options;
 
 use super::show::{WindowOptions, show};
@@ -44,7 +45,7 @@ pub fn run(options: Options) -> Result<(), String> {
         options.track,
         EditorOptions {
             new,
-            ..editor_options(&paths, &program)
+            ..editor_options(&paths, &program, rival::usual(&paths))
         },
     );
     show(Box::new(editor), &options.window)
