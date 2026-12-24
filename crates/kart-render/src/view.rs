@@ -29,6 +29,8 @@ const RAYS: (usize, f64, f64) = (11, PI, 60.0);
 /// A blow shakes the picture this long (s) and at most this much (px).
 const SHAKE_SECONDS: f64 = 0.15;
 const SHAKE_PIXELS: f64 = 2.0;
+/// How long a camera has been following a kart when it is settled, in frames of 1/60 s.
+const SETTLE_FRAMES: u32 = 60;
 
 pub struct GameView {
     pub world: WorldRenderer,
@@ -94,6 +96,20 @@ impl GameView {
         self.cameras.iter_mut().for_each(Camera::reset);
         self.world.forget_effects();
         self.blow = None;
+    }
+
+    /// After [`Self::reset_cameras`] the camera moves back from the kart little by little. With a
+    /// kart that is already on its way, put it in its place at once.
+    pub fn settle(&mut self, kart: &KartVisual) {
+        let track = self.world.track().clone();
+        let camera = &mut self.cameras[self.camera as usize];
+        let dt = 1.0 / 60.0;
+        for ago in (1..=SETTLE_FRAMES).rev() {
+            let mut kart = kart.kart;
+            kart.x -= kart.vx * f64::from(ago) * dt;
+            kart.y -= kart.vy * f64::from(ago) * dt;
+            camera.update(&kart, dt, &track);
+        }
     }
 
     /// The kart that the camera follows hits something at a point: sparks and a shake, by how

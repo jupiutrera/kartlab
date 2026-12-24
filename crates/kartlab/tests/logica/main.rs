@@ -5,6 +5,7 @@ mod drivers;
 mod duel;
 mod launch;
 mod parity;
+mod practice;
 mod race;
 mod rival;
 mod sabotage;

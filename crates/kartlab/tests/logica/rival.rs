@@ -151,6 +151,13 @@ fn the_stretches_say_where_the_time_goes() {
     let from: Vec<f64> = zones.iter().map(|zone| zone.from).collect();
     assert_eq!(from, [500.0, 0.0]);
     assert!(losses(&compare(&ai, &ai, length)).is_empty());
+    // One who loses everywhere still has a worst place, and not the whole lap.
+    let mine = lap(length, [11.0, 12.0, 14.0, 11.0]);
+    let zones = losses(&compare(&mine, &ai, length));
+    assert_eq!((zones[0].from, zones[0].to), (500.0, 750.0));
+    assert!(zones.iter().all(|zone| zone.to - zone.from <= 250.0));
+    let total: f64 = zones.iter().map(|zone| zone.lost).sum();
+    assert!((total - 8.0).abs() < 1e-6, "{total}");
 }
 
 #[test]

@@ -90,6 +90,7 @@ Sin ventana (CI, capturas): `--frames N --screenshot f.png` en cualquier orden c
 - La física avanza a pasos de 1/60 s; sin ventana, un fotograma es un paso. La opción «Velocidad» solo cambia cuántos pasos hay por segundo de reloj, y lo que se mueve se dibuja adelantado lo que falta para el siguiente (`Stepper::left_over`).
 - Si añades una tecla, anótala en la ayuda de la pantalla y en las tablas de los dos README y, si es una letra de una pantalla donde se conduce, en `SHORTCUTS` (`play/keys.rs`): el jugador no puede elegirla para conducir.
 - El menú es una lista corta con dos submenús (`Group` en `menu/entries.rs`). Lo nuevo va en un submenú; las claves de `--open` no cambian.
+- Un intento de «Entrenar un tramo» (`play/practice.rs`) no es una vuelta: no pasa por `TimeTrial` y nunca puede dar un récord.
 - El sabotaje a la IA filtra lo que recibe la red en el visor; el entorno no se toca.
 - El duelo (`play/duel.rs`) entrena de verdad, siempre con la misma receta y la semilla 0: si cambias `duel_recipe` o `duel_checkpoints`, cambian las generaciones y las marcas guardadas (`duelo.json`) dejan de ser comparables. Su carpeta se borra al salir.
 - Textos en español llano, sin nombres internos. Los términos son derrape, turbo y colisiones.

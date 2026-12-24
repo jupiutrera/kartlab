@@ -31,6 +31,8 @@ const MIN_AVERAGE_SPEED: f64 = 6.0;
 const SAMPLE_EVERY: u32 = 2;
 /// Length of the stretches the laps are compared in (m).
 const STRETCH: f64 = 25.0;
+/// The most of them in one place where time is lost: some ten seconds.
+const ZONE: usize = 10;
 
 /// Follows a kart and keeps every whole lap it drives.
 #[derive(Clone, Debug, Default)]
@@ -213,7 +215,7 @@ pub fn opponent(
 }
 
 /// Times are compared as they are read on screen: in hundredths.
-fn hundredths(seconds: f64) -> i64 {
+pub(super) fn hundredths(seconds: f64) -> i64 {
     (seconds * 100.0).round() as i64
 }
 
@@ -305,18 +307,39 @@ pub fn compare(mine: &Record, ai: &Record, length: f64) -> Vec<Stretch> {
         .collect()
 }
 
-/// The places where time is lost, the worst first: a corner usually takes several stretches.
+/// The places where time is lost, the worst first: a corner usually takes several stretches. One
+/// who loses all the way round has many, not a single one as long as the lap.
 pub fn losses(stretches: &[Stretch]) -> Vec<Stretch> {
     let mut zones: Vec<Stretch> = Vec::new();
-    for stretch in stretches.iter().filter(|stretch| stretch.lost > LOSS) {
-        match zones.last_mut() {
-            Some(zone) if zone.to == stretch.from => {
-                zone.to = stretch.to;
-                zone.lost += stretch.lost;
-            }
-            _ => zones.push(*stretch),
+    for run in stretches.chunk_by(|a, b| (a.lost > LOSS) == (b.lost > LOSS)) {
+        if run[0].lost > LOSS {
+            cut(run, &mut zones);
         }
     }
     zones.sort_by(|a, b| b.lost.total_cmp(&a.lost));
     zones
+}
+
+/// Cut a run of stretches into zones that are not too long, each one where most time is lost in
+/// what is left.
+fn cut(run: &[Stretch], zones: &mut Vec<Stretch>) {
+    if run.is_empty() {
+        return;
+    }
+    let size = run.len().min(ZONE);
+    let lost = |zone: &[Stretch]| zone.iter().map(|stretch| stretch.lost).sum::<f64>();
+    // Of those that lose the same, the first one: the last decimal must not choose.
+    let steady = |zone: &[Stretch]| (lost(zone) * 1e4).round() as i64;
+    let windows = run.windows(size).enumerate().rev();
+    let worst = windows.max_by_key(|(_, zone)| steady(zone));
+    let Some((at, zone)) = worst else {
+        return;
+    };
+    zones.push(Stretch {
+        from: zone[0].from,
+        to: zone[size - 1].to,
+        lost: lost(zone),
+    });
+    cut(&run[..at], zones);
+    cut(&run[at + size..], zones);
 }
