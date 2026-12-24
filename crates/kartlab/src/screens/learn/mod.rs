@@ -96,14 +96,20 @@ pub struct LearnScreen {
     planned: Vec<u64>,
     attempts: Vec<Attempt>,
     verdict: Option<Verdict>,
-    /// The reference model on this circuit: what there was before.
-    before: Option<Attempt>,
+    /// The reference model on this circuit: what there was before. Its first lap, as in every
+    /// attempt, and the best of three, as in the verdict.
+    before: Option<(Attempt, Option<f64>)>,
     /// The attempt on screen and how long it has been there (s).
     shown: usize,
     age: f64,
     since_look: f64,
     error: Vec<String>,
     map: CircuitMap,
+}
+
+/// The best of some laps.
+fn fastest(laps: &[f64]) -> Option<f64> {
+    laps.iter().copied().reduce(f64::min)
 }
 
 impl LearnScreen {
@@ -163,11 +169,14 @@ impl LearnScreen {
     }
 
     /// How the model of the races does here, if there is one.
-    fn reference(&self) -> Option<Attempt> {
+    fn reference(&self) -> Option<(Attempt, Option<f64>)> {
         let run = best_generalist_run(&self.paths.runs())?;
         let version = load_best_version(&run).ok()?;
         let config = env_config(&run).ok()?;
-        pilots::attempt(&version.policy, &self.options.circuit.track, &config).ok()
+        let track = &self.options.circuit.track;
+        let first = pilots::attempt(&version.policy, track, &config).ok()?;
+        let laps = pilots::clean_laps(&version.policy, track, &config);
+        Some((first, laps.and_then(|laps| fastest(&laps))))
     }
 
     fn train(&mut self) -> Result<(), String> {

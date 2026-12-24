@@ -8,7 +8,7 @@ use kart_render::surface::Surface;
 use kart_render::ui::{self, Icon, Text};
 use kart_render::{CANVAS_H, CANVAS_W};
 
-use super::{ATTEMPT_SECONDS, HOLD_SECONDS, LearnScreen, Stage};
+use super::{ATTEMPT_SECONDS, HOLD_SECONDS, LearnScreen, Stage, fastest};
 use crate::panels::map::hints;
 use crate::play::drivers::format_steps;
 use crate::play::pilots::{Attempt, Outcome};
@@ -139,10 +139,17 @@ impl LearnScreen {
         ui::text(canvas, &name, 5, SECOND, ui::STONE_LIGHT);
     }
 
-    /// The reference on the second row; returns the width it took.
-    fn paint_before(&self, canvas: &mut Surface) -> i32 {
-        let Some(before) = &self.before else { return 0 };
-        Text::new(&before_text(before))
+    /// The reference on the second row, next to a first lap or to the `best` of several;
+    /// returns the width it took.
+    fn paint_before(&self, canvas: &mut Surface, best: bool) -> i32 {
+        let Some((first, fastest)) = &self.before else {
+            return 0;
+        };
+        let text = match fastest.filter(|_| best) {
+            Some(lap) => format!("Antes: vuelta {}", ui::fmt_clock(Some(lap))),
+            None => before_text(first),
+        };
+        Text::new(&text)
             .ink(ui::STONE_LIGHT)
             .right()
             .draw(canvas, CANVAS_W - 5, SECOND)
@@ -203,7 +210,7 @@ impl LearnScreen {
 
     fn paint_learning(&self, canvas: &mut Surface, now: f64) {
         self.paint_header(canvas, "APRENDIENDO", ui::YELLOW);
-        let taken = self.paint_before(canvas);
+        let taken = self.paint_before(canvas, false);
         self.paint_name(canvas, CANVAS_W - 20 - taken);
         let total = self.planned.len();
         if let Some(attempt) = self.attempts.get(self.shown) {
@@ -321,16 +328,16 @@ impl LearnScreen {
 
         if learned {
             self.paint_header(canvas, "¡APRENDIDO!", TONES[3].0);
-            let best = verdict.laps.iter().flatten().copied().reduce(f64::min);
+            let best = verdict.laps.as_deref().and_then(fastest);
             if let Some(lap) = best {
                 let text = format!("Vuelta {}", ui::fmt_clock(Some(lap)));
                 self.paint_hero(canvas, &text, ui::WHITE);
             }
-            let taken = self.paint_before(canvas);
+            let taken = self.paint_before(canvas, true);
             self.paint_name(canvas, CANVAS_W - 20 - taken);
         } else {
             self.paint_header(canvas, "Aún no completa la vuelta", ui::ORANGE);
-            let taken = self.paint_before(canvas);
+            let taken = self.paint_before(canvas, false);
             let reach = reach_text(furthest.map_or(0.0, |a| a.reached));
             let room = CANVAS_W - 30 - taken - ui::measure(&reach);
             let name = ui::ellipsize(&self.options.circuit.track.name, room);
