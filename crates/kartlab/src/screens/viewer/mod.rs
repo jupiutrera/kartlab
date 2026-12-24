@@ -26,6 +26,7 @@ use kart_render::camera::CameraKind;
 use kart_render::hud::HudInfo;
 use kart_render::palette::Variant;
 use kart_render::rect::Rect;
+use kart_render::sparks::push_ink;
 use kart_render::surface::Surface;
 use kart_render::ui;
 use kart_render::view::GameView;
@@ -129,6 +130,8 @@ pub struct ViewerOptions {
     pub usual: Option<RunPaths>,
     /// How many times faster than the clock on the wall everything goes, for a player.
     pub tempo: f64,
+    /// A blow shakes the camera.
+    pub shakes: bool,
 }
 
 impl ViewerOptions {
@@ -150,6 +153,7 @@ impl ViewerOptions {
             pilots: None,
             usual: None,
             tempo: 1.0,
+            shakes: true,
         }
     }
 }
@@ -276,6 +280,7 @@ impl ViewerScreen {
             options.variant,
         );
         game.diagnostics = options.diagnostics;
+        game.shakes = options.shakes;
         game.since_opened(0.0);
         let shared = Shared {
             game,
@@ -756,6 +761,8 @@ impl ViewerScreen {
         let shot = self.shot();
         let (karts, focus, info, driving) = match shot {
             Some(mut shot) => {
+                let drift = shot.karts[shot.focus].drift.as_ref();
+                shot.info.push = drift.and_then(push_ink);
                 if self.brain {
                     // The brain panel goes in the place of one of these.
                     let info = &mut shot.info;

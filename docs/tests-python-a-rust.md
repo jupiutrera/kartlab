@@ -95,3 +95,7 @@ Las referencias se comparan píxel a píxel, sin margen, en Windows y en Linux. 
   - `menu_options.png`: fila «Velocidad».
   - `cameras.json`, `bridge.json` y `bridge.png` no cambian: con el kart parado, la cámara y el puente son los de siempre.
 - El duelo (24 de diciembre de 2026): `menu_main.png`, `menu_run.png`, `menu_live.png`, `menu_options.png`, `menu_train_empty.png` y `menu_job.png`, por la entrada nueva «Duelo: la IA aprende», que es la primera. En `menu.json`, los recorridos que parten de la primera entrada bajan una o dos filas más para llegar a las mismas páginas; las capturas de esas páginas no cambian.
+- Los colores del derrape (24 de diciembre de 2026):
+  - `topdown_harbor.png`, `topdown_eval7.png`, `topdown_eight.png` y `topdown_bridge.png`: solo cambian las chispas y la llama, que tienen los colores y los tamaños de los tres niveles.
+  - `menu_options.png`: fila «Vibración de cámara» y filas un píxel más juntas.
+  - `mundo-derrape.png` es nueva: cada nivel, el empujón y un derrape perdido, de día y de noche.

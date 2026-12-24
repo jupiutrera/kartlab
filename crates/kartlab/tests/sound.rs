@@ -6,16 +6,16 @@ use std::path::Path;
 use std::time::Instant;
 
 use kart_core::autopilot::Autopilot;
-use kart_core::drift::DriftState;
-use kart_core::kart::KartParams;
+use kart_core::drift::{DriftState, step_drift};
+use kart_core::kart::{DT, KartParams, KartState};
 use kart_core::race::{Racer, Start};
 use kart_core::tracksets::showcase_track;
 use kartlab::sound::synth::{PEAK, Synth};
-use kartlab::sound::{Cue, Ride, Sound};
+use kartlab::sound::{Cue, Ride, Sound, sweep_cue};
 
 const RATE: usize = 48_000;
 
-const CUES: [(&str, Cue); 14] = [
+const CUES: [(&str, Cue); 18] = [
     ("mover", Cue::Move),
     ("aceptar", Cue::Accept),
     ("volver", Cue::Back),
@@ -25,6 +25,10 @@ const CUES: [(&str, Cue); 14] = [
     ("ultima", Cue::LastLap),
     ("record", Cue::Record),
     ("meta", Cue::Finish),
+    ("nivel-1", Cue::Charge(1)),
+    ("nivel-2", Cue::Charge(2)),
+    ("nivel-3", Cue::Charge(3)),
+    ("derrape-perdido", Cue::Lost),
     ("turbo-corto", Cue::Boost(0.0)),
     ("turbo-largo", Cue::Boost(1.0)),
     ("golpe", Cue::Bump(0.6)),
@@ -237,11 +241,10 @@ fn twenty_seconds_of_driving() {
         let (steer, throttle) = pilot.act(&racer);
         // Hold the sweep in every other stretch of two seconds.
         drift.hold = frame / 120 % 2 == 1;
-        let pushes = drift.push_id;
-        let charge = drift.charge();
+        let before = drift;
         racer.step_drifting(steer, throttle, &mut drift);
-        if drift.push_id > pushes {
-            synth.play(Cue::Boost(charge as f32));
+        if let Some(cue) = sweep_cue(&before, &drift) {
+            synth.play(cue);
         }
         synth.set_ride(Ride {
             engine: true,
@@ -256,6 +259,44 @@ fn twenty_seconds_of_driving() {
     assert!(drift.push_id >= 2, "the drive has pushes");
     assert!(peak(&sound) < 0.5, "{}", peak(&sound));
     assert!(jump(&sound) < 0.12, "{}", jump(&sound));
+}
+
+/// What is heard of a sweep of some steps, let go or lost on the grass at the end.
+fn heard_of_a_sweep(steps: usize, lost: bool) -> Vec<Cue> {
+    let mut kart = KartState {
+        vx: 16.0,
+        ..KartState::default()
+    };
+    let mut drift = DriftState::default();
+    let mut cues = Vec::new();
+    for step in 0..steps + 60 {
+        let over = step >= steps;
+        drift.hold = lost || !over;
+        let before = drift;
+        let grass = lost && over;
+        let params = KartParams::default();
+        step_drift(&mut kart, 0.5, 1.0, grass, &params, DT, &mut drift);
+        cues.extend(sweep_cue(&before, &drift));
+    }
+    cues
+}
+
+#[test]
+fn each_level_of_a_sweep_is_heard_once_and_then_the_push_or_the_loss() {
+    let [one, two, three] = [1, 2, 3].map(Cue::Charge);
+    assert_eq!(heard_of_a_sweep(5, false), [], "a touch gives nothing");
+    assert_eq!(
+        heard_of_a_sweep(5, true),
+        [],
+        "nor is there anything to lose"
+    );
+    assert_eq!(
+        heard_of_a_sweep(200, false),
+        [one, two, three, Cue::Boost(1.0)]
+    );
+    assert_eq!(heard_of_a_sweep(100, true), [one, two, Cue::Lost]);
+    let short = heard_of_a_sweep(40, false);
+    assert!(matches!(short[..], [Cue::Charge(1), Cue::Boost(charge)] if charge < 0.45));
 }
 
 #[test]

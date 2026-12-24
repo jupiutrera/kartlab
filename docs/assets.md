@@ -26,5 +26,5 @@ Todo lo demás se dibuja o se sintetiza por código, sin recursos externos:
 - **Circuitos de exhibición** (Puerto, Cañón y Meseta): trazados diseñados para este proyecto (`crates/kart-core/src/tracksets.rs`).
 - **Circuitos en fichero** (`tracks/ejemplo.json`, «Bahía del Faro»; `tracks/ocho.json` y `tracks/ocho_puente.json`, «Lazo del Molino»): diseños originales. No copian ningún circuito de otros juegos.
 - **Circuitos aleatorios y de evaluación**: generados a partir de una semilla (`crates/kart-core/src/track.rs`).
-- **Sonidos** (motor, derrape, hierba, golpes, cuenta atrás, vueltas y menú): osciladores y ruido (`crates/kartlab/src/sound/synth.rs`). No hay ficheros de audio ni música.
+- **Sonidos** (motor, derrape y sus niveles, hierba, golpes, cuenta atrás, vueltas y menú): osciladores y ruido (`crates/kartlab/src/sound/synth.rs`). No hay ficheros de audio ni música.
 - **Capturas de la documentación** (`docs/img/`): hechas con el propio juego.

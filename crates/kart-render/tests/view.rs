@@ -110,6 +110,33 @@ fn the_same_drive_gives_the_same_pixels() {
     );
 }
 
+/// How far the camera is turned by a blow in each of some frames (px).
+fn shaken(camera: CameraKind, shakes: bool, force: f64) -> Vec<f64> {
+    let track = plateau();
+    let visual = [kart_at(&track, 30.0)];
+    let mut view = GameView::new(track, camera, Variant::Day);
+    view.shakes = shakes;
+    let still = view.update(&visual, 0, DT).heading;
+    view.blow((visual[0].kart.x, visual[0].kart.y, 0.0), force);
+    assert!(!view.world.particles.items.is_empty(), "there are sparks");
+    let focal = view.world.projection().focal;
+    let mut turned = || (view.update(&visual, 0, DT).heading - still) * focal;
+    (0..30).map(|_| turned()).collect()
+}
+
+#[test]
+fn a_blow_shakes_the_picture_two_pixels_for_a_moment_unless_the_player_says_no() {
+    let hard = shaken(CameraKind::Chase, true, 1.0);
+    let most = |turns: &[f64]| turns.iter().fold(0.0, |top: f64, t| top.max(t.abs()));
+    assert!((1.5..=2.01).contains(&most(&hard)), "{hard:?}");
+    assert!(hard.iter().any(|&t| t > 0.5) && hard.iter().any(|&t| t < -0.5));
+    assert!(most(&hard[10..]) < 1e-6, "it is over in 0.15 s");
+    let soft = shaken(CameraKind::Chase, true, 0.0);
+    assert!(most(&soft) > 0.5 && most(&soft) < 0.6 * most(&hard));
+    assert!(most(&shaken(CameraKind::Chase, false, 1.0)) < 1e-6);
+    assert!(most(&shaken(CameraKind::Top, true, 1.0)) < 1e-6);
+}
+
 #[test]
 fn the_hud_can_be_left_out() {
     let track = plateau();

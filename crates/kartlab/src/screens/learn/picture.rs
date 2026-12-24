@@ -27,7 +27,7 @@ pub(super) const FIELD: Rect = Rect::new(6, 35, CANVAS_W - 12, 116);
 /// order they were driven.
 const TONES: [(Ink, Ink); 5] = [(15, 10), (16, 20), (18, 25), (32, 30), (9, 7)];
 
-/// Where the best lap is driven drifting: the colour of the sparks.
+/// Where the best lap is driven drifting.
 const DRIFT: Ink = ui::ORANGE;
 
 fn tone(index: usize, total: usize) -> (Ink, Ink) {

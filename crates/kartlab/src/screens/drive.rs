@@ -18,6 +18,7 @@ use kart_render::camera::CameraKind;
 use kart_render::hud::{Goal, Hud, HudInfo, TrialHud, format_delta};
 use kart_render::palette::{Variant, kart_ink, rgb};
 use kart_render::rect::Rect;
+use kart_render::sparks::push_ink;
 use kart_render::surface::Surface;
 use kart_render::topdown::{TopDownView, TopKart};
 use kart_render::ui::{self, Text, fmt_clock};
@@ -112,6 +113,8 @@ pub struct DriveOptions {
     pub rival: Option<RunPaths>,
     /// How many times faster than the clock on the wall everything goes, for a player.
     pub tempo: f64,
+    /// A blow shakes the camera.
+    pub shakes: bool,
 }
 
 impl DriveOptions {
@@ -128,8 +131,17 @@ impl DriveOptions {
             variant: Variant::Day,
             rival: None,
             tempo: 1.0,
+            shakes: true,
         }
     }
+}
+
+/// The point of a kart that touches the wall of a bridge or of a tunnel.
+pub fn wall_side(racer: &Racer) -> (f64, f64, f64) {
+    let kart = &racer.kart;
+    let (sin, cos) = kart.heading.sin_cos();
+    let side = 0.6 * racer.position.lateral.signum();
+    (kart.x - sin * side, kart.y + cos * side, racer.level_z())
 }
 
 /// Steering and throttle from the arrows or WASD (steering above zero turns left).
@@ -466,6 +478,7 @@ impl DriveScreen {
             }
             let mut game = GameView::new(self.track.clone(), self.camera, self.variant);
             game.diagnostics = self.diagnostics;
+            game.shakes = self.options.shakes;
             self.game = Some(game);
             self.wrecks = 0;
             self.built = true;
@@ -798,18 +811,21 @@ impl DriveScreen {
         };
         let (steer, throttle) = self.controls;
         if manual {
-            let pushes = self.drift.push_id;
-            let charge = self.drift.charge();
+            let before = self.drift;
             self.racer.step_drifting(steer, throttle, &mut self.drift);
-            if self.drift.push_id != pushes {
-                sound.play(Cue::Boost(charge as f32));
+            if let Some(cue) = sound::sweep_cue(&before, &self.drift) {
+                sound.play(cue);
             }
         } else {
             self.racer.step(steer, throttle);
         }
         self.steps += 1;
         if self.racer.wall_hit && self.wall.is_blow(self.steps) {
-            sound.play(Cue::Wall(sound::speed_of(&self.racer)));
+            let force = sound::speed_of(&self.racer);
+            sound.play(Cue::Wall(force));
+            if let Some(game) = &mut self.game {
+                game.blow(wall_side(&self.racer), f64::from(force));
+            }
         }
         if !finished {
             self.follow_laps(sound);
@@ -1039,6 +1055,7 @@ impl DriveScreen {
             lap_time: racer.lap_time(),
             best_lap: racer.best_lap(),
             speed: racer.speed(),
+            push: push_ink(&self.drift),
             label: self.mode_label().to_owned(),
             extra,
             trial: self.trial_hud(),

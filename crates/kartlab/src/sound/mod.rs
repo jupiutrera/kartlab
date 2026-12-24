@@ -12,6 +12,7 @@ pub use synth::{Cue, Ride};
 
 use kart_core::drift::DriftState;
 use kart_core::race::Racer;
+use kart_render::sparks::level_of;
 
 /// The highest volume the player can choose.
 pub const MAX_VOLUME: u8 = 10;
@@ -119,6 +120,20 @@ impl Contact {
     pub fn is_blow(&mut self, step: u64) -> bool {
         let last = self.last.replace(step);
         last.is_none_or(|last| step - last > Self::QUIET)
+    }
+}
+
+/// What a step does to a sweep that has to be heard: a new level of the charge, the push, or
+/// that it was lost.
+pub fn sweep_cue(before: &DriftState, after: &DriftState) -> Option<Cue> {
+    let (was, is) = (level_of(before.charge()), level_of(after.charge()));
+    if after.push_id != before.push_id {
+        Some(Cue::Boost(before.charge() as f32))
+    } else if is > was {
+        Some(Cue::Charge(is))
+    } else {
+        // Whoever lets go can press again; after losing it, not until the button is up.
+        (was > 0 && !after.active && !after.armed).then_some(Cue::Lost)
     }
 }
 
