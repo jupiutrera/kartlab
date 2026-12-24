@@ -60,7 +60,7 @@ pub fn run_title(run: &Path) -> String {
         || run.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
     );
-    dated_title(&name).unwrap_or(name)
+    dated_title(&name).unwrap_or_else(|| player_name(&name).to_owned())
 }
 
 /// `label, day month` of a folder called `yyyy-mm-dd_hhmm_label`.

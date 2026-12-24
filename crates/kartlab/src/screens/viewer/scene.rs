@@ -16,6 +16,7 @@ use crate::panels::chart::{MetricsReader, RewardChart};
 use crate::panels::choices::Choices;
 use crate::play::drivers::{PolicyDriver, Version, format_steps};
 use crate::play::standings::{Controls, RaceOptions};
+use crate::play::tips::Tips;
 use crate::play::versions::{Pick, VersionLibrary};
 use crate::sound::{self, Cue, Ride};
 
@@ -35,6 +36,8 @@ pub(crate) struct Shared {
     pub versus: RaceOptions,
     /// What the player's hands say in this frame.
     pub controls: Controls,
+    /// What the player is told while racing.
+    pub tips: Tips,
     /// The game is paused or the help is open.
     pub interrupted: bool,
     /// The menu can open the race again on another circuit or with other options.

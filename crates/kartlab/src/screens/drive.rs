@@ -41,6 +41,7 @@ use crate::play::pilots;
 use crate::play::rival::{self, LapRecorder, Medal, RivalLaps};
 use crate::play::session::{BANNER_SECONDS, COUNTDOWN_FRAMES, Row, State, TrialSession};
 use crate::play::settings::Settings;
+use crate::play::tips::{Learned, Tips};
 use crate::play::wrongway::WrongWay;
 use crate::screens::duel as duel_hud;
 use crate::screens::hands;
@@ -80,6 +81,8 @@ const DATA_SECONDS: f64 = 4.0;
 const DATA_LEAVE: f64 = 0.35;
 /// Usual height of the big lettering in the view from above, below its panels.
 const SIGN_Y: i32 = 105;
+/// There, the bottom of a tip: above the messages.
+const TIP_ABOVE: i32 = 154;
 const HELP: [(&str, &str); 21] = [
     ("Flechas/WASD", "conducir"),
     ("Mayús/Espacio", "derrapar"),
@@ -129,6 +132,8 @@ pub struct DriveOptions {
     pub shakes: bool,
     /// What the player drives with, besides the arrows and Space.
     pub keys: Keys,
+    /// What there is no need to tell the player.
+    pub tips_done: Learned,
     /// The menu opened this, and can open it again on another circuit.
     pub from_menu: bool,
 }
@@ -149,6 +154,7 @@ impl DriveOptions {
             tempo: 1.0,
             shakes: true,
             keys: Keys::default(),
+            tips_done: Learned::ALL,
             from_menu: false,
         }
     }
@@ -239,6 +245,7 @@ pub struct DriveScreen {
     medal: Option<(Medal, u64)>,
     wall: sound::Contact,
     wrong_way: WrongWay,
+    tips: Tips,
     /// What the data of the mode said in the last frame, and since when.
     data: Option<(String, f64)>,
     /// The last message and since when; `None` until a frame shows it.
@@ -338,6 +345,7 @@ impl DriveScreen {
             medal: None,
             wall: sound::Contact::default(),
             wrong_way: WrongWay::default(),
+            tips: Tips::new(options.tips_done, options.keys),
             data: None,
             message: None,
             stepper: Stepper::default(),
@@ -447,6 +455,11 @@ impl DriveScreen {
         self.wrong_way.age().is_some()
     }
 
+    /// What the player is told while driving.
+    pub fn tips(&self) -> &Tips {
+        &self.tips
+    }
+
     /// The duel, if this is one.
     pub fn duel(&self) -> Option<&Duel> {
         self.duel.as_ref()
@@ -552,6 +565,7 @@ impl DriveScreen {
         self.ending = None;
         self.wall = sound::Contact::default();
         self.wrong_way = WrongWay::default();
+        self.tips.restart();
         self.drift.reset();
         self.session =
             (self.trial.is_some() && self.options.race_format).then(TrialSession::default);
@@ -843,6 +857,9 @@ impl DriveScreen {
                     // A button held through the countdown starts no drift until it is released.
                     self.drift.hold = hands::controls(input, &self.options.keys).drift;
                     self.drift.reset();
+                    if !self.autopilot_on {
+                        self.tips.wait_for_the_start();
+                    }
                     return;
                 }
                 state => finished = state == State::Finished,
@@ -868,9 +885,12 @@ impl DriveScreen {
                 sound.play(cue);
             }
             self.wrong_way.follow(&self.racer);
+            self.tips
+                .follow(&self.racer, throttle, &before, &self.drift);
         } else {
             self.racer.step(steer, throttle);
             self.wrong_way = WrongWay::default();
+            self.tips.restart();
         }
         self.steps += 1;
         if self.racer.wall_hit && self.wall.is_blow(self.steps) {
@@ -1149,6 +1169,8 @@ impl DriveScreen {
         self.draw_session(canvas, &mut game.hud, None);
         if let Some(age) = self.wrong_way.age() {
             racehud::wrong_way(canvas, &mut game.hud, age, None);
+        } else {
+            racehud::tip(canvas, &mut game.hud, &self.tips, racehud::TIP_BOTTOM);
         }
         self.draw_over(canvas);
         game.finish(canvas, ctx.fps, ctx.now);
@@ -1224,6 +1246,8 @@ impl DriveScreen {
         let results_up = self.draw_session(canvas, &mut above.hud, Some(SIGN_Y));
         if let Some(age) = self.wrong_way.age() {
             racehud::wrong_way(canvas, &mut above.hud, age, Some(SIGN_Y));
+        } else {
+            racehud::tip(canvas, &mut above.hud, &self.tips, TIP_ABOVE);
         }
         if !results_up {
             self.draw_message(canvas, ctx.now);
@@ -1444,7 +1468,11 @@ impl DriveScreen {
         }
         if now.keys != before.keys {
             self.options.keys = now.keys;
+            self.tips.keys = now.keys;
             self.help = None;
+        }
+        if now.tips_done != before.tips_done {
+            self.tips = Tips::new(now.tips_done, now.keys);
         }
         if let Some(game) = &mut self.game {
             game.world.set_variant(self.variant);
@@ -1610,6 +1638,7 @@ impl Activity for DriveScreen {
             for _ in 0..steps {
                 self.physics_step(&ctx.input, &mut ctx.sound);
             }
+            self.tips.save(self.home.as_ref());
             let sweep = (!self.autopilot_on).then_some(&self.drift);
             let ride = sound::ride_of(&self.racer, self.controls.1, sweep);
             ctx.sound.ride(ride);

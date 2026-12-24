@@ -57,6 +57,14 @@ impl Versus {
         } else {
             self.wrong_way = WrongWay::default();
         }
+        let tips = &mut shared.tips;
+        if !race.manual() {
+            tips.restart();
+        } else if race.steps == 0 {
+            tips.wait_for_the_start();
+        } else {
+            tips.follow(&race.human, input.throttle, &sweep, &race.drift);
+        }
         let step = u64::from(race.steps);
         cues.extend(sound::sweep_cue(&sweep, &race.drift));
         if race.human.wall_hit && self.wall.is_blow(step) {
@@ -107,7 +115,8 @@ impl Scene for Versus {
         false
     }
 
-    fn restart(&mut self, _shared: &mut Shared) {
+    fn restart(&mut self, shared: &mut Shared) {
+        shared.tips.restart();
         *self = Self::default(); // `update` puts the grid together again
     }
 
@@ -234,6 +243,8 @@ impl Scene for Versus {
         }
         if let Some(age) = self.wrong_way.age() {
             racehud::wrong_way(canvas, hud, age, None);
+        } else {
+            racehud::tip(canvas, hud, &shared.tips, racehud::TIP_BOTTOM);
         }
         if race.ended_at.is_some() {
             let lines: Vec<(&str, u8)> = race

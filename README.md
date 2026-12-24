@@ -18,7 +18,11 @@ cargo run --release
 
 The first time it takes a minute or two to compile. On Windows you can also open `Jugar.bat`.
 
-The duel, driving and editing tracks work right away. For the other modes with the AI, train it first: in the menu, «La IA» → «Entrenar a la IA» → «Aprender todos los circuitos». It takes about three minutes.
+Everything works right away: the game comes with an AI already trained, «IA de serie». If you train your own, yours races. It takes about three minutes: in the menu, «La IA» → «Entrenar a la IA» → «Aprender todos los circuitos». In Opciones → «IA» you choose which one to use.
+
+The first time you drive, the game tells you what to press to accelerate, drift and get the turbo. Each tip stops showing up once you have done it.
+
+![A tip during the first drift: let go at magenta for more turbo](docs/img/consejos.png)
 
 The menu is short. «Jugar» (play) and «La IA» (the AI) open a submenu; «Circuitos» is the track editor. From the second time on, the first line is «Seguir», which starts your last game again with one Enter.
 
@@ -35,7 +39,7 @@ The AI starts to learn the track from scratch when you start to race. Nothing is
 - **First lap.** You race among karts with minutes of practice. They leave the road at the corners and an X marks the spot. Finishing the lap is enough to beat them.
 - **The next ones.** On each lap a faster generation is waiting, with its time and how much it has practised: the first one that completes a lap of Puerto has been at the wheel for 2.8 hours. Beat it and the next one comes.
 - **Three lives.** Each lap lost costs one, and the same generation comes again. A tie is yours.
-- **The last one** is the best AI you have for that track, if you have trained any.
+- **The last one** is the best AI you have for that track. If you have not trained any, the one that comes with the game.
 
 On the same track the generations are always the same, so your mark, how many you have beaten, can be compared. It is kept in `pilots/`. Tracks with crossings and the evaluation ones are not allowed.
 
@@ -92,7 +96,7 @@ In time trials, duels and races, the keys to try things out (Tab, 1, 2, 3, E and
 - In a race, the **standings** say how many seconds away from you each one is.
 - After more than a second going backwards, «Dirección contraria» (wrong way) shows up.
 
-The **Opciones** come in sections: game, screen, sound, keys and AI. «Velocidad» sets the pace of everything: Normal, Rápida (the default, 25% faster) or Muy rápida (50% faster). It is the same simulation with more steps per second, so the game's clock speeds up along with the karts, and records and the AI are valid at all three. «Vibración de cámara» turns off the shake of a blow.
+The **Opciones** come in sections: game, screen, sound, keys and AI. «Velocidad» sets the pace of everything: Normal, Rápida (the default, 25% faster) or Muy rápida (50% faster). It is the same simulation with more steps per second, so the game's clock speeds up along with the karts, and records and the AI are valid at all three. «Vibración de cámara» turns off the shake of a blow. «Consejos» (tips) puts them all away or brings them back.
 
 ### Time trial and medals
 

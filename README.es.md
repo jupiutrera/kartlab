@@ -18,7 +18,11 @@ cargo run --release
 
 La primera vez tarda uno o dos minutos en compilar. En Windows también vale con abrir `Jugar.bat`.
 
-El duelo, conducir y editar circuitos funcionan desde el principio. Para los demás modos con la IA hay que entrenarla antes: en el menú, «La IA» → «Entrenar a la IA» → «Aprender todos los circuitos». Tarda unos tres minutos.
+Todo funciona desde el principio: el juego trae una IA ya entrenada, la «IA de serie». Si entrenas la tuya, corre la tuya. Tarda unos tres minutos: en el menú, «La IA» → «Entrenar a la IA» → «Aprender todos los circuitos». En Opciones → «IA» eliges cuál usar.
+
+La primera vez que conduces, el juego te dice qué pulsar para acelerar, derrapar y ganar el turbo. Cada consejo deja de salir cuando lo haces.
+
+![Un consejo durante el primer derrape](docs/img/consejos.png)
 
 El menú tiene pocas líneas. «Jugar» y «La IA» abren un submenú; «Circuitos» es el editor. Desde la segunda vez, la primera línea es «Seguir», que repite tu última partida con un Intro.
 
@@ -35,7 +39,7 @@ La IA empieza a aprender el circuito desde cero cuando tú empiezas a correr. No
 - **Primera vuelta.** Corres entre karts con minutos de práctica. Se salen en las curvas y dejan una X en el suelo. Acabar la vuelta ya los supera.
 - **Las siguientes.** En cada una te espera una generación más rápida, con su tiempo y lo que ha practicado: la primera que da una vuelta entera en Puerto lleva 2,8 horas al volante. Si la superas, viene la siguiente.
 - **Tres vidas.** Cada vuelta perdida cuesta una y la misma generación repite. Un empate es tuyo.
-- **La última** es la mejor IA que tengas para ese circuito, si has entrenado alguna.
+- **La última** es la mejor IA que tengas para ese circuito. Si no has entrenado ninguna, la de serie.
 
 En un mismo circuito las generaciones son siempre las mismas, así que tu marca, cuántas has superado, se puede comparar. Se guarda en `pilots/`. No vale para circuitos con cruces ni para los de evaluación.
 
@@ -92,7 +96,7 @@ En contrarreloj, duelo y carrera, las teclas de probar cosas (Tab, 1, 2, 3, E y 
 - En carrera, la **clasificación** dice a cuántos segundos de ti va cada uno.
 - Si vas al revés más de un segundo, sale «Dirección contraria».
 
-Las **Opciones** van por secciones: juego, pantalla, sonido, teclas e IA. «Velocidad» decide a qué ritmo va todo: Normal, Rápida (la de fábrica, un 25 % más) o Muy rápida (un 50 % más). Son más pasos de la misma simulación por segundo, así que el cronómetro del juego corre igual de deprisa que los karts, y los récords y la IA valen en las tres. «Vibración de cámara» quita la sacudida de los golpes.
+Las **Opciones** van por secciones: juego, pantalla, sonido, teclas e IA. «Velocidad» decide a qué ritmo va todo: Normal, Rápida (la de fábrica, un 25 % más) o Muy rápida (un 50 % más). Son más pasos de la misma simulación por segundo, así que el cronómetro del juego corre igual de deprisa que los karts, y los récords y la IA valen en las tres. «Vibración de cámara» quita la sacudida de los golpes. «Consejos» los quita todos o los vuelve a sacar.
 
 ### Contrarreloj y medallas
 

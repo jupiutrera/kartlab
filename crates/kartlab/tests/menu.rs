@@ -20,10 +20,12 @@ use kart_render::surface::Surface;
 use kart_train::policy::{Policy, SavedPolicy};
 use kart_train::run::RunPaths;
 use kartlab::app::{Activity, Context, Event, Key, MouseButton, Stage, Wish};
+use kartlab::panels::overlays::run_title;
 use kartlab::paths::Paths;
 use kartlab::play::keys::{Action, Keys};
 use kartlab::play::rival;
 use kartlab::play::settings::Settings;
+use kartlab::play::tips::Learned;
 use kartlab::play::training::hold_lock;
 use kartlab::screens::menu::{MenuOptions, MenuScreen};
 use kartlab::sound::{Cue, Sound};
@@ -508,6 +510,52 @@ fn an_ai_that_only_learned_a_circuit_can_race() {
     open(&mut menu, "carrera");
     menu.keys(&[Key::Enter, Key::Enter]);
     comes_back(&mut menu);
+}
+
+/// Copy the AI of the game to the folder.
+fn with_the_ai_of_the_game(folder: &Folder) -> RunPaths {
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let (from, to) = (Paths::new(shipped).built_in_ai(), Paths::new(&folder.0));
+    let run = RunPaths {
+        root: to.built_in_ai(),
+    };
+    fs::create_dir_all(run.checkpoints()).unwrap();
+    for part in ["", "checkpoints"] {
+        for file in fs::read_dir(from.join(part)).unwrap() {
+            let file = file.unwrap().path();
+            if file.is_file() {
+                let name = file.file_name().unwrap();
+                fs::copy(&file, run.root.join(part).join(name)).unwrap();
+            }
+        }
+    }
+    run
+}
+
+#[test]
+fn everything_can_be_played_before_training_any_ai() {
+    let folder = Folder::new("fresh");
+    let shipped = with_the_ai_of_the_game(&folder);
+    let mut menu = menu(&folder);
+    open(&mut menu, "carrera");
+    menu.keys(&[Key::Enter, Key::Enter]);
+    comes_back(&mut menu);
+    for entry in ["ver", "progresion"] {
+        open(&mut menu, entry);
+        menu.press(Key::Enter);
+        comes_back_with(&mut menu, &[Key::Escape]);
+    }
+    // One of the player goes before it, unless it is the one chosen.
+    let paths = Paths::new(&folder.0);
+    assert_eq!(rival::usual(&paths), Some(shipped.clone()));
+    let own = tiny_run(&folder, "2026-01-01_0000_ai");
+    assert_eq!(rival::usual(&paths), Some(own));
+    menu.frames(200); // the list of runs is not read at every frame
+    open(&mut menu, "opciones");
+    menu.keys(&[Key::Left, Key::Down, Key::Left]);
+    let chosen = Settings::load(&paths.settings()).last_run;
+    assert_eq!(chosen, "de-serie");
+    assert_eq!(run_title(Path::new(&chosen)), "IA de serie");
 }
 
 #[test]
@@ -1067,6 +1115,18 @@ fn a_paused_game_takes_the_new_keys() {
     menu.keys(&[Key::Char('z'), Key::Escape, Key::Escape]);
     assert_eq!(menu.depth(), 2);
     assert!(moves(&mut menu, Key::Char('z')));
+}
+
+#[test]
+fn the_tips_can_be_put_away_and_brought_back() {
+    let folder = Folder::new("tips");
+    let mut menu = menu(&folder);
+    let done = || Settings::load(&folder.0.join("settings.json")).tips_done;
+    open(&mut menu, "opciones");
+    menu.keys(&[Key::Up, Key::Right]); // the last one of the game
+    assert_eq!(done(), Learned::ALL);
+    menu.press(Key::Right);
+    assert_eq!(done(), Learned::default());
 }
 
 /// The game's own clock never changes with the speed: only how many steps there are a second.

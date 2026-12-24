@@ -1,0 +1,227 @@
+model: best_model.json
+laps: 3
+success_rate: 1.0
+progress_mean: 1.0
+lap_time_mean: 36.23555555555393
+drifting_mean: 0.8986925424593423
+tracks:
+- track: eval:1
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 108.93333333332843
+  lap_times:
+  - 37.11666666666584
+  - 35.91666666666463
+  - 35.883333333331294
+  drifting: 0.9002447980416156
+  end: laps
+- track: eval:2
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 109.66666666666173
+  lap_times:
+  - 37.56666666666582
+  - 35.8833333333313
+  - 36.19999999999794
+  drifting: 0.8978723404255319
+  end: laps
+- track: eval:3
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 110.0666666666617
+  lap_times:
+  - 37.499999999999154
+  - 36.28333333333128
+  - 36.28333333333127
+  drifting: 0.9115687462144155
+  end: laps
+- track: eval:4
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 107.99999999999515
+  lap_times:
+  - 36.89999999999919
+  - 35.549999999997986
+  - 35.51666666666465
+  drifting: 0.9049382716049382
+  end: laps
+- track: eval:5
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 108.33333333332847
+  lap_times:
+  - 36.98333333333252
+  - 35.64999999999798
+  - 35.683333333331305
+  drifting: 0.8966153846153846
+  end: laps
+- track: eval:6
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 107.86666666666183
+  lap_times:
+  - 36.799999999999194
+  - 35.53333333333132
+  - 35.49999999999798
+  drifting: 0.8850432632880099
+  end: laps
+- track: eval:7
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 109.79999999999505
+  lap_times:
+  - 37.34999999999916
+  - 36.16666666666462
+  - 36.24999999999794
+  drifting: 0.9016393442622951
+  end: laps
+- track: eval:8
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 108.79999999999511
+  lap_times:
+  - 37.09999999999918
+  - 35.749999999997975
+  - 35.89999999999796
+  drifting: 0.9074754901960784
+  end: laps
+- track: eval:9
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 107.66666666666184
+  lap_times:
+  - 36.716666666665866
+  - 35.44999999999799
+  - 35.483333333331316
+  drifting: 0.9058823529411765
+  end: laps
+- track: eval:10
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 107.86666666666183
+  lap_times:
+  - 36.833333333332526
+  - 35.53333333333132
+  - 35.46666666666465
+  drifting: 0.9054388133498146
+  end: laps
+- track: eval:11
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 107.99999999999515
+  lap_times:
+  - 36.76666666666586
+  - 35.633333333331315
+  - 35.58333333333131
+  drifting: 0.908641975308642
+  end: laps
+- track: eval:12
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 108.06666666666182
+  lap_times:
+  - 36.89999999999919
+  - 35.549999999997986
+  - 35.61666666666464
+  drifting: 0.8803207896360271
+  end: laps
+- track: eval:13
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 107.66666666666184
+  lap_times:
+  - 36.7499999999992
+  - 35.44999999999799
+  - 35.43333333333132
+  drifting: 0.8823529411764706
+  end: laps
+- track: eval:14
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 111.66666666666161
+  lap_times:
+  - 38.14999999999912
+  - 36.73333333333125
+  - 36.733333333331245
+  drifting: 0.8973134328358209
+  end: laps
+- track: eval:15
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 108.19999999999514
+  lap_times:
+  - 36.949999999999186
+  - 35.56666666666465
+  - 35.66666666666464
+  drifting: 0.893407270486753
+  end: laps
+- track: eval:16
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 110.39999999999502
+  lap_times:
+  - 37.59999999999915
+  - 36.48333333333127
+  - 36.29999999999794
+  drifting: 0.8979468599033816
+  end: laps
+- track: eval:17
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 108.13333333332848
+  lap_times:
+  - 36.88333333333252
+  - 35.633333333331315
+  - 35.599999999997976
+  drifting: 0.8840937114673243
+  end: laps
+- track: eval:18
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 108.2666666666618
+  lap_times:
+  - 36.99999999999918
+  - 35.633333333331315
+  - 35.63333333333131
+  drifting: 0.8971674876847291
+  end: laps
+- track: eval:19
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 107.86666666666183
+  lap_times:
+  - 36.716666666665866
+  - 35.59999999999798
+  - 35.49999999999798
+  drifting: 0.911619283065513
+  end: laps
+- track: eval:20
+  success: true
+  laps: 3
+  progress: 1.0
+  seconds: 109.33333333332841
+  lap_times:
+  - 37.43333333333249
+  - 35.899999999997966
+  - 35.98333333333129
+  drifting: 0.9042682926829269
+  end: laps

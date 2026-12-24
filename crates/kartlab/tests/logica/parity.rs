@@ -264,7 +264,8 @@ fn standings_results_labels_and_settings_read_as_in_python() {
     "left": "a",
     "right": "d"
   },
-  "last_game": null"#;
+  "last_game": null,
+  "tips_done": []"#;
         format!("{body},\n  {ours}\n}}\n")
     };
     let mut settings = Settings::default();

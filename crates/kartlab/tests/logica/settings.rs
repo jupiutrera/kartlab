@@ -8,6 +8,7 @@ use kartlab::play::choices::{KART_COLOR_NAMES, existing_run, kart_color, parse_k
 use kartlab::play::keys::{Action, FIXED, Keys, TAKEN, UNFIT};
 use kartlab::play::settings::{Game, Settings, Tempo};
 use kartlab::play::standings::{DIFFICULTIES, difficulty_of};
+use kartlab::play::tips::{Learned, Tip};
 
 use super::Folder;
 
@@ -40,8 +41,10 @@ fn what_is_saved_loads_again() {
             mode: "duelo".into(),
             track: "random:12".into(),
         }),
+        tips_done: Learned::from_value(&serde_json::json!(["drift", "x", 3])),
         unknown: Default::default(),
     };
+    assert!(saved.tips_done.has(Tip::Drift) && !saved.tips_done.has(Tip::Turbo));
     assert!(saved.save(&path));
     assert_eq!(Settings::load(&path), saved);
     assert!(Settings::default().save(&path));

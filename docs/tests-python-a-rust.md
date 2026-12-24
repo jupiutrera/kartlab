@@ -114,3 +114,6 @@ Las referencias se comparan píxel a píxel, sin margen, en Windows y en Linux. 
   - `hud_panels.png` y `hud_notices.png`: el minimapa mayor, con la flecha, y la contrarreloj en un panel. En `hud_panels.png` se ha añadido la siguiente medalla.
   - `drive_*.png` y `live_3d*.png`: lo mismo, dentro del juego. En las vistas cenitales, los datos del modo ya se han retirado. Con los resultados en pantalla ya no está el panel de los tiempos.
   - Nuevas: `drive_wrong_way_3d.png`, `drive_wrong_way_above.png`, `vsai_race.png` y `vsai_race_night.png`.
+- La primera partida (24 de diciembre de 2026):
+  - `menu_options.png`: fila «Consejos».
+  - Nuevas: `drive_tip_3d.png`, `drive_tip_above.png` y `vsai_tip.png`. En las demás no hay consejos: `DriveOptions` y `ViewerOptions` los traen todos por sabidos.

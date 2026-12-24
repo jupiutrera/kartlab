@@ -12,6 +12,7 @@ use kart_train::run::RunPaths;
 use kart_train::system::lower_priority;
 use kartlab::paths::Paths;
 use kartlab::play::choices;
+use kartlab::play::versions::built_in;
 use kartlab::video::{
     FFMPEG_VARIABLE, FPS, Kind, Production, Request, VIDEO_SIZE, VideoWriter, find_ffmpeg,
 };
@@ -82,6 +83,7 @@ pub fn run(options: &Options) -> Result<(), String> {
     let run = match &options.run {
         Some(path) => choices::existing_run(path)?,
         None => RunPaths::latest(&paths.runs())
+            .or_else(|| built_in(&paths))
             .ok_or("No hay ningún run válido. Usa --run runs/<carpeta>.")?,
     };
     // Said before loading anything.

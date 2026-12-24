@@ -20,10 +20,11 @@ use crate::app::{Activity, Context, Event, Key, MouseButton};
 use crate::panels::map::CircuitMap;
 use crate::paths::Paths;
 use crate::play::pilots::{self, Attempt, Circuit, Plan, TOTAL_STEPS, Trainer};
+use crate::play::rival;
 use crate::play::runs::env_config;
 use crate::play::settings::Settings;
 use crate::play::training::{Folders, TrainingJob};
-use crate::play::versions::{best_generalist_run, load_best_version};
+use crate::play::versions::load_best_version;
 use crate::screens::menu::MenuScreen;
 use crate::screens::viewer::{Mode, ViewerOptions, ViewerScreen};
 use crate::sound::Cue;
@@ -170,7 +171,7 @@ impl LearnScreen {
 
     /// How the model of the races does here, if there is one.
     fn reference(&self) -> Option<(Attempt, Option<f64>)> {
-        let run = best_generalist_run(&self.paths.runs())?;
+        let run = rival::generalist(&self.paths)?;
         let version = load_best_version(&run).ok()?;
         let config = env_config(&run).ok()?;
         let track = &self.options.circuit.track;
