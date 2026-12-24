@@ -119,4 +119,4 @@ Las referencias se comparan píxel a píxel, sin margen, en Windows y en Linux. 
   - Nuevas: `drive_tip_3d.png`, `drive_tip_above.png` y `vsai_tip.png`. En las demás no hay consejos: `DriveOptions` y `ViewerOptions` los traen todos por sabidos.
 - El turbo de salida (24 de diciembre de 2026): `drive_launch_3d.png` y `drive_launch_above.png` son nuevas. Desde arriba, la cuenta atrás va más alta para no tapar el kart.
 - La música (24 de diciembre de 2026): `menu_options.png`, fila «Música», y «Efectos» en vez de «Volumen».
-- Entrenar un tramo (24 de diciembre de 2026): `losses.png`, `drive_practice_start.png`, `drive_practice_done.png` y `drive_practice_above.png` son nuevas.
+- Entrenar un tramo (24 de diciembre de 2026): `losses.png`, `drive_practice_start.png`, `drive_practice_done.png` y `drive_practice_above.png` son nuevas. `losses.png` se regrabó después: el número de un tramo con el mismo hueco a los dos lados caía a un lado en Windows y al otro en Linux, y ahora el desempate es fijo.

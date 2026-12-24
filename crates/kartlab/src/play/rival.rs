@@ -328,8 +328,10 @@ fn cut(run: &[Stretch], zones: &mut Vec<Stretch>) {
     }
     let size = run.len().min(ZONE);
     let lost = |zone: &[Stretch]| zone.iter().map(|stretch| stretch.lost).sum::<f64>();
+    // Of those that lose the same, the first one: the last decimal must not choose.
+    let steady = |zone: &[Stretch]| (lost(zone) * 1e4).round() as i64;
     let windows = run.windows(size).enumerate().rev();
-    let worst = windows.max_by(|(_, a), (_, b)| lost(a).total_cmp(&lost(b)));
+    let worst = windows.max_by_key(|(_, zone)| steady(zone));
     let Some((at, zone)) = worst else {
         return;
     };
