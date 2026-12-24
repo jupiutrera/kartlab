@@ -29,6 +29,9 @@ pub struct Racer {
     pub track: Arc<Track>,
     pub params: KartParams,
     pub kart: KartState,
+    /// How fast the time of this kart goes: below 1 it drives the same, in slow motion. Its
+    /// speeds are in its own time. Only the AI of the races uses it.
+    pub pace: f64,
     pub position: TrackPosition,
     pub progress: Progress,
     /// Time since the start (s).
@@ -47,6 +50,7 @@ impl Racer {
         let mut racer = Self {
             params: KartParams::default(),
             kart: KartState::default(),
+            pace: 1.0,
             position: TrackPosition {
                 index: 0,
                 s: 0.0,
@@ -162,7 +166,8 @@ impl Racer {
     /// Advance one physics step and return the net progress gained (m).
     pub fn step(&mut self, steer: f64, throttle: f64) -> f64 {
         let grass = self.on_grass();
-        step_kart(&mut self.kart, steer, throttle, grass, &self.params, DT);
+        let dt = DT * self.pace;
+        step_kart(&mut self.kart, steer, throttle, grass, &self.params, dt);
         self.after_move()
     }
 
@@ -175,7 +180,7 @@ impl Racer {
             throttle,
             grass,
             &self.params,
-            DT,
+            DT * self.pace,
             drift,
         );
         self.after_move()

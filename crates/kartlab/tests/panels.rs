@@ -623,6 +623,27 @@ fn reward_chart_matches_the_reference() {
     assert_strip(&frames, "chart.png");
 }
 
+/// A long training has a tick at ten million, close to the right edge of the panel.
+#[test]
+fn the_labels_of_the_reward_chart_do_not_touch_its_edge() {
+    let edge_of = |last: f64| {
+        let mut canvas = frame();
+        let chart = RewardChart {
+            size: (88, 54),
+            log_x: true,
+        };
+        let rows = [row(8192.0, -40.0), row(last, 150.0)];
+        chart.draw(&mut canvas, (7, 5), &rows, None);
+        (5..5 + 54)
+            .map(|y| canvas.get(7 + 88 - 1, y))
+            .collect::<Vec<_>>()
+    };
+    let clean = edge_of(900_000.0);
+    for last in [1_000_000.0, 10_000_000.0, 10_500_000.0, 12_000_000.0] {
+        assert_eq!(edge_of(last), clean, "{last}");
+    }
+}
+
 fn entries() -> Vec<MenuEntry> {
     [
         ("watch", "Ver a la IA", "Mira conducir a una versión"),

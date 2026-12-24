@@ -9,6 +9,7 @@ use kart_core::env::KartEnv;
 use kart_core::rng::Rng;
 use serde::{Deserialize, Serialize};
 
+use crate::config::CurriculumStage;
 use crate::network::Activations;
 use crate::policy::Policy;
 
@@ -75,17 +76,14 @@ impl Worker {
         }
     }
 
-    /// New random tracks use these ranges from the next episode on (`None` keeps the current).
-    pub fn set_track_ranges(
-        &mut self,
-        length: Option<(f64, f64)>,
-        width: Option<(f64, f64)>,
-        curviness: Option<(f64, f64)>,
-    ) {
+    /// What changes from the next episode on (`None` keeps the current).
+    pub fn enter(&mut self, stage: &CurriculumStage) {
         let config = &mut self.env.config;
-        config.track_length = length.unwrap_or(config.track_length);
-        config.track_width = width.unwrap_or(config.track_width);
-        config.track_curviness = curviness.unwrap_or(config.track_curviness);
+        config.track_length = stage.track_length.unwrap_or(config.track_length);
+        config.track_width = stage.track_width.unwrap_or(config.track_width);
+        config.track_curviness = stage.track_curviness.unwrap_or(config.track_curviness);
+        config.practice = stage.practice.unwrap_or(config.practice);
+        config.off_track_penalty = stage.off_track_penalty.unwrap_or(config.off_track_penalty);
     }
 
     /// Drive `steps` steps with `policy`, exploring.

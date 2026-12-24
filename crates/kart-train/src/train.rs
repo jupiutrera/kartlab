@@ -218,11 +218,7 @@ impl<'a> Training<'a> {
         while self.steps < config.total_steps && !stopped {
             while let Some((i, stage)) = stages.next_if(|(_, s)| s.from_steps <= self.steps) {
                 for worker in &mut self.workers {
-                    worker.set_track_ranges(
-                        stage.track_length,
-                        stage.track_width,
-                        stage.track_curviness,
-                    );
+                    worker.enter(&stage);
                 }
                 self.say(format_args!(
                     "Currículo: etapa {i} desde {} pasos",
@@ -241,7 +237,8 @@ impl<'a> Training<'a> {
             if let Some(due) = evaluations.due(self.steps) {
                 self.evaluate(due.next_multiple_of(envs))?;
             }
-            let left = 1.0 - self.steps as f64 / config.total_steps as f64;
+            let from = config.ppo.settle_from.min(self.steps);
+            let left = 1.0 - (self.steps - from) as f64 / (config.total_steps - from) as f64;
             let learning_rate = match config.ppo.lr_schedule {
                 LrSchedule::Constant => config.ppo.learning_rate,
                 LrSchedule::Linear => config.ppo.learning_rate * left.max(0.0),

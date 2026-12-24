@@ -90,8 +90,7 @@ pub struct PolicyDriver {
     pub ramp: usize,
     pub best_lap: Option<f64>,
     pub restarts: i32,
-    /// Racing against a person: a speed cap (m/s) sets how hard the AI pushes (with one, its
-    /// drifts give no turbo), ...
+    /// Racing against a person: a speed cap (m/s) sets how hard the AI pushes, ...
     pub speed_cap: Option<f64>,
     /// ...getting stuck puts the kart back where it is instead of at the line, ...
     pub restart_in_place: bool,
@@ -115,7 +114,8 @@ pub struct PolicyDriver {
     throttle: f64,
     action: [f64; 2],
     repeat: usize,
-    phase: usize,
+    /// Physics steps, in the time of its kart, until the next decision.
+    until_next: f64,
     steps: u64,
     contact_left: f64,
     /// Time the timers have waited in this episode of bumps (s).
@@ -157,7 +157,7 @@ impl PolicyDriver {
             acts: Activations::default(),
             throttle: 0.0,
             action: [0.0; 2],
-            phase: 0,
+            until_next: 0.0,
             steps: 0,
             contact_left: 0.0,
             frozen_for: 0.0,
@@ -253,7 +253,7 @@ impl PolicyDriver {
     fn forget(&mut self) {
         self.action = [0.0; 2];
         self.env.release();
-        self.phase = 0;
+        self.until_next = 0.0;
         self.off_since = None;
         self.contact_left = 0.0;
         self.frozen_for = 0.0;
@@ -264,10 +264,11 @@ impl PolicyDriver {
 
     /// Advance one physics step.
     pub fn step(&mut self) -> Option<Event> {
-        if self.phase == 0 {
+        if self.until_next <= 0.0 {
             self.decide();
+            self.until_next += self.repeat as f64;
         }
-        self.phase = (self.phase + 1) % self.repeat;
+        self.until_next -= self.env.racer.pace;
         let laps = self.env.racer.laps();
         let [steer, mut throttle] = self.action;
         if let Some(cap) = self.speed_cap
@@ -279,9 +280,6 @@ impl PolicyDriver {
             throttle = throttle.min(room.clamp(0.0, 1.0));
         }
         self.throttle = throttle;
-        if self.speed_cap.is_some() {
-            self.env.drift.params.boost_time = 0.0;
-        }
         self.env.advance(steer, throttle);
         let racer = &mut self.env.racer;
         self.steps += 1;
