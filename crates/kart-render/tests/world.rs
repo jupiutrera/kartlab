@@ -1,5 +1,4 @@
-//! The pseudo-3D world against what the Python version paints
-//! (`golden/generate_mundo.py` records it).
+//! The pseudo-3D world against what the Python version painted.
 
 mod common;
 

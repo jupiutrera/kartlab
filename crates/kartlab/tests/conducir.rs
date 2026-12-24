@@ -1,5 +1,5 @@
 //! Driving by hand and watching a training, without a window: pixels against the Python
-//! version and the rules of both screens. `golden/generate_conducir.py` records the references.
+//! version and the rules of both screens.
 
 #[path = "../../kart-render/tests/common/mod.rs"]
 mod common;

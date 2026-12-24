@@ -1,6 +1,6 @@
 //! The main menu and the pages before a game: pixels against the Python version, over the plain
 //! backdrop, and what each page promises.
-//! The references are recorded by `golden/generate_menu.py`, which also writes the scenarios.
+//! `golden/menu.json` has the scenarios: the keys that lead to each picture.
 
 #[allow(dead_code)]
 mod sheet;

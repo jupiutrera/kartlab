@@ -15,28 +15,11 @@ repos:
       - id: trailing-whitespace
         args: ["--markdown-linebreak-ext=md"]
 
-  # ruff y el lock usan las versiones fijadas en uv.lock
   - repo: local
     hooks:
-      - id: ruff-check
-        name: ruff check
-        entry: uv run --frozen ruff check --fix
-        language: system
-        types_or: [python, pyi]
-      - id: ruff-format
-        name: ruff format
-        entry: uv run --frozen ruff format
-        language: system
-        types_or: [python, pyi]
       - id: cargo-fmt
         name: cargo fmt
         entry: cargo fmt
         language: system
         types: [rust]
-        pass_filenames: false
-      - id: uv-lock
-        name: uv lock --check
-        entry: uv lock --check
-        language: system
-        files: ^(pyproject\.toml|uv\.lock)$
         pass_filenames: false

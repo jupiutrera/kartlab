@@ -1,5 +1,4 @@
 //! The panels of the screens: pixels against the Python version, and the rules they keep.
-//! The references are recorded by `golden/generate_paneles.py`, with the same inputs.
 
 mod sheet;
 

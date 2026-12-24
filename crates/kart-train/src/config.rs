@@ -1,10 +1,10 @@
-//! Training configuration, loaded from YAML (see `configs/`). The same files work in both
-//! versions of the program, and each run keeps a copy of its own.
+//! Training configuration, loaded from YAML (see `configs/`). Each run keeps a copy of its own.
 
 use std::fs;
 use std::path::Path;
 
 use kart_core::env::EnvConfig;
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::{Mapping, Value};
 
@@ -69,14 +69,6 @@ pub struct CurriculumStage {
     pub track_curviness: Option<(f64, f64)>,
 }
 
-/// How the Python version runs its environments. Here they always run in threads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum VecEnv {
-    Subproc,
-    Dummy,
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct TrainConfig {
@@ -84,9 +76,11 @@ pub struct TrainConfig {
     pub seed: u64,
     pub total_steps: u64,
     pub n_envs: usize,
-    /// Only for the Python version, like `torch_threads`.
-    pub vec_env: VecEnv,
-    pub torch_threads: usize,
+    /// The runs trained with the Python version have it, and `torch_threads`: they mean nothing.
+    #[serde(skip_serializing)]
+    pub vec_env: IgnoredAny,
+    #[serde(skip_serializing)]
+    pub torch_threads: IgnoredAny,
     pub low_priority: bool,
     /// Only `false` here: the observations are already between -1 and 1.
     pub normalize_obs: bool,
@@ -110,8 +104,8 @@ impl Default for TrainConfig {
             seed: 0,
             total_steps: 1_000_000,
             n_envs: 8,
-            vec_env: VecEnv::Subproc,
-            torch_threads: 1,
+            vec_env: IgnoredAny,
+            torch_threads: IgnoredAny,
             low_priority: true,
             normalize_obs: false,
             normalize_reward: true,
@@ -147,14 +141,11 @@ impl TrainConfig {
             return Err("falta name, el nombre del run".into());
         }
         if self.normalize_obs {
-            return Err("normalize_obs no está en la versión en Rust: \
-                 las observaciones ya van de -1 a 1"
-                .into());
+            return Err("normalize_obs no se admite: las observaciones ya van de -1 a 1".into());
         }
         let ppo = &self.ppo;
         for (name, value) in [
             ("n_envs", self.n_envs),
-            ("torch_threads", self.torch_threads),
             ("checkpoint_every", self.checkpoint_every as usize),
             ("eval_every", self.eval_every as usize),
             ("eval_laps", self.eval_laps as usize),

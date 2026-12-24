@@ -1,8 +1,8 @@
 //! What the agent is: a network that drives (the actor), another that estimates how much
 //! reward is left (the critic), and the noise it explores with. Also the file it is saved in.
 //!
-//! The file is JSON so that both versions of the program read it (`train/policyfile.py` in
-//! the Python one, which also converts the models trained with Stable-Baselines3).
+//! The file is JSON. The Python version (the tag `python-final`) reads it too, and converts to it
+//! the models trained with Stable-Baselines3.
 
 use std::fs;
 use std::path::Path;

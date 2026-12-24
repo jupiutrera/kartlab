@@ -1,5 +1,5 @@
 //! The learner against Stable-Baselines3: the same experience has to give the same numbers.
-//! The data are recorded by `golden/generate.py`.
+//! The data were recorded with the Python version.
 
 use std::path::Path;
 
