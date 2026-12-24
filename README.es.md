@@ -18,11 +18,11 @@ cargo run --release
 
 La primera vez tarda uno o dos minutos en compilar. En Windows también vale con abrir `Jugar.bat`.
 
-Conducir y editar circuitos funciona desde el principio. Para ver a la IA o correr contra ella hay que entrenarla antes: en el menú, «Entrenar a la IA» y `random-tracks`. Tarda menos de un minuto.
+Conducir y editar circuitos funciona desde el principio. Para ver a la IA o correr contra ella hay que entrenarla antes: en el menú, «Entrenar a la IA» y `random-tracks`. Tarda unos tres minutos.
 
 ### Diez minutos de visita
 
-1. **Enséñale un circuito.** «Entrenar a la IA» → «Aprender un circuito». Verás en el mapa hasta dónde llega cada intento, hasta que da la vuelta entera.
+1. **Enséñale un circuito.** «Entrenar a la IA» → «Aprender un circuito». Verás en el mapa hasta dónde llega cada intento, hasta que da la vuelta entera; en naranja, donde derrapa. Tarda algo más de un minuto.
 2. **Corre contra su fantasma.** «Contrarreloj» en ese mismo circuito: su mejor vuelta marca el oro.
 3. **Estropéale los sentidos.** «Ver a la IA», abre el panel cerebro con B y pulsa 4: deja de ver por la izquierda.
 4. **Suelta el enjambre.** «Progresión» y J: 200 karts de cuatro versiones salen a la vez.
@@ -83,7 +83,7 @@ A más de 36 km/h, con el volante girado y sin pisar la hierba, mantén **Mayús
 cargo run --release -- learn tracks/ejemplo.json
 ```
 
-Entrena desde cero en ese circuito y dibuja cada intento según se guarda: rojo al principio, blanco al final, y una X donde se salió. Está también en el menú y en el editor (F6). Lo aprendido se guarda en `pilots/`. En la contrarreloj, tu rival es el más rápido entre este especialista y la IA de siempre; en las carreras, el especialista entra cuando la de siempre no sabe el circuito. No vale para circuitos con cruces ni para los de evaluación.
+Aprende desde cero, en algo más de un minuto. Primero practica en circuitos al azar, porque quien solo ve uno no aprende a derrapar, y después se concentra en el tuyo. Dibuja cada intento en tu circuito según se guarda: rojo al principio, blanco al final, y una X donde se salió. La mejor vuelta lleva en naranja los derrapes. Está también en el menú y en el editor (F6). Lo aprendido se guarda en `pilots/`. En la contrarreloj, tu rival es el más rápido entre este especialista y la IA de siempre; en las carreras, el especialista entra cuando la de siempre no sabe el circuito. No vale para circuitos con cruces ni para los de evaluación.
 
 ### Entrenarla para cualquier circuito
 
@@ -93,7 +93,7 @@ cargo run --release -- live                               # verla mientras entre
 cargo run --release -- evaluate                           # 3 vueltas en los 20 circuitos de evaluación
 ```
 
-1,5 millones de pasos tardan unos 20 segundos en un portátil con un i5-1135G7. De media, el mejor modelo de cada entrenamiento completa tres vueltas sin salirse en el 96 % de los 20 circuitos de evaluación, que nunca ve al entrenar. Depende de la semilla: entre el 90 % y el 100 % en las 20 que se han probado. Los datos están en [docs/experimentos.md](docs/experimentos.md).
+Son 12 millones de pasos: 2 minutos y 45 segundos en un portátil con un i5-1135G7. El modelo que sale completa tres vueltas sin salirse en los 20 circuitos de evaluación, que nunca ve al entrenar, y pasa el 90 % del tiempo derrapando. Con otras tres semillas fueron 20, 20 y 19 de 20. Tarda 36,2 s por vuelta; la IA de antes, que no derrapaba, 37,9 s. Los datos están en [docs/experimentos.md](docs/experimentos.md).
 
 Cada entrenamiento crea `runs/<fecha>_<nombre>/` con la configuración, el commit, las versiones guardadas por el camino, las métricas en CSV y el mejor modelo. Va con prioridad baja, así que se puede jugar mientras tanto.
 

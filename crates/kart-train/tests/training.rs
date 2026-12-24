@@ -149,6 +149,16 @@ fn the_noise_goes_down_to_what_was_asked_except_that_of_the_button() {
     let end = noise(1024);
     assert!(end[..2].iter().all(|std| *std <= -2.0), "{end:?}");
     assert_eq!((half[2], end[2]), (button, button));
+
+    // Until `settle_from` it stays where it was, and it still ends in the same place.
+    config.ppo.settle_from = 700;
+    let run = self::run(&config, &folder, 2);
+    let noise = |steps| {
+        let saved = SavedPolicy::load(&run.checkpoint(steps)).unwrap();
+        saved.policy.log_std
+    };
+    assert!(noise(600)[..2].iter().all(|std| *std > -0.7));
+    assert!(noise(1024)[..2].iter().all(|std| *std <= -2.0));
 }
 
 #[test]
@@ -259,6 +269,19 @@ fn a_policy_that_does_nothing_gets_stuck() {
     assert!(evaluate(&policy, &tracks, &blind, 1).is_err());
 }
 
+/// However much it practised elsewhere, it is judged on the track of the evaluation.
+#[test]
+fn a_policy_that_practised_elsewhere_is_evaluated_on_the_track_asked_for() {
+    let policy = Policy::new(18, 2, &[8], 0.0, &mut Rng::new(3));
+    let tracks = eval_tracks(&["harbor".into(), "canyon".into(), "plateau".into()]).unwrap();
+    let practised = EnvConfig {
+        practice: 1.0,
+        ..EnvConfig::default()
+    };
+    let usual = evaluate(&policy, &tracks, &EnvConfig::default(), 1).unwrap();
+    assert_eq!(evaluate(&policy, &tracks, &practised, 1).unwrap(), usual);
+}
+
 #[test]
 fn a_curriculum_stage_changes_the_tracks_only_from_its_step_on() {
     let folder = Folder::new("curriculum");
@@ -273,6 +296,21 @@ fn a_curriculum_stage_changes_the_tracks_only_from_its_step_on() {
     let changed = policies(&config);
     assert_eq!(plain[0], changed[0]);
     assert_ne!(plain[1], changed[1]);
+}
+
+/// First on any track, then on the one it has to learn.
+#[test]
+fn a_curriculum_stage_changes_how_much_it_practises_elsewhere() {
+    let folder = Folder::new("practice");
+    let policies = |curriculum: &str| {
+        let text = format!("{TINY}env: {{track: harbor, practice: 1.0}}\n{curriculum}");
+        let run = run(&TrainConfig::parse(&text).unwrap(), &folder, 1);
+        [300, 1024].map(|steps| SavedPolicy::load(&run.checkpoint(steps)).unwrap())
+    };
+    let plain = policies("");
+    let staged = policies("curriculum: [{from_steps: 500, practice: 0.0}]\n");
+    assert_eq!(plain[0], staged[0]);
+    assert_ne!(plain[1], staged[1]);
 }
 
 #[test]

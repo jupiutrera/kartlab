@@ -83,7 +83,6 @@ impl Worker {
         config.track_width = stage.track_width.unwrap_or(config.track_width);
         config.track_curviness = stage.track_curviness.unwrap_or(config.track_curviness);
         config.practice = stage.practice.unwrap_or(config.practice);
-        config.off_track_penalty = stage.off_track_penalty.unwrap_or(config.off_track_penalty);
     }
 
     /// Drive `steps` steps with `policy`, exploring.

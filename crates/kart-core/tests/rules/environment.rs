@@ -9,7 +9,8 @@ use kart_core::kart::{KartParams, KartState};
 use kart_core::math::modulo;
 use kart_core::race::Racer;
 use kart_core::rng::Rng;
-use kart_core::tracksets::{eval_track, is_eval_seed};
+use kart_core::track::TrackParams;
+use kart_core::tracksets::{eval_track, is_eval_seed, train_track};
 
 use crate::harbor;
 
@@ -412,8 +413,7 @@ fn part_of_the_episodes_on_a_fixed_track_can_be_practice_on_others() {
         ..EnvConfig::default()
     };
     let track = harbor();
-    let mut env = KartEnv::new(config, Some(track.clone()), 0).unwrap();
-    assert!(Arc::ptr_eq(&env.racer.track, &track));
+    let mut env = KartEnv::new(config.clone(), Some(track.clone()), 0).unwrap();
     let (mut own, mut others) = (0, HashSet::new());
     for _ in 0..200 {
         env.reset(None).unwrap();
@@ -426,6 +426,40 @@ fn part_of_the_episodes_on_a_fixed_track_can_be_practice_on_others() {
     }
     assert!((75..125).contains(&own), "{own}");
     assert!(others.len() > 70 && others.iter().all(|seed| !is_eval_seed(*seed)));
+
+    // While all of it is practice, the track to learn changes nothing, not even at first.
+    let only = EnvConfig {
+        practice: 1.0,
+        ..config
+    };
+    let mut one = KartEnv::new(only.clone(), Some(track), 3).unwrap();
+    let mut other = KartEnv::new(
+        only,
+        Some(train_track(5, &TrackParams::default()).unwrap()),
+        3,
+    )
+    .unwrap();
+    for _ in 0..20 {
+        assert_eq!(one.racer.track.seed, other.racer.track.seed);
+        assert_eq!(one.racer.kart, other.racer.kart);
+        one.reset(None).unwrap();
+        other.reset(None).unwrap();
+    }
+}
+
+#[test]
+fn only_a_training_practises_on_other_tracks() {
+    let config = EnvConfig {
+        practice: 1.0,
+        random_start: false,
+        ..EnvConfig::default()
+    };
+    let track = harbor();
+    let mut env = KartEnv::new(config, Some(track.clone()), 0).unwrap();
+    for _ in 0..5 {
+        assert!(Arc::ptr_eq(&env.racer.track, &track));
+        env.reset(None).unwrap();
+    }
 }
 
 #[test]

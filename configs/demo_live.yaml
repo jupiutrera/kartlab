@@ -1,14 +1,20 @@
 # Demo en directo: entrenar desde cero en un circuito fijo y sencillo mientras `kartlab live`
 # muestra cada versión nueva. Guarda versiones muy seguidas para que se vea la mejora.
 name: demo-live
-seed: 0
-total_steps: 3000000
+seed: 2 # con esta descubre pronto el derrape; con una de cada cuatro, no
+total_steps: 5000000
 
 n_envs: 32
 low_priority: true
 
 env:
   track: plateau
+  # Quien solo ve un circuito no aprende a derrapar. Hasta los 2M pasos practica en otros, al
+  # azar, y después (`curriculum`, al final) se concentra en el suyo.
+  practice: 1.0
+  track_length: [700, 1400]
+  track_width: [8, 15]
+  track_curviness: [0.2, 1.0]
   start_heading: 0.6
   # El botón de derrape. Un 40 % de las salidas son ya en pleno derrape, para que descubra
   # pronto lo que vale, y la mitad se ven en un espejo, para que las curvas a la derecha se
@@ -34,6 +40,12 @@ ppo:
   lr_schedule: linear
   # El temblor con el que explora baja hasta casi nada: temblando no se conduce al límite.
   log_std_end: -2.3
+  # Mientras practica no baja: necesita probar para descubrir que un derrape compensa.
+  settle_from: 2000000
+
+curriculum:
+  - from_steps: 2000000
+    practice: 0.2
 
 checkpoint_every: 50000
 checkpoint_at: [0, 10000, 20000, 30000, 40000]

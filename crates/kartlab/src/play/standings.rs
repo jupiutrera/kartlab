@@ -33,12 +33,12 @@ const RESULTS_DELAY_LOST: f64 = 0.6;
 pub struct Difficulty {
     pub key: &'static str,
     pub label: &'static str,
-    /// Speed limiter of the AI as a share of the kart's cruise speed (1 = none).
+    /// How fast the AI goes, as a share of the kart's cruise speed (1 = all it can).
     pub speed: f64,
 }
 
 /// A pedal cap barely changes the lap, because the top speed is almost flat from 65 % to
-/// full throttle, so the level is a speed limiter instead.
+/// full throttle, so the level is a speed limiter instead, or slow motion if it drifts.
 pub const DIFFICULTIES: [Difficulty; 4] = [
     Difficulty {
         key: "facil",

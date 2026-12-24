@@ -209,10 +209,7 @@ impl KartEnv {
     pub fn new(config: EnvConfig, track: Option<Arc<Track>>, seed: u64) -> Result<Self, String> {
         config.validate()?;
         let mut rng = Rng::new(seed);
-        let first = match &track {
-            Some(track) => Arc::clone(track),
-            None => random_track(&config, &mut rng)?,
-        };
+        let first = next_track(track.as_ref(), &config, &mut rng)?;
         let mut env = Self {
             sensor: sensor_for(&first, &config),
             rays: vec![0.0; config.ray_count],
@@ -235,13 +232,7 @@ impl KartEnv {
         if let Some(seed) = seed {
             self.rng = Rng::new(seed);
         }
-        let practice = self.config.practice;
-        let track = match &self.fixed_track {
-            Some(track) if practice <= 0.0 || self.rng.uniform(0.0, 1.0) >= practice => {
-                Arc::clone(track)
-            }
-            _ => random_track(&self.config, &mut self.rng)?,
-        };
+        let track = next_track(self.fixed_track.as_ref(), &self.config, &mut self.rng)?;
         self.reset_on(track);
         Ok(())
     }
@@ -462,6 +453,25 @@ fn sensor_for(track: &Track, config: &EnvConfig) -> RaySensor {
         config.ray_fov_deg.to_radians(),
         config.ray_range,
     )
+}
+
+/// The track of an episode: the fixed one, except while practising elsewhere. Only a training
+/// practises: whoever starts from the line has come to drive on that track.
+fn next_track(
+    fixed: Option<&Arc<Track>>,
+    config: &EnvConfig,
+    rng: &mut Rng,
+) -> Result<Arc<Track>, String> {
+    match fixed {
+        Some(track)
+            if !config.random_start
+                || config.practice <= 0.0
+                || rng.uniform(0.0, 1.0) >= config.practice =>
+        {
+            Ok(Arc::clone(track))
+        }
+        _ => random_track(config, rng),
+    }
 }
 
 fn random_track(config: &EnvConfig, rng: &mut Rng) -> Result<Arc<Track>, String> {

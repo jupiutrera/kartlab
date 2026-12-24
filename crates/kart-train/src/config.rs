@@ -73,7 +73,8 @@ impl Default for PpoParams {
     }
 }
 
-/// From `from_steps` on, new random tracks use these ranges (`None` keeps the current).
+/// From `from_steps` on, new random tracks use these ranges, and this share of the attempts is
+/// on one of them (`None` keeps the current).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CurriculumStage {
@@ -86,8 +87,6 @@ pub struct CurriculumStage {
     pub track_curviness: Option<(f64, f64)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub practice: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub off_track_penalty: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

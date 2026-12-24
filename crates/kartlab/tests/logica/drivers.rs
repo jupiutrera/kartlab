@@ -213,28 +213,35 @@ fn a_driver_with_the_button_drifts_and_it_shows() {
 }
 
 #[test]
-fn the_drifts_of_a_driver_with_a_speed_cap_give_no_turbo() {
-    for (cap, turbo) in [(None, true), (Some(16.0), false)] {
+fn a_driver_that_practised_elsewhere_drives_on_the_track_it_is_given() {
+    let version = Version::load(&golden("policy.json")).unwrap();
+    let config = EnvConfig {
+        practice: 1.0,
+        ..EnvConfig::default()
+    };
+    let track = harbor();
+    let driver = PolicyDriver::new(version, track.clone(), &config).unwrap();
+    assert!(Arc::ptr_eq(&driver.racer().track, &track));
+}
+
+/// The easy levels of the races: the same decisions at the same places, only later.
+#[test]
+fn in_slow_motion_a_driver_decides_at_the_same_places() {
+    let drive = |pace: f64, steps: usize| {
         let mut driver = drifter(1.0);
-        driver.speed_cap = cap;
-        for _ in 0..90 {
+        driver.env.racer.pace = pace;
+        driver.set_tracking(true);
+        for _ in 0..steps {
             driver.step();
         }
         assert!(driver.env.drift.active);
-        // The button comes up.
-        let mut policy = driver.version.policy.policy.clone();
-        *policy.actor.params.last_mut().unwrap() = -1.0;
-        driver.version = Version::new(SavedPolicy {
-            steps: 0,
-            policy,
-            reward_scale: None,
-        });
-        for _ in 0..8 {
-            driver.step();
-        }
-        assert!(!driver.env.drift.active);
-        assert_eq!(driver.env.drift.pushing(), turbo, "with a cap of {cap:?}");
-    }
+        (driver.racer().progress.distance, driver.values.len())
+    };
+    let (usual, decisions) = drive(1.0, 120);
+    let (slow, as_many) = drive(0.8, 150);
+    assert_eq!(decisions, 30);
+    assert_eq!(as_many, decisions);
+    assert!((usual - slow).abs() < 0.5, "{usual} m and {slow} m");
 }
 
 #[test]

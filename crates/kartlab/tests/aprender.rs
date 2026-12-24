@@ -267,14 +267,18 @@ fn a_training_leaves_everything_in_pilots_and_nothing_in_runs() {
     assert!(!project.0.records().exists() && !project.0.logs().exists());
     assert!(folder.join("circuito.json").exists());
     let recipe = TrainConfig::load(&folder.join("aprende.yaml")).unwrap();
-    assert_eq!((recipe.name.as_str(), recipe.seed), ("aprende", 0));
+    assert_eq!((recipe.name.as_str(), recipe.seed), ("aprende", 2));
     assert_eq!((recipe.n_envs, recipe.total_steps), (32, 16_000));
     assert_eq!(recipe.checkpoint_at, [0, 8_000, 16_000]);
     assert_eq!((recipe.ppo.n_steps, recipe.ppo.batch_size), (256, 2048));
     // It learns to drift, and nothing it is paid for can be had by going in circles.
     let env = recipe.env_config().unwrap().0;
     assert!(env.drift && env.lap_bonus == 0.0 && env.par_speed > 0.0);
-    assert!(env.practice > 0.5 && env.stuck_penalty >= env.off_track_penalty);
+    assert!(env.stuck_penalty >= env.off_track_penalty);
+    // First on any track, then on this one.
+    let stage = &recipe.curriculum[0];
+    assert_eq!((stage.from_steps, recipe.ppo.settle_from), (6_400, 6_400));
+    assert!(env.practice == 1.0 && stage.practice.unwrap() < 0.5);
     assert_eq!(recipe.eval_laps, 3);
     // No stop or lock file is left behind.
     let left: Vec<String> = fs::read_dir(&folder)
@@ -291,7 +295,7 @@ fn a_training_leaves_everything_in_pilots_and_nothing_in_runs() {
     probe.stage.press(Key::Enter);
     probe.stage.frames(1);
     let recipe = TrainConfig::load(&folder.join("aprende.yaml")).unwrap();
-    assert_eq!(recipe.seed, 1);
+    assert_eq!(recipe.seed, 9);
 }
 
 #[test]
