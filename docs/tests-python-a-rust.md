@@ -121,3 +121,4 @@ Las referencias se comparan píxel a píxel, sin margen, en Windows y en Linux. 
 - La música (24 de diciembre de 2026): `menu_options.png`, fila «Música», y «Efectos» en vez de «Volumen».
 - Entrenar un tramo (24 de diciembre de 2026): `losses.png`, `drive_practice_start.png`, `drive_practice_done.png` y `drive_practice_above.png` son nuevas. `losses.png` se regrabó después: el número de un tramo con el mismo hueco a los dos lados caía a un lado en Windows y al otro en Linux, y ahora el desempate es fijo.
 - Los objetivos (24 de diciembre de 2026): `menu_track.png`, `menu_known.png` y `menu_loading.png`, por los cuadros de las tarjetas y los nombres en la franja. En `menu_known.png`, además, dos circuitos con objetivos hechos.
+- La IA en el editor (24 de diciembre de 2026): `editor/ai_lap.png` y `editor/ai_stops.png` son nuevas. Las demás del editor no cambian: en ellas no conduce ninguna IA.
