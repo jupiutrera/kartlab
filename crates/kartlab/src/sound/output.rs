@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
 
+use super::music::Music;
 use super::synth::{Cue, Ride, Synth};
 
 /// Effects that fit in the queue. If the sound card stops asking for samples the rest is lost,
@@ -22,7 +23,9 @@ const RETRY: Duration = Duration::from_secs(3);
 #[derive(Clone, Copy, Debug, Default)]
 struct State {
     ride: Ride,
-    volume: f32,
+    music: Music,
+    /// Of the effects, and of the music.
+    volumes: (f32, f32),
 }
 
 enum Signal {
@@ -70,12 +73,12 @@ impl Speaker {
         let _ = self.cues.try_send((Instant::now(), cue));
     }
 
-    pub fn set_ride(&self, ride: Ride) {
-        self.set(|state| state.ride = ride);
+    pub fn set_scene(&self, ride: Ride, music: Music) {
+        self.set(|state| (state.ride, state.music) = (ride, music));
     }
 
-    pub fn set_volume(&self, volume: f32) {
-        self.set(|state| state.volume = volume);
+    pub fn set_volumes(&self, effects: f32, music: f32) {
+        self.set(|state| state.volumes = (effects, music));
     }
 
     fn set(&self, change: impl FnOnce(&mut State)) {
@@ -87,7 +90,7 @@ impl Speaker {
 
 impl Drop for Speaker {
     fn drop(&mut self) {
-        self.set_volume(0.0);
+        self.set_volumes(0.0, 0.0);
         let _ = self.signals.send(Signal::Close);
     }
 }
@@ -114,7 +117,9 @@ impl Player {
         // If the game is writing it right now, it is read the next time: this never waits.
         if let Ok(state) = self.state.try_lock() {
             self.synth.set_ride(state.ride);
-            self.synth.set_volume(state.volume);
+            self.synth.set_music(state.music);
+            self.synth.set_volume(state.volumes.0);
+            self.synth.set_music_volume(state.volumes.1);
         }
         for (when, cue) in self.cues.try_iter() {
             if when.elapsed() < LATE {
@@ -202,28 +207,28 @@ mod tests {
             throttle: 1.0,
             ..Ride::default()
         };
-        speaker.set_volume(1.0);
-        speaker.set_ride(engine);
+        speaker.set_volumes(1.0, 0.0);
+        speaker.set_scene(engine, Music::Silence);
         for _ in 0..2 * QUEUE {
             speaker.play(Cue::Lap); // more than fit
         }
-        speaker.set_ride(Ride::default());
-        speaker.set_volume(0.0);
+        speaker.set_scene(Ride::default(), Music::Silence);
+        speaker.set_volumes(0.0, 0.0);
         assert_eq!(peak(&mut player), 0.0);
-        speaker.set_volume(1.0);
+        speaker.set_volumes(1.0, 0.0);
         assert_eq!(peak(&mut player), 0.0, "neither the engine nor old effects");
-        speaker.set_ride(engine);
+        speaker.set_scene(engine, Music::Silence);
         assert!(peak(&mut player) > 0.01);
     }
 
     #[test]
     fn an_effect_is_heard_at_once_or_not_at_all() {
         let (speaker, mut player) = speaker();
-        speaker.set_volume(1.0);
+        speaker.set_volumes(1.0, 0.0);
         speaker.play(Cue::Lap);
         assert!(peak(&mut player) > 0.01);
         let (speaker, mut player) = self::speaker();
-        speaker.set_volume(1.0);
+        speaker.set_volumes(1.0, 0.0);
         let long_ago = Instant::now().checked_sub(2 * LATE).unwrap();
         speaker.cues.try_send((long_ago, Cue::Lap)).unwrap();
         assert_eq!(peak(&mut player), 0.0);

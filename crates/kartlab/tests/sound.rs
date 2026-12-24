@@ -11,7 +11,7 @@ use kart_core::kart::{DT, KartParams, KartState};
 use kart_core::race::{Racer, Start};
 use kart_core::tracksets::showcase_track;
 use kartlab::sound::synth::{PEAK, Synth};
-use kartlab::sound::{Cue, Ride, Sound, sweep_cue};
+use kartlab::sound::{Cue, Music, Ride, Sound, sweep_cue};
 
 const RATE: usize = 48_000;
 
@@ -118,6 +118,8 @@ fn every_cue_sounds_ends_and_neither_saturates_nor_clicks() {
 fn everything_at_once_at_full_volume_does_not_saturate() {
     let mut synth = synth(1.0);
     synth.set_ride(FULL_RIDE);
+    synth.set_music_volume(1.0);
+    synth.set_music(Music::LastLap);
     let mut sound = Vec::new();
     for _ in 0..4 {
         for (_, cue) in CUES {
@@ -197,14 +199,18 @@ fn the_engine_stays_under_the_effects() {
 fn muted_is_exactly_zero_and_the_change_does_not_click() {
     let mut quiet = synth(0.0);
     quiet.set_ride(FULL_RIDE);
+    quiet.set_music(Music::Race);
     quiet.play(Cue::Finish);
     assert!(listen(&mut quiet, 0.5).iter().all(|&s| s == 0.0));
 
     let mut synth = synth(0.8);
     synth.set_ride(FULL_RIDE);
+    synth.set_music_volume(0.8);
+    synth.set_music(Music::Race);
     synth.play(Cue::Finish);
     let mut sound = listen(&mut synth, 0.3);
     synth.set_volume(0.0);
+    synth.set_music_volume(0.0);
     sound.extend(listen(&mut synth, 0.3));
     assert!(jump(&sound) < 0.4);
     assert!(sound[RATE * 55 / 100..].iter().all(|&s| s == 0.0));
@@ -214,6 +220,8 @@ fn muted_is_exactly_zero_and_the_change_does_not_click() {
 fn a_second_of_everything_costs_a_few_milliseconds() {
     let mut synth = synth(0.5);
     synth.set_ride(FULL_RIDE);
+    synth.set_music_volume(0.5);
+    synth.set_music(Music::Race);
     for (_, cue) in CUES {
         synth.play(cue);
     }
@@ -228,6 +236,101 @@ fn a_second_of_everything_costs_a_few_milliseconds() {
     assert!(cost < 40.0, "{cost} ms");
 }
 
+// -- music ------------------------------------------------------------------------------------------
+
+/// Only the music, at the volume of the first time.
+fn band(music: Music) -> Synth {
+    let mut synth = Synth::new(RATE as f32);
+    synth.set_music_volume(0.5);
+    synth.set_music(music);
+    synth
+}
+
+/// Both tunes whole, and a race with its last lap: `musica-menu`, `musica-carrera` and
+/// `musica-ultima-vuelta`.
+#[test]
+fn the_tunes_neither_click_nor_shout() {
+    for (name, music, seconds) in [
+        ("musica-menu", Music::Calm, 45.0),
+        ("musica-carrera", Music::Race, 60.0),
+        ("musica-ultima-vuelta", Music::LastLap, 52.0),
+    ] {
+        let sound = listen(&mut band(music), seconds);
+        write_wav(name, &sound);
+        assert!(peak(&sound) < 0.35, "{name}: {}", peak(&sound));
+        assert!(jump(&sound) < 0.12, "{name} clicks: {}", jump(&sound));
+        // It never stops: no hole of half a second.
+        for (k, part) in sound.chunks(RATE / 2).enumerate() {
+            assert!(loudness(part) > 0.004, "{name} is silent at {k}");
+        }
+    }
+}
+
+#[test]
+fn the_music_stays_under_the_effects_and_the_last_lap_is_faster() {
+    let music = loudness(&listen(&mut band(Music::Race), 20.0));
+    let mut engine = synth(0.5);
+    engine.set_ride(Ride {
+        engine: true,
+        speed: 1.0,
+        throttle: 1.0,
+        ..Ride::default()
+    });
+    assert!(music < loudness(&listen(&mut engine, 2.0)));
+    for cue in [Cue::Count, Cue::Lap, Cue::Charge(2), Cue::Bump(0.5)] {
+        let mut synth = synth(0.5);
+        synth.play(cue);
+        let effect = loudness(&listen(&mut synth, 0.1));
+        assert!(effect > 1.4 * music, "{cue:?}: {effect} over {music}");
+    }
+    // The blows of the bass drum in ten seconds of the theme.
+    let beats = |music: Music| {
+        let sound = listen(&mut band(music), 10.0);
+        let low = sound.chunks(RATE / 100).map(loudness).collect::<Vec<f32>>();
+        let top = low.iter().fold(0.0_f32, |top, &l| top.max(l));
+        low.windows(2)
+            .filter(|pair| pair[0] < 0.55 * top && pair[1] >= 0.55 * top)
+            .count()
+    };
+    let (race, last) = (beats(Music::Race), beats(Music::LastLap));
+    assert!(last > race, "{race} and {last}");
+}
+
+/// A pause goes on where it was; after the silence of a countdown it starts from the top.
+#[test]
+fn the_music_comes_and_goes_without_cuts() {
+    let start = listen(&mut band(Music::Race), 1.0);
+    let mut synth = band(Music::Race);
+    listen(&mut synth, 5.0);
+    let mut around = Vec::new();
+    for (music, seconds) in [
+        (Music::Silence, 1.0),
+        (Music::Race, 1.0),
+        (Music::Calm, 1.5),
+        (Music::Silence, 3.0),
+    ] {
+        synth.set_music(music);
+        let sound = listen(&mut synth, seconds);
+        if music == Music::Silence {
+            assert_eq!(peak(&sound[RATE / 2..]), 0.0);
+        } else {
+            assert!(loudness(&sound[RATE / 2..]) > 0.004);
+        }
+        around.extend(sound);
+    }
+    assert!(jump(&around) < 0.12, "{}", jump(&around));
+    synth.set_music(Music::Race);
+    let again = listen(&mut synth, 1.0);
+    // The drums are noise, never twice the same: the shape of the loudness is.
+    let shape = |sound: &[f32]| sound.chunks(RATE / 20).map(loudness).collect::<Vec<f32>>();
+    for (a, b) in shape(&start[RATE / 5..])
+        .iter()
+        .zip(shape(&again[RATE / 5..]))
+    {
+        assert!((a - b).abs() < 0.01, "{a} {b}");
+    }
+}
+
 #[test]
 fn twenty_seconds_of_driving() {
     let track = showcase_track("harbor").unwrap();
@@ -236,6 +339,8 @@ fn twenty_seconds_of_driving() {
     let mut racer = Racer::new(track, Start::default());
     let mut drift = DriftState::default();
     let mut synth = synth(0.5);
+    synth.set_music_volume(0.5);
+    synth.set_music(Music::Race);
     let mut sound = Vec::new();
     for frame in 0..20 * 60 {
         let (steer, throttle) = pilot.act(&racer);
@@ -300,13 +405,15 @@ fn each_level_of_a_sweep_is_heard_once_and_then_the_push_or_the_loss() {
 }
 
 #[test]
-fn a_frame_that_says_nothing_has_no_engine() {
+fn a_frame_that_says_nothing_has_neither_engine_nor_music() {
     let mut sound = Sound::silent();
     sound.ride(FULL_RIDE);
+    sound.music(Music::Race);
     sound.end_frame();
-    assert!(sound.current_ride().engine);
+    assert!(sound.current_ride().engine && sound.current_music() == Music::Race);
     sound.end_frame();
     assert_eq!(sound.current_ride(), Ride::default());
+    assert_eq!(sound.current_music(), Music::Silence);
     sound.play(Cue::Lap);
     assert_eq!(sound.heard, [Cue::Lap]);
 }
@@ -315,7 +422,7 @@ fn a_frame_that_says_nothing_has_no_engine() {
 fn the_real_speaker_opens_and_closes_without_a_word() {
     // Volume 0: the tests never make noise. Without a sound card nothing happens either.
     let start = Instant::now();
-    let mut sound = Sound::open(false, 5);
+    let mut sound = Sound::open(false, 5, 5);
     assert!(
         start.elapsed().as_millis() < 20,
         "opening it does not make the game wait"

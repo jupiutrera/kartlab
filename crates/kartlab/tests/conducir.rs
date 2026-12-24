@@ -34,7 +34,7 @@ use kartlab::play::settings::Settings;
 use kartlab::play::tips::{Learned, Tip};
 use kartlab::screens::drive::{DriveOptions, DriveScreen};
 use kartlab::screens::live::{LiveOptions, LiveScreen, place_label};
-use kartlab::sound::Cue;
+use kartlab::sound::{Cue, Music};
 
 // -- harness ------------------------------------------------------------------------------------
 
@@ -712,6 +712,36 @@ fn stepping_on_it_just_before_the_start_gives_a_turbo() {
         s.frames(frames + 5);
         assert!(!s.get().drift().pushing());
     }
+}
+
+/// Nothing in the countdown, in a pause or over the results, and the last lap goes faster.
+#[test]
+fn the_music_goes_with_the_race() {
+    let folder = Folder::new();
+    let mut s = harbor_drive(&folder, |o| o.time_trial = true);
+    let playing = |s: &Session<DriveScreen>| s.stage.ctx.sound.current_music();
+    s.frames(60);
+    assert_eq!(playing(&s), Music::Silence);
+    s.frames(COUNTDOWN_FRAMES as usize);
+    assert_eq!(playing(&s), Music::Race);
+    s.tap(Key::Escape);
+    s.frames(1);
+    assert_eq!(playing(&s), Music::Silence);
+    s.tap(Key::Escape);
+    let laps = |n: u32| move |s: &DriveScreen| s.racer().laps() >= n;
+    s.drive_by_keys(laps(1));
+    s.frames(1);
+    assert_eq!(playing(&s), Music::Race);
+    s.drive_by_keys(laps(2));
+    s.frames(1);
+    assert_eq!(playing(&s), Music::LastLap);
+    s.drive_by_keys(laps(3));
+    s.frames(1);
+    assert_eq!(playing(&s), Music::Silence);
+
+    let mut free = harbor_drive(&folder, |_| {});
+    free.frames(1);
+    assert_eq!(playing(&free), Music::Race);
 }
 
 #[test]

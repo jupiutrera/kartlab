@@ -5,6 +5,8 @@
 
 use std::f32::consts::TAU;
 
+use super::music::{Band, Music};
+
 /// Nothing ever leaves the synthesizer above this.
 pub const PEAK: f32 = 0.9;
 
@@ -174,10 +176,10 @@ impl Cue {
 }
 
 /// White noise in [-1, 1].
-struct Noise(u32);
+pub(super) struct Noise(u32);
 
 impl Noise {
-    fn next(&mut self) -> f32 {
+    pub fn next(&mut self) -> f32 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 17;
         self.0 ^= self.0 << 5;
@@ -187,23 +189,23 @@ impl Noise {
 
 /// A one-pole low-pass filter; also what turns a jump of a control into a ramp.
 #[derive(Clone, Copy, Default)]
-struct Smooth(f32);
+pub(super) struct Smooth(f32);
 
 impl Smooth {
-    fn towards(&mut self, target: f32, step: f32) -> f32 {
+    pub fn towards(&mut self, target: f32, step: f32) -> f32 {
         self.0 += (target - self.0) * step;
         self.0
     }
 }
 
 /// How far a filter that lets `hz` through moves per sample.
-fn step_for(hz: f32, rate: f32) -> f32 {
+pub(super) fn step_for(hz: f32, rate: f32) -> f32 {
     1.0 - (-TAU * hz / rate).exp()
 }
 
 /// One sample of a pulse wave that is high for `duty` of the turn, with its corners rounded so
 /// that they do not ring (PolyBLEP). `phase` in [0, 1), `step` is the phase per sample.
-fn pulse(phase: f32, step: f32, duty: f32) -> f32 {
+pub(super) fn pulse(phase: f32, step: f32, duty: f32) -> f32 {
     let corner = |at: f32| {
         if at < step {
             let t = at / step;
@@ -263,6 +265,11 @@ impl Voice {
     }
 }
 
+/// The ear hears loudness by ratios: the middle of the scale is well under half the push.
+fn loudness(volume: f32) -> f32 {
+    1.6 * volume * volume.sqrt()
+}
+
 /// The engine turns faster with the speed, always.
 fn engine_hz(speed: f32) -> f32 {
     46.0 + 104.0 * speed.clamp(0.0, 1.6)
@@ -274,9 +281,13 @@ pub struct Synth {
     voices: [Option<Voice>; VOICES],
     noise: Noise,
     ride: Ride,
-    /// Loudness of everything, and where it is going.
+    /// Loudness of the effects and the engine, and where it is going.
     gain: Smooth,
     volume: f32,
+    band: Band,
+    /// The same of the music.
+    music_gain: Smooth,
+    music_volume: f32,
     // The controls of the continuous sounds, which follow `ride` without jumps.
     speed: Smooth,
     throttle: Smooth,
@@ -303,6 +314,9 @@ impl Synth {
             ride: Ride::default(),
             gain: Smooth::default(),
             volume: 0.0,
+            band: Band::new(),
+            music_gain: Smooth::default(),
+            music_volume: 0.0,
             speed: Smooth::default(),
             throttle: Smooth::default(),
             engine: Smooth::default(),
@@ -323,9 +337,17 @@ impl Synth {
         self.rate = rate;
     }
 
-    /// 0 is silence and 1 the loudest.
+    /// Of the effects and the engine: 0 is silence and 1 the loudest.
     pub fn set_volume(&mut self, volume: f32) {
         self.volume = volume.clamp(0.0, 1.0);
+    }
+
+    pub fn set_music_volume(&mut self, volume: f32) {
+        self.music_volume = volume.clamp(0.0, 1.0);
+    }
+
+    pub fn set_music(&mut self, music: Music) {
+        self.band.set(music);
     }
 
     pub fn set_ride(&mut self, ride: Ride) {
@@ -353,9 +375,32 @@ impl Synth {
     }
 
     pub fn sample(&mut self) -> f32 {
+        let effects = self.effects();
+        let mix = effects + self.music();
+        if mix == 0.0 && self.volume == 0.0 && self.softener.0.abs() < FADED {
+            // Muted is silence, not something very quiet.
+            self.softener.0 = 0.0;
+            return 0.0;
+        }
+        // The curve bends what would not fit instead of cutting it.
+        let bent = PEAK * mix.tanh();
+        self.softener.towards(bent, step_for(5000.0, self.rate))
+    }
+
+    fn music(&mut self) -> f32 {
+        let slow = step_for(40.0, self.rate);
+        let gain = self.music_gain.towards(self.music_volume, slow);
+        if self.music_volume == 0.0 && gain < FADED {
+            self.music_gain.0 = 0.0;
+            self.band.stop();
+            return 0.0;
+        }
+        loudness(gain) * self.band.sample(self.rate, &mut self.noise)
+    }
+
+    fn effects(&mut self) -> f32 {
         let gain = self.gain.towards(self.volume, step_for(40.0, self.rate));
         if self.volume == 0.0 && gain < FADED {
-            // Muted is silence, not something very quiet.
             self.gain.0 = 0.0;
             self.voices = [None; VOICES];
             return 0.0;
@@ -369,10 +414,7 @@ impl Synth {
                 }
             }
         }
-        // The ear hears loudness by ratios: the middle of the scale is well under half the push.
-        // The curve bends what would not fit instead of cutting it.
-        let bent = PEAK * (1.6 * gain * gain.sqrt() * mix).tanh();
-        self.softener.towards(bent, step_for(5000.0, self.rate))
+        loudness(gain) * mix
     }
 
     fn engine(&mut self) -> f32 {

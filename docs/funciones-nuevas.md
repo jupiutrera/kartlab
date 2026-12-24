@@ -410,6 +410,26 @@ Si las tres ventanas son fáciles o difíciles solo se sabe jugando. Están en `
 
 ---
 
+## F16. La música
+
+**Qué es:** dos temas propios, tocados por el sintetizador nota a nota (`sound/music.rs`). No hay ficheros de audio. Sale de la propuesta de `SONIDO.md`.
+
+- **Menús** (92 pulsos por minuto): melodía, arpegio y bajo suaves, sin batería. Suena también al ver a la IA, al aprender y en «Dónde pierdes».
+- **Carrera** (136): 32 compases con bajo, arpegio, batería y melodía. En la última vuelta sube a 156 sin cortarse.
+- **Calla** en la cuenta atrás, en la pausa, con los resultados y en el editor. Tras una pausa sigue donde estaba; si calla más de 2 s, empieza desde el principio.
+- **Opciones:** «Sonido» apaga todo, igual que F9; «Efectos» y «Música» van de 0 a 10, y las dos salen a 5. Claves `sound`, `sound_volume` y `music_volume`.
+- **Por debajo de los efectos:** a igual volumen, el tema de carrera suena menos que el motor, y los avisos sobresalen.
+
+### Aceptación
+- Ni satura ni da chasquidos, tampoco con todos los efectos a la vez y los dos volúmenes a 10.
+- Con el sonido apagado sale silencio exacto.
+- Un segundo de todo a la vez cuesta menos de 40 ms.
+
+### Sin comprobar
+Si gusta: solo se ha medido, nadie la ha escuchado. Los tests dejan `musica-menu.wav`, `musica-carrera.wav` y `musica-ultima-vuelta.wav` en `target/sounds/`.
+
+---
+
 ## Rechazadas
 
 - **Tu clon:** sin el usuario no se puede comprobar que se parezca a él; el teclado promediado y el derrape (que la IA no tiene) lo dejan en un mal conductor.
@@ -420,7 +440,7 @@ Si las tres ventanas son fáciles o difíciles solo se sabe jugando. Están en `
 - **Mapa de aprendizaje aparte:** absorbido por F1.
 - **Repetición con cámaras de televisión:** la calidad de planos y cortes no se puede comprobar sin ojos.
 - **GIF:** los vídeos 1080p de la fase 4 ya sirven para enseñarlo; queda la captura PNG.
-- **Música chiptune, eco y motores de la IA:** lo más fácil de hacer mal sin poder oírlo; se decide cuando el usuario oiga los efectos.
+- **Eco y motores de la IA:** lo más fácil de hacer mal sin poder oírlo. La música, que también se dejó fuera aquí, se hizo después (F16).
 - **Medallas con piloto automático de reserva y circuito del día:** tiempos regalados y relleno.
 
 ## Para acabar

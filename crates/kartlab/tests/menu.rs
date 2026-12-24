@@ -1147,7 +1147,7 @@ fn the_speed_of_the_game_is_an_option() {
 }
 
 #[test]
-fn the_sound_and_its_volume_are_options_and_so_is_f9() {
+fn the_sound_and_its_two_volumes_are_options_and_so_is_f9() {
     let folder = Folder::new("sound");
     let mut menu = menu(&folder);
     let saved = |wanted: &str| {
@@ -1156,9 +1156,12 @@ fn the_sound_and_its_volume_are_options_and_so_is_f9() {
     };
     open(&mut menu, "opciones");
     // The third section, and its last line.
-    menu.keys(&[Key::Right, Key::Right, Key::Up, Key::Right]);
+    menu.keys(&[Key::Right, Key::Right, Key::Up, Key::Left]);
+    saved(r#""music_volume": 4"#);
+    menu.keys(&[Key::Up, Key::Right]);
     saved(r#""sound_volume": 6"#);
-    assert_eq!(menu.ctx.sound.volume(), 6);
+    let sound = &menu.ctx.sound;
+    assert_eq!((sound.volume(), sound.music_volume()), (6, 4));
     menu.keys(&[Key::Left; 8]);
     assert_eq!(menu.ctx.sound.volume(), 0);
     menu.keys(&[Key::Right; 12]);
@@ -1176,7 +1179,7 @@ fn a_session_without_sound_is_not_a_setting() {
     let folder = Folder::new("mute");
     folder.write("settings.json", r#"{"sound": true, "sound_volume": 3}"#);
     let mut sound = Sound::silent();
-    sound.set(false, 3); // --mute
+    sound.set(false, 3, 3); // --mute
     let options = MenuOptions {
         backdrop: false,
         ..MenuOptions::default()
