@@ -496,6 +496,12 @@ fn the_specialist_is_the_rival_where_the_usual_ai_does_not_drive() {
     // On another circuit it is not a rival.
     assert_eq!(on(&project.harbor().track).0, usual);
 
+    // Without any other, the last that learned a circuit is the usual one.
+    assert_eq!(rival::usual(&project.0), Some(usual.clone()));
+    fs::rename(project.0.runs(), project.0.root.join("otros")).unwrap();
+    assert_eq!(rival::usual(&project.0), Some(learned));
+    fs::rename(project.0.root.join("otros"), project.0.runs()).unwrap();
+
     // One that knows the circuit races without a word.
     let good = SavedPolicy::load(&golden()).unwrap();
     good.save(&usual.best_model()).unwrap();

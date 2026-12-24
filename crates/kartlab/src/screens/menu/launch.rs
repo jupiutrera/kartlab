@@ -17,7 +17,6 @@ use crate::app::Context;
 use crate::editor::{EditorApp, EditorOptions, new_track};
 use crate::paths::Paths;
 use crate::play::pilots::Circuit;
-use crate::play::rival;
 use crate::play::standings::{RaceOptions, difficulty_of};
 use crate::screens::drive::{DriveOptions, DriveScreen};
 use crate::screens::learn::{LearnOptions, LearnScreen};
@@ -110,11 +109,9 @@ fn drive(hub: &mut Hub, flow: &Flow, time_trial: bool, ctx: &mut Context) {
 
 fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOptions, Refusal> {
     let versus = mode == Mode::Versus;
-    let (run, track, notice) = if let Some((run, track)) = flow.against.clone() {
-        (run, track, None)
+    let (run, track) = if let Some(against) = flow.against.clone() {
+        against
     } else {
-        // Against the player, the run chosen in the options; else the best one over all
-        // circuits.
         let run = if versus {
             hub.opponent()
         } else {
@@ -126,12 +123,7 @@ fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOption
             let text = "La carrera no admite circuitos con cruces a nivel.";
             return Err(("Circuito no válido", text.to_owned()));
         }
-        if versus {
-            let (run, notice) = rival::opponent(&hub.paths, &track, run);
-            (run, track, notice)
-        } else {
-            (run, track, None)
-        }
+        (run, track)
     };
     let settings = &hub.settings;
     let difficulty = difficulty_of(&settings.race_difficulty)
@@ -152,7 +144,7 @@ fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOption
                 settings.kart_ramp
             },
         },
-        notice: notice.map(str::to_owned),
+        pilots: Some(hub.paths.clone()),
         ..ViewerOptions::new(run, track)
     })
 }

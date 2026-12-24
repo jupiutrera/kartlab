@@ -8,14 +8,17 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use kart_core::kart::DT;
+use kart_core::rng::Rng;
 use kart_core::track::Track;
 use kart_core::tracksets::{resolve_track, showcase_track};
 use kart_render::palette::Variant;
 use kart_render::surface::Surface;
-use kart_train::policy::SavedPolicy;
+use kart_train::policy::{Policy, SavedPolicy};
 use kart_train::run::RunPaths;
 use kartlab::app::{Activity, Context, Event, Key, Stage};
+use kartlab::paths::Paths;
 use kartlab::play::drivers::PolicyDriver;
+use kartlab::play::pilots;
 use kartlab::play::sabotage::Trick;
 use kartlab::play::standings::{DIFFICULTIES, HumanRace, RaceOptions};
 use kartlab::screens::viewer::{Mode, Show, ViewerOptions, ViewerScreen, bar, help};
@@ -640,6 +643,55 @@ fn the_senses_of_the_ai_are_spoilt_only_with_the_brain_panel_open() {
     assert_eq!(viewer.mode(), Some(Mode::Race));
     viewer.press(Key::Char('4'));
     assert_eq!(tricks(&viewer), []);
+}
+
+#[test]
+fn every_circuit_has_its_rival() {
+    let usual = run("rivals");
+    let untrained = SavedPolicy {
+        steps: 0,
+        policy: Policy::new(18, &[], 0.0, &mut Rng::new(0)),
+        reward_scale: None,
+    };
+    untrained.save(&usual.paths.best_model()).unwrap();
+    let plateau = showcase_track("plateau").unwrap();
+    let paths = Paths::new(&usual.home);
+    let learned = RunPaths {
+        root: pilots::folder(&paths, &plateau).join("2026-01-01_0000_aprende"),
+    };
+    fs::create_dir_all(learned.checkpoints()).unwrap();
+    fs::write(learned.config(), "name: aprende\n").unwrap();
+    policy().save(&learned.checkpoint(8_000)).unwrap();
+    policy().save(&learned.best_model()).unwrap();
+
+    let race = |pilots: Option<Paths>| {
+        Viewer::open(ViewerOptions {
+            track: plateau.clone(),
+            pilots,
+            ..options(&usual, Some(Mode::Versus))
+        })
+    };
+    let specialist = Some("Rival: especialista de este circuito");
+    let mut viewer = race(Some(paths));
+    viewer.frames(5);
+    assert_eq!(viewer.get().run(), &learned);
+    assert_eq!(viewer.notice().as_deref(), specialist);
+    viewer.press(Key::Char('1')).frames(5);
+    assert_eq!(viewer.get().run(), &usual.paths);
+    let notice = viewer.notice().unwrap();
+    assert!(
+        notice.starts_with("La IA no sabe este circuito"),
+        "{notice}"
+    );
+    viewer.press(Key::Char('3')).frames(5);
+    assert_eq!(viewer.get().run(), &learned);
+    assert_eq!(viewer.notice().as_deref(), specialist);
+
+    // One asked for by name races everywhere.
+    let mut viewer = race(None);
+    viewer.press(Key::Char('2')).frames(5);
+    assert_eq!(viewer.get().run(), &usual.paths);
+    assert_eq!(viewer.notice().as_deref(), Some("Cañón"));
 }
 
 #[test]
