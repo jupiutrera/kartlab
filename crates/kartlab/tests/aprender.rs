@@ -335,7 +335,9 @@ fn leaving_halfway_leaves_no_trainer_alive() {
             probe.stage.press(Key::Enter);
             assert!(probe.stage.is_over());
         }
-        assert!(lock_is_free(&lock), "the trainer is still alive");
+        // By now it is dead. On Linux, a `git` it was starting has the lock too until it is
+        // under way; a trainer still alive would keep it for much longer than this waits.
+        wait("the trainer to be gone", || lock_is_free(&lock));
     }
 }
 
