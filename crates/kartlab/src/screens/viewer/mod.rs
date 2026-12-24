@@ -124,6 +124,9 @@ pub struct ViewerOptions {
     /// Where the specialists are. With this, the race against the AI takes the rival of each
     /// circuit as [`rival::opponent`] says; without it, `run` races on all of them.
     pub pilots: Option<Paths>,
+    /// The rival of the first circuit has been chosen already: it is `run`. This is the usual
+    /// one for the others.
+    pub usual: Option<RunPaths>,
 }
 
 impl ViewerOptions {
@@ -143,6 +146,7 @@ impl ViewerOptions {
             brain: false,
             diagnostics: false,
             pilots: None,
+            usual: None,
         }
     }
 }
@@ -244,13 +248,13 @@ pub struct ViewerScreen {
 impl ViewerScreen {
     /// An error is a run or a track that cannot be shown, in words for the player.
     pub fn new(options: ViewerOptions) -> Result<Self, String> {
-        let rivals = options.pilots.map(|paths| (paths, options.run.clone()));
-        let (run, notice) = match &rivals {
-            Some((paths, usual)) if options.mode == Some(Mode::Versus) => {
-                rival::opponent(paths, &options.track, usual.clone())
-            }
-            _ => (options.run, None),
+        let chosen = options.mode != Some(Mode::Versus) || options.usual.is_some();
+        let (run, notice) = match &options.pilots {
+            Some(paths) if !chosen => rival::opponent(paths, &options.track, options.run.clone()),
+            _ => (options.run.clone(), None),
         };
+        let usual = options.usual.unwrap_or(options.run);
+        let rivals = options.pilots.map(|paths| (paths, usual));
         let library = VersionLibrary::new(run.clone());
         if library.steps().is_empty() {
             return Err("Esta IA aún no tiene versiones guardadas.".to_owned());

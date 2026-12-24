@@ -1,4 +1,4 @@
-//! The same numbers as the Python version (see `tests/golden/generate_logica.py`).
+//! The same numbers as the Python version.
 
 use std::fs;
 

@@ -8,22 +8,7 @@
 
 # Binarios
 *.png binary
-*.jpg binary
-*.gif binary
-*.ico binary
-*.ttf binary
-*.otf binary
-*.woff binary
-*.woff2 binary
-*.wav binary
-*.ogg binary
-*.mp3 binary
 *.mp4 binary
-*.zip binary
-*.pkl binary
-*.pt binary
-*.npz binary
-*.npy binary
 
 # Datos de referencia generados: sin diferencias línea a línea
 crates/**/golden/*.json -diff linguist-generated

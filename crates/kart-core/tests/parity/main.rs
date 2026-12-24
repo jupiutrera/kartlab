@@ -1,7 +1,7 @@
 //! The Rust simulation against the Python one it was ported from.
 //!
-//! `golden/generate.py` recorded what the Python version does; these tests replay it. The
-//! tolerances only absorb rounding: the two versions add the same numbers in another order.
+//! `golden/` has what the Python version did (the tag `python-final`); these tests replay it.
+//! The tolerances only absorb rounding: the two versions add the same numbers in another order.
 
 mod core;
 mod files;

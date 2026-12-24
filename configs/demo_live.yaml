@@ -1,13 +1,10 @@
-# Demo en directo: entrenar desde cero en un circuito fijo y sencillo mientras el visor
-# (scripts/live.py) muestra cada versión nueva. Checkpoints frecuentes para que se vea
-# la mejora casi en tiempo real.
+# Demo en directo: entrenar desde cero en un circuito fijo y sencillo mientras `kartlab live`
+# muestra cada versión nueva. Guarda versiones muy seguidas para que se vea la mejora.
 name: demo-live
 seed: 0
 total_steps: 400000
 
 n_envs: 8
-vec_env: subproc
-torch_threads: 1
 low_priority: true
 
 env:

@@ -109,8 +109,9 @@ fn drive(hub: &mut Hub, flow: &Flow, time_trial: bool, ctx: &mut Context) {
 
 fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOptions, Refusal> {
     let versus = mode == Mode::Versus;
-    let (run, track) = if let Some(against) = flow.against.clone() {
-        against
+    let (run, track, usual) = if let Some((run, track)) = flow.against.clone() {
+        let usual = hub.opponent().unwrap_or_else(|| run.clone());
+        (run, track, Some(usual))
     } else {
         let run = if versus {
             hub.opponent()
@@ -123,7 +124,7 @@ fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOption
             let text = "La carrera no admite circuitos con cruces a nivel.";
             return Err(("Circuito no válido", text.to_owned()));
         }
-        (run, track)
+        (run, track, None)
     };
     let settings = &hub.settings;
     let difficulty = difficulty_of(&settings.race_difficulty)
@@ -145,6 +146,7 @@ fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOption
             },
         },
         pilots: Some(hub.paths.clone()),
+        usual,
         ..ViewerOptions::new(run, track)
     })
 }

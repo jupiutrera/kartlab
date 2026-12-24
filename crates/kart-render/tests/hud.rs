@@ -1,5 +1,4 @@
 //! The driving HUD: pixels against the Python version, and the rules it keeps.
-//! The references are recorded by `golden/generate_paneles.py`, with the same inputs.
 
 mod common;
 

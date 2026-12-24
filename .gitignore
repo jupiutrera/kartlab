@@ -1,24 +1,18 @@
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-build/
-dist/
-.venv/
+# Compilación
+/target/
 
-# Cachés de herramientas
-.pytest_cache/
-.ruff_cache/
-.coverage
-htmlcov/
-
-# Entrenamiento: runs, checkpoints, modelos y estadísticas
+# Entrenamientos: configuración, modelos y métricas
 runs/
 checkpoints/
+
+# De la versión en Python (etiqueta python-final): modelos, entorno y cachés
 *.zip
 *.pkl
 *.pt
-events.out.tfevents.*
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
 
 # Contrarreloj: la mejor vuelta de cada circuito
 records/
@@ -26,12 +20,10 @@ records/
 # Lo que la IA ha aprendido de circuitos sueltos
 pilots/
 
-# Menú principal: ajustes del jugador y registros de los entrenamientos que lanza
+# Ajustes del jugador y registros de los entrenamientos que lanza el menú
 settings.json
 .settings.json.*.tmp
 logs/
-
-# La IA aprende un circuito: un especialista por carpeta
 
 # Vídeos y capturas generadas
 videos/
@@ -53,6 +45,3 @@ docs/especificacion.md
 .DS_Store
 Thumbs.db
 desktop.ini
-
-# Rust
-/target/

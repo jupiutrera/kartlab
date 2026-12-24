@@ -37,9 +37,9 @@ Escrito la noche del 23 de diciembre de 2026. El usuario pidió hacerlo todo sin
 
 - [x] C1. Editor de circuitos, con cruces y puentes.
 - [x] C2. Vídeos de 1080p a 60 fps.
-- [ ] C3. Tests de Python que queden, pasados a Rust. Tabla de qué test de Python cubre qué test de Rust.
-- [ ] C4. Etiqueta `python-final` en el último commit con Python y retirada de `src/`, `scripts/`, `tests/`, `pyproject.toml` y `uv.lock`.
-- [ ] C5. `Jugar.bat`, los dos README, `CLAUDE.md` y `docs/assets.md` al día. PR y fusión.
+- [x] C3. Tests de Python que queden, pasados a Rust. Tabla de qué test de Python cubre qué test de Rust.
+- [x] C4. Etiqueta `python-final` en el último commit con Python y retirada de `src/`, `scripts/`, `tests/`, `pyproject.toml` y `uv.lock`.
+- [x] C5. `Jugar.bat`, los dos README, `CLAUDE.md` y `docs/assets.md` al día. PR y fusión.
 
 ## D. Funciones nuevas
 
@@ -56,8 +56,16 @@ Pasaron por tres agentes: uno propuso, otro criticó y otro decidió. La especif
 
 ## E. Acabado
 
-- [ ] E1. Repaso de cada pantalla con capturas: textos, alineación, colores y coherencia.
-- [ ] E2. Rendimiento medido: milisegundos por fotograma y tiempo de arranque, comparados con Python.
-- [ ] E3. Revisión independiente del código completo y arreglo de lo que salga.
-- [ ] E4. Prueba del juego compilado en la carpeta del usuario, con sus runs y sus récords.
-- [ ] E5. Memoria y resumen para la mañana: qué hay, cómo probarlo y qué ha quedado fuera.
+- [x] E1. Repaso de cada pantalla con capturas: textos, alineación, colores y coherencia.
+- [x] E2. Rendimiento medido: milisegundos por fotograma y tiempo de arranque, comparados con Python. En el portátil de siempre (i5-1135G7), sin nada más en marcha:
+
+  | | Python | Rust |
+  | --- | --- | --- |
+  | Arrancar y pintar el primer fotograma del menú | 1.574 ms | 62 ms |
+  | Dibujar un fotograma y ampliarlo a 1280×720 | 2,2-2,9 ms | 0,5 ms |
+  | Dibujar un fotograma y ampliarlo a 1920×1080 | 2,7-3,4 ms | 0,7 ms |
+  | Simulación, un entorno | 6.300 pasos/s | 508.000 pasos/s |
+  | Entrenar 1,5M pasos | 8-19 min | unos 20 s |
+- [x] E3. Revisión independiente del código completo y arreglo de lo que salga.
+- [x] E4. Prueba del juego compilado desde un clon recién bajado (93 s de compilación): las órdenes del README desde cero y, con una copia de la carpeta del usuario, sus runs, sus circuitos y sus récords.
+- [x] E5. Memoria y resumen para la mañana: qué hay, cómo probarlo y qué ha quedado fuera.

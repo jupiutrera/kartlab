@@ -67,10 +67,9 @@ pub fn run(options: &Options) -> Result<(), String> {
     let path = model_path(&run, &options.checkpoint)?;
     if !path.exists() && path.with_extension("zip").exists() {
         return Err(format!(
-            "{} es de la versión en Python. Conviértelo antes con: \
-             uv run python scripts/convert_models.py {}",
-            path.with_extension("zip").display(),
-            run.root.display()
+            "{} es de la versión en Python. Conviértelo con scripts/convert_models.py \
+             de la etiqueta python-final",
+            path.with_extension("zip").display()
         ));
     }
     let saved = SavedPolicy::load(&path)?;

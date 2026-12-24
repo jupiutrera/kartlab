@@ -122,6 +122,10 @@ mod tests {
         // A map fitted to its cell is a whole number of pixels high but for the last bit of the
         // arithmetic, which is not the same in both languages: in two of the generated tracks
         // one of the two has a row more, and with it the last line of the grass grid.
-        assert!(wrong <= 65, "{wrong} pixels differ; see {}", out.display());
+        if wrong > 65 && std::env::var_os("KARTLAB_RECORD").is_some() {
+            ours.save_png(&golden).expect("the picture can be written");
+        } else {
+            assert!(wrong <= 65, "{wrong} pixels differ; see {}", out.display());
+        }
     }
 }

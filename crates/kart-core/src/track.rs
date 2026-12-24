@@ -492,6 +492,6 @@ pub fn generate_track(
         return Ok(Arc::new(track));
     }
     Err(format!(
-        "could not generate a valid track for seed {seed} with {params:?}"
+        "de la semilla {seed} no sale ningún circuito válido con {params:?}"
     ))
 }

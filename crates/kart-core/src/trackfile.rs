@@ -423,7 +423,9 @@ impl TrackSpec {
                 bridge: None,
             });
         }
-        Err(format!("could not generate a valid track for seed {seed}"))
+        Err(format!(
+            "de la semilla {seed} no sale ningún circuito válido"
+        ))
     }
 
     /// The hand-made showcase design `key`, if there is one.

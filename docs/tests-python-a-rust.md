@@ -1,6 +1,6 @@
 # Tests de Python y su equivalente en Rust
 
-Tabla para retirar la versión de Python (fase 4). Una fila por cada fichero de `tests/`.
+La versión en Python se retiró en la fase 4 de la migración. Está entera en la etiqueta `python-final`. Esta tabla dice qué test de Rust cubre lo que comprobaba cada fichero de su carpeta `tests/`.
 
 Rutas abreviadas:
 
@@ -9,7 +9,7 @@ Rutas abreviadas:
 - `train/`: `crates/kart-train/tests/`.
 - `app/`: `crates/kartlab/tests/`.
 
-Los datos de referencia de `tests/golden/` se grabaron con Python y se quedan como valores fijos. Los scripts `generate*.py` dejan de funcionar al borrar `src/`: un cambio buscado en la física, los circuitos o el dibujo tendrá que volver a grabarlos desde Rust.
+Los datos de referencia de `tests/golden/` se grabaron con Python y se quedan como valores fijos. Los scripts que los grabaron (`generate*.py`) también están en la etiqueta. Las capturas se regraban desde Rust con `KARTLAB_RECORD=1`; un cambio buscado en la física o en los circuitos necesitaría escribir cómo regrabar esos números.
 
 ## Tabla
 
@@ -47,7 +47,7 @@ Los datos de referencia de `tests/golden/` se grabaron con Python y se quedan co
 | `test_pixel_hud.py` | `app/panels.rs`, `render/hud.rs`, `app/visor.rs` (`panels_keep_clear_of_each_other_and_notices_of_them_all`, `the_help_fits_the_canvas`), `app/conducir.rs` (imágenes comparadas) | Nada relevante. |
 | `test_pixel_screens.py` | `app/panels.rs`, `app/visor.rs` (`every_mode_drives_and_draws`), `app/conducir.rs` | Nada relevante. |
 | `test_pixelui.py` | `render/foundations.rs`, `app/glyphs.rs`, `app/window.rs` (ampliación y posición del ratón) | La prohibición de fuentes vectoriales: no hay ninguna. El coste por fotograma se mide con `kartlab render-bench`. |
-| `test_policyfile.py` | `train/parity.rs` y `app/logica/parity.rs` (la red da lo mismo que en Python), `train/training.rs` (`wrong_configurations_are_refused`, con `normalize_obs`) | Convertir un run de `.zip`: es del conversor de Python y desaparece con él. Antes de borrar `src/` hay que convertir los runs que se quieran conservar. |
+| `test_policyfile.py` | `train/parity.rs` y `app/logica/parity.rs` (la red da lo mismo que en Python), `train/training.rs` (`wrong_configurations_are_refused`, con `normalize_obs`) | Convertir un run de `.zip`: es del conversor de Python y está con él en la etiqueta. |
 | `test_progress.py` | `rules/progress.rs` | Nada. |
 | `test_race.py` | `rules/driving.rs`, `rules/environment.rs`, `rules/progress.rs`, `parity/core.rs` | Nada relevante. |
 | `test_render_floor.py` | `render src/floor.rs`, `render src/scene.rs`, `render/foundations.rs` (cámaras) | Nada relevante. |

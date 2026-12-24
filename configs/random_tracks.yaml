@@ -1,12 +1,10 @@
-# Fase 3, paso 2: generalizar. Un circuito aleatorio nuevo en cada episodio, con
+# Generalizar: un circuito aleatorio nuevo en cada episodio, con
 # longitud, anchura y curvatura variadas alrededor de las de evaluación (900 m, 12 m, 0,5).
 name: random-tracks
 seed: 0
 total_steps: 1500000
 
 n_envs: 8
-vec_env: subproc
-torch_threads: 1
 
 env:
   track_length: [700, 1200]
