@@ -1054,6 +1054,9 @@ impl Activity for ViewerScreen {
         for cue in self.shared.cues.drain(..) {
             ctx.sound.play(cue);
         }
+        if !stopped {
+            ctx.sound.music(self.show.scene().music());
+        }
         if in_scene
             && !stopped
             && let Some(ride) = self.show.scene().ride()

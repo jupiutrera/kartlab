@@ -93,7 +93,7 @@ Sin ventana (CI, capturas): `--frames N --screenshot f.png` en cualquier orden c
 - El sabotaje a la IA filtra lo que recibe la red en el visor; el entorno no se toca.
 - El duelo (`play/duel.rs`) entrena de verdad, siempre con la misma receta y la semilla 0: si cambias `duel_recipe` o `duel_checkpoints`, cambian las generaciones y las marcas guardadas (`duelo.json`) dejan de ser comparables. Su carpeta se borra al salir.
 - Textos en español llano, sin nombres internos. Los términos son derrape, turbo y colisiones.
-- Sonido: solo efectos y motor, sintetizados. Los tests nunca suenan.
+- Sonido: efectos, motor y música propia, todo sintetizado y sin ficheros de audio. La música va por debajo del motor y de los avisos. Cada pantalla dice en cada fotograma lo que suena (`Sound::ride` y `Sound::music`). Los tests nunca suenan.
 
 ## Vídeos (`video/`)
 

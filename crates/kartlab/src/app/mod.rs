@@ -14,7 +14,7 @@ use kart_core::kart::DT;
 use kart_render::surface::Surface;
 use kart_render::{CANVAS_H, CANVAS_W, ui};
 
-use crate::sound::{Ride, Sound};
+use crate::sound::{Music, Ride, Sound};
 
 pub use input::{Event, Input, Key, MouseButton};
 
@@ -257,7 +257,7 @@ impl Stage {
             Event::KeyDown(Key::F(9)) => {
                 let sound = &mut self.ctx.sound;
                 let on = !sound.is_on();
-                sound.set(on, sound.volume());
+                sound.set(on, sound.volume(), sound.music_volume());
                 return self.ctx.say(if on { "Sonido: Sí" } else { "Sonido: No" });
             }
             Event::KeyDown(Key::F(11)) => {
@@ -286,6 +286,7 @@ impl Stage {
         }
         if !self.focused {
             self.ctx.sound.ride(Ride::default());
+            self.ctx.sound.music(Music::Silence);
         }
         self.ctx.sound.end_frame();
         self.program_layer();

@@ -18,7 +18,7 @@ use crate::play::session::COUNTDOWN_FRAMES;
 use crate::play::standings::{HumanRace, classify, gap};
 use crate::play::wrongway::WrongWay;
 use crate::screens::drive::wall_side;
-use crate::sound::{self, Contact, Cue, Ride};
+use crate::sound::{self, Contact, Cue, Music, Ride};
 
 /// A bump at this speed (m/s) is as loud as they get.
 const HARD_BUMP: f64 = 8.0;
@@ -304,6 +304,18 @@ impl Scene for Versus {
         let race = self.race.as_ref()?;
         let sweep = race.manual().then_some(&race.drift);
         Some(sound::ride_of(&race.human, race.controls.1, sweep))
+    }
+
+    fn music(&self) -> Music {
+        let Some(race) = &self.race else {
+            return Music::Silence;
+        };
+        let (done, laps) = (race.me().laps_done(), race.options.laps);
+        if race.counting() || race.ended_at.is_some() || race.me().finished() {
+            Music::Silence
+        } else {
+            Music::of_lap(done + 1, laps)
+        }
     }
 
     fn brain_side(&self) -> Side {
