@@ -6,7 +6,7 @@
 //! `origin.1 - v / tpm`.
 
 use kart_core::math::modulo;
-use kart_core::track::Track;
+use kart_core::track::{Crossing, Track};
 
 use crate::palette::{Ink, ink, palette};
 
@@ -16,8 +16,24 @@ const MARGIN: f64 = 48.0;
 /// Width of the mowing stripes on the grass (m) and their direction (rad).
 const STRIPE_METRES: f64 = 5.0;
 const STRIPE_ANGLE: f64 = 0.6;
+/// The cosine and the sine of that angle.
+const STRIPE_COS: f32 = 0.825_335_6;
+const STRIPE_SIN: f32 = 0.564_642_5;
+/// The stripes seen from far away.
+const FAR_GRASS: Ink = ink::GRASS;
+/// The road and the grass beside it are painted in bands across, half a beat each. They are what
+/// tells the speed: a beat is about this long, and always a whole number of them fits (m).
+const BEAT: f64 = 12.0;
+/// The grain of the asphalt, along the road and across it (m).
+const STREAK: (f64, f64) = (1.8, 0.28);
+/// Width of the banded grass beside the road (m).
+const VERGE: f64 = 10.0;
 /// Exact track coordinates are computed this far past the asphalt edge (m).
-const BAND: f64 = 4.0;
+const BAND: f64 = VERGE;
+/// The dashes in the middle of the road: half their width (m) and the share of a beat they take.
+const DASH: (f64, f64) = (0.2, 0.33);
+/// Where there is no kerb, the edge has blocks this wide (m), six in a beat.
+const EDGE_BLOCK: f64 = 0.5;
 const KERB_WIDTH: f64 = 1.0;
 /// The kerb colour changes every this many metres along the track.
 const KERB_STRIPE: f64 = 1.5;
@@ -90,6 +106,28 @@ impl FloorTexture {
         let base = self.base();
         let clamped = |value: f64, size: usize| (value as i64).clamp(0, size as i64 - 1) as usize;
         base.texels[clamped(v, base.height) * base.width + clamped(u, base.width)]
+    }
+
+    /// The ink of the grass outside of the texture, at a texel of level 0 seen at mipmap `level`:
+    /// the mowing goes on, without its blades.
+    #[inline]
+    pub(crate) fn beyond(&self, u: f32, v: f32, level: i32) -> Ink {
+        // From here on a stripe is less than two texels.
+        if level > 3 {
+            return FAR_GRASS;
+        }
+        let tpm = self.tpm as f32;
+        let (x, y) = (
+            self.origin.0 as f32 + u / tpm,
+            self.origin.1 as f32 - v / tpm,
+        );
+        let along = (x * STRIPE_COS + y * STRIPE_SIN) / STRIPE_METRES as f32;
+        // The bias makes it positive: a cast is a floor then.
+        if (along + 65_536.0) as i32 & 1 == 1 {
+            ink::GRASS_LIGHT
+        } else {
+            ink::GRASS
+        }
     }
 
     /// Rebuild levels 1 and up from level 0: each texel is the average colour of 2x2, snapped
@@ -296,6 +334,7 @@ pub(crate) fn paint_floor(track: &Track, seed: u64) -> FloorTexture {
         .collect();
     let (stripe_cos, stripe_sin) = (STRIPE_ANGLE.cos(), STRIPE_ANGLE.sin());
     let start_cell = track.width / track.width.round_ties_even();
+    let beat = track.length / (track.length / BEAT).round_ties_even().max(1.0);
 
     let paint = |v: usize, row: &mut [Ink]| {
         let wy = origin.1 - (v as f64 + 0.5) / scale;
@@ -329,10 +368,31 @@ pub(crate) fn paint_floor(track: &Track, seed: u64) -> FloorTexture {
             }
             let (s, lat) = (near.s, near.lateral);
             let alat = lat.abs();
+            // Where in its beat this is, from 0 to 1.
+            let phase = modulo(s / beat, 1.0);
+            let lit = phase < 0.5;
+
+            // The grass beside the road, mown across.
+            if alat > hw && alat < hw + VERGE {
+                *texel = match (lit, noise < 0.05) {
+                    (true, false) => ink::GRASS_LIGHT,
+                    (true, true) => ink::LEAF_LIGHT,
+                    (false, false) => ink::GRASS,
+                    (false, true) => ink::GRASS_DARK,
+                };
+            }
 
             // Grass shadow along the outside of the edge, fading out.
             if alat > hw && alat < hw + 1.5 && dither > (alat - hw) / 1.5 {
                 *texel = ink::GRASS_DARK;
+            }
+
+            if bend[near.segment] <= KERB_CURVATURE && alat > hw && alat <= hw + EDGE_BLOCK {
+                *texel = if (phase * 6.0) as i64 & 1 == 0 {
+                    ink::MIST
+                } else {
+                    ink::STONE
+                };
             }
 
             if bend[near.segment] > KERB_CURVATURE && alat > hw && alat <= hw + KERB_WIDTH {
@@ -352,15 +412,33 @@ pub(crate) fn paint_floor(track: &Track, seed: u64) -> FloorTexture {
             }
             // Asphalt with grain, darker towards the edges.
             let edge = ((alat - (hw - 1.2)) / 1.2).clamp(0.0, 1.0);
+            // The grain is drawn out along the road, and light and dark take turns: that is what
+            // is seen to go by.
+            let streak = hash_noise(
+                (s / STREAK.0) as u32,
+                ((lat + hw) / STREAK.1) as u32,
+                seed ^ 0x57,
+            );
             *texel = ink::ASPHALT;
-            if noise < 0.035 {
+            if streak < if lit { 0.16 } else { 0.0 } {
                 *texel = ink::ASPHALT_LIGHT;
             }
-            if f64::from(noise) > 0.985 - 0.25 * edge || dither < edge * 0.45 {
+            let shade = if lit { 0.0 } else { 0.30 };
+            if f64::from(noise) > 0.985 - 0.25 * edge
+                || dither < edge * 0.45
+                || f64::from(streak) > 1.0 - shade
+            {
                 *texel = ink::ASPHALT_DARK;
             }
             if alat >= hw - EDGE_LINE.1 && alat <= hw - EDGE_LINE.0 {
                 *texel = ink::WHITE;
+            }
+            let crossed = || {
+                let away = |c: &Crossing| (wx - c.x).hypot(wy - c.y);
+                track.crossings.iter().any(|c| away(c) < track.width * 1.2)
+            };
+            if alat < DASH.0 && phase < DASH.1 && !crossed() {
+                *texel = ink::MIST;
             }
 
             // Chequered start/finish line.

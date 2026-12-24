@@ -22,6 +22,42 @@ pub const RACE_RIVALS: [usize; 3] = [1, 2, 3];
 /// Longest track or run name accepted (characters).
 const MAX_NAME: usize = 300;
 
+/// How fast the game goes. The simulation is the same at any of them: the same laps take the
+/// same time on the game's own clock, there are only more steps a second.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tempo {
+    Normal,
+    #[default]
+    Fast,
+    Fastest,
+}
+
+impl Tempo {
+    pub const ALL: [Self; 3] = [Self::Normal, Self::Fast, Self::Fastest];
+
+    /// Its name in the settings file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Fast => "fast",
+            Self::Fastest => "fastest",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|tempo| tempo.key() == key)
+    }
+
+    /// How many times faster than the clock on the wall.
+    pub fn factor(self) -> f64 {
+        match self {
+            Self::Normal => 1.0,
+            Self::Fast => 1.25,
+            Self::Fastest => 1.5,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     /// Integer scale over 320x180 (`None`: the biggest that fits the screen).
@@ -30,6 +66,7 @@ pub struct Settings {
     pub light: Variant,
     /// `auto`: each mode picks its own camera.
     pub camera: String,
+    pub tempo: Tempo,
     /// `harbor`, `file:tracks/x.json`, `random`, `eval:7`...
     pub last_track: String,
     /// Folder name of the run the AI modes use (empty: the latest).
@@ -54,6 +91,7 @@ impl Default for Settings {
             fullscreen: false,
             light: Variant::Day,
             camera: "auto".into(),
+            tempo: Tempo::default(),
             last_track: DEFAULT_TRACK.into(),
             last_run: String::new(),
             kart_ramp: 0,
@@ -112,6 +150,12 @@ impl Settings {
                     self.camera = camera.into();
                 }
             }
+            "tempo" => {
+                self.tempo = value
+                    .as_str()
+                    .and_then(Tempo::from_key)
+                    .unwrap_or(self.tempo);
+            }
             "last_track" => {
                 if let Some(name) = name {
                     self.last_track = name.into();
@@ -156,7 +200,7 @@ impl Settings {
     }
 
     pub fn to_json(&self) -> String {
-        let known: [(&str, Value); 13] = [
+        let known: [(&str, Value); 14] = [
             ("scale", self.scale.map_or("auto".into(), Value::from)),
             ("fullscreen", self.fullscreen.into()),
             ("light", self.light.key().into()),
@@ -170,6 +214,7 @@ impl Settings {
             ("race_collisions", self.race_collisions.into()),
             ("sound", self.sound.into()),
             ("sound_volume", self.sound_volume.into()),
+            ("tempo", self.tempo.key().into()),
         ];
         let unknown = self.unknown.iter().map(|(k, v)| (k.as_str(), v.clone()));
         let lines: Vec<String> = known

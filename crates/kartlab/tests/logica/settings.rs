@@ -4,7 +4,7 @@ use std::fs;
 
 use kart_render::palette::Variant;
 use kartlab::play::choices::{KART_COLOR_NAMES, existing_run, kart_color, parse_kart_color, track};
-use kartlab::play::settings::Settings;
+use kartlab::play::settings::{Settings, Tempo};
 use kartlab::play::standings::{DIFFICULTIES, difficulty_of};
 
 use super::Folder;
@@ -28,6 +28,7 @@ fn what_is_saved_loads_again() {
         race_collisions: false,
         sound: false,
         sound_volume: 0,
+        tempo: Tempo::Fastest,
         unknown: Default::default(),
     };
     assert!(saved.save(&path));
@@ -67,7 +68,7 @@ fn invalid_values_fall_back_one_by_one() {
         "settings.json",
         r#"{"scale": 9, "fullscreen": 1, "light": "night", "camera": 3, "kart_ramp": 8,
             "race_difficulty": "x", "race_rivals": true, "race_laps": 2, "race_collisions": 0,
-            "sound": "no", "sound_volume": 11,
+            "sound": "no", "sound_volume": 11, "tempo": "x",
             "last_track": 7}"#,
     );
     let expected = Settings {

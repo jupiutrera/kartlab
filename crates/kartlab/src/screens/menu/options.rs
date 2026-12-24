@@ -1,4 +1,4 @@
-//! Window, light, camera, which AI and the sound.
+//! Window, light, camera, speed, which AI and the sound.
 
 use kart_render::palette::Variant;
 use kart_render::rect::Rect;
@@ -8,10 +8,10 @@ use super::hub::{Hub, Nav};
 use super::widgets::{Page, W, heading, hint, horizontal, row, row_at, vertical, wrapped};
 use crate::app::Key;
 use crate::panels::overlays::run_title;
-use crate::play::settings::{CAMERAS, SCALES};
+use crate::play::settings::{CAMERAS, SCALES, Tempo};
 use crate::sound::MAX_VOLUME;
 
-const ROWS: usize = 7;
+const ROWS: usize = 8;
 const ROW_W: i32 = 260;
 
 fn rect(row: usize) -> Rect {
@@ -42,6 +42,14 @@ fn camera_name(camera: &str) -> &'static str {
         "broadcast" => "Retransmisión",
         "top" => "Cenital",
         _ => "Automática",
+    }
+}
+
+fn tempo_name(tempo: Tempo) -> &'static str {
+    match tempo {
+        Tempo::Normal => "Normal",
+        Tempo::Fast => "Rápida",
+        Tempo::Fastest => "Muy rápida",
     }
 }
 
@@ -80,6 +88,7 @@ impl OptionsPage {
             ),
             ("Luz", light_name(settings.light).to_owned()),
             ("Cámara", camera_name(&settings.camera).to_owned()),
+            ("Velocidad", tempo_name(settings.tempo).to_owned()),
             ("IA", ai),
             ("Sonido", yes_or_no(settings.sound).to_owned()),
             ("Volumen", settings.sound_volume.to_string()),
@@ -102,12 +111,13 @@ impl OptionsPage {
                 let camera = hub.settings.camera.as_str();
                 hub.settings.camera = cycled(&CAMERAS, &camera, delta).to_owned();
             }
-            4 => {
+            4 => hub.settings.tempo = cycled(&Tempo::ALL, &hub.settings.tempo, delta),
+            5 => {
                 let mut names = vec![String::new()];
                 names.extend(hub.run_names());
                 hub.settings.last_run = cycled(&names, &hub.settings.last_run, delta);
             }
-            5 => {
+            6 => {
                 hub.settings.sound = !hub.settings.sound;
                 hub.sound = hub.settings.sound;
             }

@@ -96,6 +96,7 @@ fn drive_options(hub: &mut Hub, flow: &Flow, time_trial: bool) -> Result<DriveOp
         camera: camera(hub).unwrap_or(CameraKind::Chase),
         variant: hub.settings.light,
         rival: hub.opponent(),
+        tempo: hub.settings.tempo.factor(),
         ..DriveOptions::new(track)
     })
 }
@@ -147,6 +148,7 @@ fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOption
         },
         pilots: Some(hub.paths.clone()),
         usual,
+        tempo: settings.tempo.factor(),
         ..ViewerOptions::new(run, track)
     })
 }

@@ -9,6 +9,7 @@ use kart_render::camera::CameraKind;
 use kart_render::palette::Variant;
 use kartlab::paths::Paths;
 use kartlab::play::choices;
+use kartlab::play::settings::Settings;
 use kartlab::screens::drive::{DriveOptions, DriveScreen};
 
 use super::show::{WindowOptions, show};
@@ -115,6 +116,7 @@ pub fn run(options: &Options) -> Result<(), String> {
                 Camera::Chase | Camera::Follow | Camera::Track => CameraKind::Chase,
             },
             variant: options.variant,
+            tempo: Settings::load(&paths.settings()).tempo.factor(),
             ..DriveOptions::new(track)
         },
     );

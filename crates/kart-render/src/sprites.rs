@@ -12,7 +12,9 @@ use std::sync::LazyLock;
 
 use kart_core::rng::Rng;
 
-use crate::palette::{COLOURS, Ink, KART_RAMPS, TRANSPARENT, Variant, channels, ink, palette, rgb};
+use crate::palette::{
+    COLOURS, FOG_LEVELS, Ink, KART_RAMPS, TRANSPARENT, Variant, channels, ink, palette, rgb,
+};
 use crate::surface::Surface;
 use crate::texture::{BAYER4, hash_noise};
 
@@ -255,16 +257,21 @@ pub enum PropKind {
     Tyres,
     Grandstand,
     Banner,
+    /// A marker post on the edge of the road.
+    Post,
+    Bush,
 }
 
 impl PropKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Pine,
         Self::Tree,
         Self::Cone,
         Self::Tyres,
         Self::Grandstand,
         Self::Banner,
+        Self::Post,
+        Self::Bush,
     ];
 
     /// How tall it is (m).
@@ -276,6 +283,8 @@ impl PropKind {
             Self::Tyres => 1.0,
             Self::Grandstand => 7.0,
             Self::Banner => 4.0,
+            Self::Post => 1.1,
+            Self::Bush => 1.3,
         }
     }
 
@@ -288,6 +297,8 @@ impl PropKind {
             Self::Tyres => 0.9,
             Self::Grandstand => 2.6,
             Self::Banner => 0.4,
+            Self::Post => 0.2,
+            Self::Bush => 1.5,
         };
         let w = ((h as f64 * aspect).round_ties_even() as usize).max(1);
         let mut image = Inks::new(w, h);
@@ -317,6 +328,8 @@ impl PropKind {
                         grandstand(cell, u, v, (px, py), (h / 10).max(2), seed);
                     }
                     Self::Banner => banner(cell, u, v, seed),
+                    Self::Post => post(cell, v),
+                    Self::Bush => bush(cell, u, v, dither, &puffs),
                 }
             }
         }
@@ -448,6 +461,35 @@ fn banner(cell: &mut Ink, u: f64, v: f64, seed: u32) {
     }
 }
 
+/// White, with a red reflector and a dark foot.
+fn post(cell: &mut Ink, v: f64) {
+    *cell = if v < 0.16 {
+        ink::MIST
+    } else if v < 0.46 {
+        ink::KERB_RED
+    } else if v < 0.88 {
+        ink::WHITE
+    } else {
+        ink::STONE
+    };
+}
+
+fn bush(cell: &mut Ink, u: f64, v: f64, dither: f64, puffs: &[(f64, f64, f64); 5]) {
+    for &(cx, cy, r) in puffs {
+        // Low and wide: the puffs of a tree, sat on the ground.
+        let (dx, dy) = (u - cx, (v - 0.35 - cy) * 0.8);
+        if dx.hypot(dy) <= r * 1.1 {
+            *cell = if dx + dy < -r * 0.35 + 0.15 * (dither - 0.5) {
+                ink::GRASS_LIGHT
+            } else if dx + dy < r * 0.5 {
+                ink::GRASS
+            } else {
+                ink::GRASS_DARK
+            };
+        }
+    }
+}
+
 /// A picture and the pixel of it that stands on the point of the world.
 #[derive(Clone, Debug)]
 pub struct Sprite {
@@ -472,7 +514,7 @@ pub struct SpriteBank {
     variant: Variant,
     voxels: Vec<Ink>,
     karts: HashMap<(usize, i64, usize, i32), Sprite>,
-    props: HashMap<(PropKind, u32, i32), Sprite>,
+    props: HashMap<(PropKind, u32, i32, usize), Sprite>,
     shadows: HashMap<(i32, bool), Surface>,
 }
 
@@ -542,11 +584,13 @@ impl SpriteBank {
         })
     }
 
-    /// An item of scenery about `height_px` pixels tall.
-    pub fn prop(&mut self, kind: PropKind, height_px: f64, seed: u32) -> &Sprite {
+    /// An item of scenery about `height_px` pixels tall, behind `fog` levels of fog.
+    pub fn prop(&mut self, kind: PropKind, height_px: f64, seed: u32, fog: usize) -> &Sprite {
         let bucket = ((height_px.clamp(2.0, 160.0) / 2.0).ln() / PROP_RATIO.ln()).round_ties_even();
-        let key = (kind, seed % 4, bucket as i32);
-        let remap = self.remap();
+        let fog = fog.min(FOG_LEVELS - 1);
+        let key = (kind, seed % 4, bucket as i32, fog);
+        let table = palette().fog_table(self.variant);
+        let remap = &table.as_chunks::<COLOURS>().0[fog];
         cached(&mut self.props, key, || {
             let h = (2.0 * PROP_RATIO.powf(bucket)).round_ties_even() as usize;
             let image = kind.draw(h, key.1);

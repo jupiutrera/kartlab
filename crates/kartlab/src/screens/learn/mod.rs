@@ -378,6 +378,7 @@ impl LearnScreen {
             mode: Some(Mode::Watch),
             embedded: true,
             variant: settings.light,
+            tempo: settings.tempo.factor(),
             ..ViewerOptions::new(run, track)
         };
         match ViewerScreen::new(options) {

@@ -127,6 +127,8 @@ pub struct ViewerOptions {
     /// The rival of the first circuit has been chosen already: it is `run`. This is the usual
     /// one for the others.
     pub usual: Option<RunPaths>,
+    /// How many times faster than the clock on the wall everything goes, for a player.
+    pub tempo: f64,
 }
 
 impl ViewerOptions {
@@ -147,6 +149,7 @@ impl ViewerOptions {
             diagnostics: false,
             pilots: None,
             usual: None,
+            tempo: 1.0,
         }
     }
 }
@@ -230,6 +233,7 @@ pub struct ViewerScreen {
     /// The last frame held the game up: its time is not to be caught up.
     stalled: bool,
     paused: bool,
+    tempo: f64,
     speed: usize,
     help_open: bool,
     help: Surface,
@@ -307,6 +311,7 @@ impl ViewerScreen {
             loading: None,
             stalled: false,
             paused: false,
+            tempo: options.tempo,
             speed: 0,
             help_open: false,
             help: help::plate(),
@@ -763,6 +768,8 @@ impl ViewerScreen {
             }
             None => (vec![self.parked()], 0, HudInfo::default(), false),
         };
+        let ahead = self.stepper.left_over();
+        let karts: Vec<KartVisual> = karts.into_iter().map(|kart| kart.ahead(ahead)).collect();
         let now = self.shared.now;
         let pose = self.shared.game.update(&karts, focus, sim_dt);
         let rays = self.rays && in_scene && driving;
@@ -895,13 +902,11 @@ impl Activity for ViewerScreen {
         let sim_dt = if stopped {
             0.0
         } else if in_scene {
-            dt * self.speed()
+            let tempo = if ctx.interactive { self.tempo } else { 1.0 };
+            dt * self.speed() * tempo
         } else {
             dt
         };
-        if stopped {
-            self.stepper.reset();
-        }
         let start = Instant::now();
         for _ in 0..self.stepper.steps(sim_dt) {
             if self.show.scene().step(&mut self.shared) {

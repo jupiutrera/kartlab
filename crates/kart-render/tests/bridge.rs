@@ -54,7 +54,13 @@ fn the_bridge_is_painted_as_python_painted_it_from_everywhere() {
             BROADCAST
         };
         let [x, y, heading, z] = view.pose;
-        let pose = CameraPose { x, y, heading, z };
+        let pose = CameraPose {
+            x,
+            y,
+            heading,
+            z,
+            ..CameraPose::default()
+        };
         bridge.set_variant(Variant::from_key(&view.variant).expect("a variant"));
         let mut parts: Vec<BridgePart> = Vec::new();
         bridge.prepare(&pose, &Projection::new(320, 180, lens), &mut parts);

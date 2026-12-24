@@ -1,16 +1,19 @@
-//! The pseudo-3D world against what the Python version painted.
+//! The pseudo-3D world against what was recorded of it: first from the Python version, and since
+//! the drawing changed on purpose (see `docs/tests-python-a-rust.md`) from this one.
+//!
+//! With `KARTLAB_RECORD=1` what differs is written again instead of failing.
 
 mod common;
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use kart_core::kart::KartState;
 use kart_core::track::Track;
 use kart_core::tracksets::resolve_track;
 use kart_render::camera::{CameraKind, CameraPose};
 use kart_render::palette::Variant;
-use kart_render::scene::{Rays, WorldRenderer};
+use kart_render::scene::{Rays, WorldRenderer, place_gates, place_props};
 use kart_render::sprites::PropKind;
 use kart_render::surface::Surface;
 use kart_render::visual::KartVisual;
@@ -147,16 +150,68 @@ fn draw(world: &mut WorldRenderer, scene: &Scene) -> Surface {
     let [x, y, heading, z] = scene.pose;
     let karts: Vec<KartVisual> = scene.karts.iter().map(Kart::visual).collect();
     let mut canvas = Surface::new(320, 180);
-    let pose = CameraPose { x, y, heading, z };
+    let pose = CameraPose {
+        x,
+        y,
+        heading,
+        z,
+        ..CameraPose::default()
+    };
     world.render(&mut canvas, &pose, &karts, scene.now);
     canvas
 }
 
+/// Change a recorded file, for a change of the drawing that was wanted. The tests of this file
+/// that write run one after another.
+fn record(file: &str, change: impl FnOnce(&mut serde_json::Value)) {
+    let mut golden: serde_json::Value = common::golden_json(file);
+    change(&mut golden);
+    std::fs::write(common::golden(file), format!("{golden}\n")).expect("the file can be written");
+}
+
+fn recording() -> bool {
+    std::env::var_os("KARTLAB_RECORD").is_some()
+}
+
+static WRITING: Mutex<()> = Mutex::new(());
+
+const KINDS: [&str; 8] = [
+    "pine",
+    "tree",
+    "cone",
+    "tyres",
+    "grandstand",
+    "banner",
+    "post",
+    "bush",
+];
+
+fn kind_name(kind: PropKind) -> &'static str {
+    KINDS[PropKind::ALL.iter().position(|&k| k == kind).unwrap()]
+}
+
 #[test]
 fn floor_textures_and_scenery_match_the_recorded_ones() {
+    let _one_at_a_time = WRITING.lock();
     let golden: Golden = common::golden_json("mundo.json");
     for (name, expected) in &golden.textures {
         let world = world(name);
+        if recording() {
+            let texture = &world.texture;
+            let base = texture.base();
+            let strips = base.texels.chunks(STRIP * base.width);
+            let mips = texture.levels[1..].iter();
+            let props = world.props.iter();
+            record("mundo.json", |golden| {
+                let ours = &mut golden["textures"][name];
+                ours["strips"] = strips.map(|rows| fnv(rows.iter().copied())).collect();
+                ours["mips"] = mips.map(|m| fnv(m.texels.iter().copied())).collect();
+                ours["props"] = props
+                    .map(|p| serde_json::json!([kind_name(p.kind), p.x, p.y, p.seed]))
+                    .collect();
+            });
+            continue;
+        }
         // Generated tracks differ from the recorded ones in the last bits of their points.
         let (x, y) = world.texture.origin;
         assert!(
@@ -185,9 +240,11 @@ fn floor_textures_and_scenery_match_the_recorded_ones() {
         }
         assert_eq!(world.props.len(), expected.props.len(), "{name}");
         for (prop, (kind, x, y, seed)) in world.props.iter().zip(&expected.props) {
-            let kinds = ["pine", "tree", "cone", "tyres", "grandstand", "banner"];
-            let index = PropKind::ALL.iter().position(|&k| k == prop.kind).unwrap();
-            assert_eq!((kinds[index], prop.seed), (kind.as_str(), *seed), "{name}");
+            assert_eq!(
+                (kind_name(prop.kind), prop.seed),
+                (kind.as_str(), *seed),
+                "{name}"
+            );
             assert!(
                 (prop.x - x).abs() < 1e-9 && (prop.y - y).abs() < 1e-9,
                 "{name}"
@@ -208,6 +265,8 @@ fn frames_with_a_bridge_match_the_recorded_ones() {
 }
 
 fn check_frames(file: &str, at_least: usize) {
+    let _one_at_a_time = WRITING.lock();
+    let mut hashes = Vec::new();
     let golden: Golden = common::golden_json(file);
     let mut worlds: HashMap<&str, WorldRenderer> = HashMap::new();
     assert!(golden.frames.len() > at_least);
@@ -228,7 +287,8 @@ fn check_frames(file: &str, at_least: usize) {
             .pixels
             .iter()
             .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]);
-        let same = fnv(bytes) == scene.hash;
+        hashes.push(fnv(bytes));
+        let same = hashes.last() == Some(&scene.hash);
         let picture = format!("mundo-{}.png", scene.name);
         if common::golden(&picture).exists() {
             if let Err(message) =
@@ -237,7 +297,7 @@ fn check_frames(file: &str, at_least: usize) {
                 wrong.push(format!("{message:?}"));
                 wrong.extend(message.downcast_ref::<String>().cloned());
             }
-        } else if !same {
+        } else if !same && !recording() {
             let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("../pictures");
             canvas.save_png(&folder.join(&picture)).unwrap();
             wrong.push(scene.name.clone());
@@ -248,6 +308,91 @@ fn check_frames(file: &str, at_least: usize) {
         "{} frames differ: {wrong:#?}",
         wrong.len()
     );
+    if recording() {
+        record(file, |golden| {
+            for (k, hash) in hashes.into_iter().enumerate() {
+                golden["frames"][k]["hash"] = hash.into();
+            }
+        });
+    }
+}
+
+/// Whatever stands beside the road stands off it, also where the road passes a second time.
+#[test]
+fn nothing_stands_on_the_road_and_gates_only_over_it() {
+    for name in [
+        "harbor",
+        "canyon",
+        "plateau",
+        "eval:7",
+        "tracks/ocho_puente.json",
+    ] {
+        let track = track(name);
+        for prop in place_props(&track, 0) {
+            let lateral = track.locate(prop.x, prop.y).lateral.abs();
+            assert!(lateral > track.half_width + 1.0, "{name}: {prop:?}");
+        }
+        let gates = place_gates(&track);
+        assert_eq!(gates.iter().filter(|gate| gate.finish).count(), 1, "{name}");
+        assert!(gates.len() >= 2, "{name}");
+        for gate in &gates {
+            for (x, y) in [gate.left, gate.right] {
+                let lateral = track.locate(x, y).lateral.abs();
+                assert!(lateral > track.half_width + 1.0, "{name}: {gate:?}");
+            }
+        }
+    }
+}
+
+/// One goes under every gate and past every post, right beside the camera and at any speed.
+#[test]
+fn a_whole_lap_can_be_drawn_from_very_close_to_everything() {
+    let mut canvas = Surface::new(320, 180);
+    let mut world = world("harbor");
+    let track = track("harbor");
+    for step in 0..(track.length / 1.5) as usize {
+        let lateral = if step % 2 == 0 { 0.98 } else { -0.98 } * track.half_width;
+        let (x, y, heading) = track.pose_at(step as f64 * 1.5, lateral);
+        let speed = (step % 40) as f64;
+        let pose = CameraPose {
+            x,
+            y,
+            heading: heading + (step % 7) as f64 - 3.0,
+            z: -1.3,
+            wide: (step % 5) as f64 * 0.16,
+            motion: (heading.cos() * speed, heading.sin() * speed),
+        };
+        world.render(&mut canvas, &pose, &[], 0.0);
+    }
+}
+
+/// The faster, the more air goes by; standing still, none.
+#[test]
+fn air_goes_by_with_the_speed_and_never_over_the_road_ahead() {
+    let mut world = world("harbor");
+    let (x, y, heading) = track("harbor").pose_at(30.0, 0.0);
+    let mut painted = |speed: f64| {
+        let mut canvas = Surface::new(320, 180);
+        let pose = CameraPose {
+            x,
+            y,
+            heading,
+            motion: (heading.cos() * speed, heading.sin() * speed),
+            ..CameraPose::default()
+        };
+        world.render(&mut canvas, &pose, &[], 0.0);
+        canvas
+    };
+    let still = painted(0.0);
+    let moved: Vec<usize> = [10.0, 24.0, 32.0]
+        .map(|speed| common::differing(&painted(speed), &still))
+        .into();
+    assert_eq!(moved[0], 0);
+    assert!(0 < moved[1] && moved[1] < moved[2], "{moved:?}");
+    let turbo = painted(32.0);
+    let middle = (100..220).flat_map(|x| (0..180).map(move |y| (x, y)));
+    let over = middle.filter(|&(x, y)| turbo.get(x, y) != still.get(x, y));
+    assert_eq!(over.count(), 0);
 }
 
 /// `cargo test --release -p kart-render --test world speed -- --ignored --nocapture`
