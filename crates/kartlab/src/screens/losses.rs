@@ -201,7 +201,8 @@ fn mark(canvas: &mut Surface, map: &CircuitMap, track: &Track, zone: &Stretch, n
             .fold(f64::INFINITY, f64::min)
     };
     let (left, right) = (beside(1.0), beside(-1.0));
-    let (x, y) = if clear(left) > clear(right) {
+    // Halfway between two pieces of road both sides are the same but for the last decimal.
+    let (x, y) = if clear(left) > clear(right) + 0.5 {
         left
     } else {
         right
