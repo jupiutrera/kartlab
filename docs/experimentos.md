@@ -14,6 +14,8 @@ Registro de los entrenamientos relevantes, el más reciente arriba. Cada entrada
 - **Siguiente paso:**
 ```
 
+Los entrenamientos de noviembre de 2026 se hicieron con la versión en Python. Los scripts que nombran están en la etiqueta `python-final`.
+
 ## 2026-12-23 · random-tracks en Rust frente a Python (29 semillas)
 
 - **Commit:** `d570694` (entrenamiento en Rust). Los de Python, con su código de entrenamiento de siempre, que esta rama no cambia.
