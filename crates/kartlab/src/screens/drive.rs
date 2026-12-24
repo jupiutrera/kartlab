@@ -21,7 +21,7 @@ use kart_render::rect::Rect;
 use kart_render::sparks::push_ink;
 use kart_render::surface::Surface;
 use kart_render::topdown::{TopDownView, TopKart};
-use kart_render::ui::{self, Text, fmt_clock};
+use kart_render::ui::{self, Text, ease_out, fmt_clock};
 use kart_render::view::GameView;
 use kart_render::visual::KartVisual;
 use kart_render::{CANVAS_H, CANVAS_W, font};
@@ -41,6 +41,7 @@ use crate::play::pilots;
 use crate::play::rival::{self, LapRecorder, Medal, RivalLaps};
 use crate::play::session::{BANNER_SECONDS, COUNTDOWN_FRAMES, Row, State, TrialSession};
 use crate::play::settings::Settings;
+use crate::play::wrongway::WrongWay;
 use crate::screens::duel as duel_hud;
 use crate::screens::hands;
 use crate::screens::losses::LossesScreen;
@@ -74,6 +75,9 @@ const LABEL_MIN_GAP: f64 = 5.0;
 const GHOST_INKS: [u8; 2] = [47, 41];
 /// How long a message stays in the view from above (s).
 const MESSAGE_SECONDS: f64 = 4.0;
+/// The data of the mode leave after this long (s) and take this long to leave.
+const DATA_SECONDS: f64 = 4.0;
+const DATA_LEAVE: f64 = 0.35;
 /// Usual height of the big lettering in the view from above, below its panels.
 const SIGN_Y: i32 = 105;
 const HELP: [(&str, &str); 21] = [
@@ -234,6 +238,9 @@ pub struct DriveScreen {
     /// The medal just won, and the step it was won on.
     medal: Option<(Medal, u64)>,
     wall: sound::Contact,
+    wrong_way: WrongWay,
+    /// What the data of the mode said in the last frame, and since when.
+    data: Option<(String, f64)>,
     /// The last message and since when; `None` until a frame shows it.
     message: Option<(String, Option<f64>)>,
     stepper: Stepper,
@@ -330,6 +337,8 @@ impl DriveScreen {
             best: None,
             medal: None,
             wall: sound::Contact::default(),
+            wrong_way: WrongWay::default(),
+            data: None,
             message: None,
             stepper: Stepper::default(),
             ahead: 0.0,
@@ -431,6 +440,11 @@ impl DriveScreen {
     /// The kart of the AI as the last frame drew it.
     pub fn rival_ghost(&self) -> Option<&KartVisual> {
         self.rival_ghost.visual.as_ref()
+    }
+
+    /// The player is told to be going the wrong way round.
+    pub fn wrong_way(&self) -> bool {
+        self.wrong_way.age().is_some()
     }
 
     /// The duel, if this is one.
@@ -537,6 +551,7 @@ impl DriveScreen {
         self.medal = None;
         self.ending = None;
         self.wall = sound::Contact::default();
+        self.wrong_way = WrongWay::default();
         self.drift.reset();
         self.session =
             (self.trial.is_some() && self.options.race_format).then(TrialSession::default);
@@ -807,8 +822,8 @@ impl DriveScreen {
             )
         });
         Some(TrialHud {
+            laps: self.session.as_ref().map(|session| session.laps.into()),
             record,
-            last: trial.last_lap,
             delta: trial.delta,
             goal,
         })
@@ -852,8 +867,10 @@ impl DriveScreen {
             if let Some(cue) = sound::sweep_cue(&before, &self.drift) {
                 sound.play(cue);
             }
+            self.wrong_way.follow(&self.racer);
         } else {
             self.racer.step(steer, throttle);
+            self.wrong_way = WrongWay::default();
         }
         self.steps += 1;
         if self.racer.wall_hit && self.wall.is_blow(self.steps) {
@@ -911,34 +928,17 @@ impl DriveScreen {
         }
     }
 
-    /// The race format over a view: lap bar, countdown, banners and results. True once the
-    /// results are up.
+    /// The race format over a view: the panel of the duel, countdown, banners and results. True
+    /// once the results are up.
     fn draw_session(&mut self, canvas: &mut Surface, hud: &mut Hud, sign_y: Option<i32>) -> bool {
         let Some(session) = &self.session else {
             return false;
         };
-        let racer = &self.racer;
         let finished = session.state() == State::Finished;
-        let total = if finished {
-            session.total()
-        } else {
-            racer.time
-        };
-        let lap_time = if finished { 0.0 } else { racer.lap_time() };
-        let best = racer.best_lap().map(|best| fmt_clock(Some(best)));
-        if let Some(duel) = &self.duel {
-            if !finished {
-                duel_hud::panel(canvas, hud, duel, self.duel_delta());
-            }
-        } else {
-            racehud::lap_counter(
-                canvas,
-                hud,
-                (i64::from(session.lap_number()), i64::from(session.laps)),
-                &fmt_clock(Some(total)),
-                &fmt_clock(Some(lap_time)),
-                best.as_deref(),
-            );
+        if let Some(duel) = &self.duel
+            && !finished
+        {
+            duel_hud::panel(canvas, hud, duel, self.duel_delta());
         }
         racehud::countdown(
             canvas,
@@ -1131,16 +1131,39 @@ impl DriveScreen {
             ..HudInfo::default()
         };
         if let Some(session) = &self.session {
-            // The lap bar shows the laps; the mode panel only at first.
-            info.lap_panel = self.duel.is_some() && session.state() == State::Racing;
+            // The results say it all, and the panel of the duel says it before the start.
+            info.lap_panel = match session.state() {
+                State::Countdown => self.duel.is_none(),
+                State::Racing => true,
+                State::Finished => false,
+            };
             info.label_panel = session.state() == State::Countdown || self.stopped();
+        } else {
+            let (camera, variant) = (self.camera.short_name(), self.variant.name());
+            let what = format!("{} {:?} {camera} {variant}", info.label, info.extra);
+            info.label_in = self.data_in(what, ctx.now);
+            info.label_panel = info.label_in > 0.0;
         }
         info.label_panel &= self.pause.is_none(); // the menu goes there
         game.draw(canvas, &pose, &karts, Some(info), ctx.dt, ctx.now);
         self.draw_session(canvas, &mut game.hud, None);
+        if let Some(age) = self.wrong_way.age() {
+            racehud::wrong_way(canvas, &mut game.hud, age, None);
+        }
         self.draw_over(canvas);
         game.finish(canvas, ctx.fps, ctx.now);
         self.game = Some(game);
+    }
+
+    /// How much of the data of the mode is in (0 to 1). After a while they leave, and come back
+    /// when `what` they say changes or the game stops.
+    fn data_in(&mut self, what: String, now: f64) -> f64 {
+        let stopped = self.stopped();
+        let said = self.data.take();
+        let since = said.filter(|(said, _)| !stopped && *said == what);
+        let since = since.map_or(now, |(_, since)| since);
+        self.data = Some((what, since));
+        ease_out((DATA_SECONDS + since - now) / DATA_LEAVE)
     }
 
     /// How long the last frame was in the game, which may go faster than the clock on the wall.
@@ -1194,15 +1217,14 @@ impl DriveScreen {
             self.trail.make_contiguous(),
         );
         above.hud.begin_frame();
-        // Below the bar of the race format or of the duel, which goes away at the end.
-        let over = self.duel.as_ref().is_some_and(Duel::is_over);
-        let top = if self.session.is_some() && !over {
-            27
-        } else {
-            3
-        };
-        self.draw_blocks(canvas, &mut above.hud, top, ctx.fps);
+        // Below the bar of the duel, which goes away at the end.
+        let dueling = self.duel.as_ref().is_some_and(|duel| !duel.is_over());
+        let top = if dueling { 27 } else { 3 };
+        self.draw_blocks(canvas, &mut above.hud, top, ctx);
         let results_up = self.draw_session(canvas, &mut above.hud, Some(SIGN_Y));
+        if let Some(age) = self.wrong_way.age() {
+            racehud::wrong_way(canvas, &mut above.hud, age, Some(SIGN_Y));
+        }
         if !results_up {
             self.draw_message(canvas, ctx.now);
         }
@@ -1211,10 +1233,20 @@ impl DriveScreen {
     }
 
     /// The data of the view from above: the lap on the left, the state on the right.
-    fn draw_blocks(&self, canvas: &mut Surface, hud: &mut Hud, top: i32, fps: Option<f64>) {
+    fn draw_blocks(&mut self, canvas: &mut Surface, hud: &mut Hud, top: i32, ctx: &Context) {
         let racer = &self.racer;
+        let trial = self.trial_hud();
         let mut rows: Vec<(&str, String, u8)> = Vec::new();
-        if self.session.is_none() {
+        // The panel of the duel and the results have the laps.
+        if self.duel.is_none() && !self.finished() {
+            let lap = match trial.and_then(|trial| trial.laps) {
+                Some(laps) => format!("{}/{laps}", racer.laps() + 1),
+                None => (racer.laps() + 1).to_string(),
+            };
+            rows.push(("VUELTA", lap, ui::TEXT));
+            rows.push(("TIEMPO", fmt_clock(Some(racer.lap_time())), ui::TEXT));
+        }
+        if self.session.is_none() && trial.is_none() {
             let last = racer.lap_times.last().copied();
             let best = racer.best_lap();
             let gold = if best.is_some() {
@@ -1222,12 +1254,8 @@ impl DriveScreen {
             } else {
                 ui::STONE
             };
-            rows.extend([
-                ("VUELTA", (racer.laps() + 1).to_string(), ui::TEXT),
-                ("TIEMPO", fmt_clock(Some(racer.lap_time())), ui::TEXT),
-                ("ÚLTIMA", fmt_clock(last), ui::STONE_LIGHT),
-                ("MEJOR", fmt_clock(best), gold),
-            ]);
+            rows.push(("ÚLTIMA", fmt_clock(last), ui::STONE_LIGHT));
+            rows.push(("MEJOR", fmt_clock(best), gold));
         }
         rows.push((
             "KM/H",
@@ -1239,7 +1267,7 @@ impl DriveScreen {
         } else {
             ("SUELO", "asfalto".to_owned(), ui::STONE_LIGHT)
         });
-        if let Some(trial) = self.trial_hud() {
+        if let Some(trial) = trial {
             let gap = trial
                 .delta
                 .map_or_else(|| "-:--,--".to_owned(), format_delta);
@@ -1248,8 +1276,8 @@ impl DriveScreen {
             } else {
                 ui::STONE
             };
-            rows.push(("RÉCORD", fmt_clock(trial.record), gold));
             rows.push(("DIF.", gap, ui::TEXT));
+            rows.push(("RÉCORD", fmt_clock(trial.record), gold));
             if let Some(goal) = trial.goal {
                 rows.push(match goal.time {
                     Some(time) => (goal.name, fmt_clock(Some(time)), goal.ink),
@@ -1281,11 +1309,16 @@ impl DriveScreen {
         } else {
             "Cámara: circuito"
         };
+        let label = self.mode_label();
+        let shown = self.data_in(format!("{label} {camera}"), ctx.now);
+        if shown <= 0.0 {
+            return;
+        }
         let mut state = vec![
-            (self.mode_label().to_owned(), ui::YELLOW),
+            (label.to_owned(), ui::YELLOW),
             (camera.to_owned(), ui::STONE_LIGHT),
         ];
-        if let Some(fps) = fps.filter(|&fps| fps > 0.0) {
+        if let Some(fps) = ctx.fps.filter(|&fps| fps > 0.0) {
             state.push((format!("{fps:.0} fps"), ui::STONE_LIGHT));
         }
         if !self.show_help {
@@ -1298,7 +1331,8 @@ impl DriveScreen {
             .unwrap_or(0)
             + 10;
         let height = 5 + 9 * state.len() as i32;
-        let x = CANVAS_W - 3 - width;
+        let out = (1.0 - shown) * f64::from(width + 3);
+        let x = CANVAS_W - 3 - width + out.round_ties_even() as i32;
         ui::plate(
             canvas,
             hud.reserve(Rect::new(x, top, width, height)),

@@ -16,6 +16,7 @@ pub mod standings;
 pub mod swarm;
 pub mod training;
 pub mod versions;
+pub mod wrongway;
 
 /// The big message across the screen during a race or a time trial.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

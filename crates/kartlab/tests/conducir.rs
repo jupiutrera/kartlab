@@ -559,6 +559,66 @@ fn a_drift_that_ends_on_the_grass_is_heard_as_lost() {
     assert_eq!(s.stage.ctx.sound.heard.last(), Some(&Cue::Lost));
 }
 
+/// The panel of the data, at the top right.
+fn data_panel(s: &Session<DriveScreen>) -> Option<Rect> {
+    let screen = s.get();
+    let panels = screen.game().expect("the 3D view").hud.reserved();
+    let mut there = panels.iter().filter(|panel| panel.x > 160 && panel.y < 40);
+    there.next().copied()
+}
+
+#[test]
+fn the_data_of_the_mode_leave_and_come_back_when_they_change() {
+    let folder = Folder::new();
+    let mut s = harbor_drive(&folder, |_| {});
+    s.frames(200);
+    let place = data_panel(&s).expect("the data at first");
+    s.frames(35);
+    let leaving = data_panel(&s).expect("on its way out");
+    assert!(leaving.x > place.x, "{leaving:?}");
+    s.frames(10);
+    assert_eq!(data_panel(&s), None);
+    for (key, why) in [('c', "another camera"), ('v', "another light")] {
+        s.tap(Key::Char(key));
+        s.frames(1);
+        assert!(data_panel(&s).is_some(), "{why}");
+        s.frames(245);
+        assert_eq!(data_panel(&s), None);
+    }
+    s.tap(Key::Char('h'));
+    s.frames(300);
+    assert!(data_panel(&s).is_some(), "as long as the help is open");
+    s.tap(Key::Char('h'));
+    s.frames(230);
+    assert!(data_panel(&s).is_some(), "and a while after it");
+    s.frames(20);
+    assert_eq!(data_panel(&s), None);
+}
+
+#[test]
+fn going_the_wrong_way_is_said_in_both_views_until_the_kart_turns_round() {
+    let folder = Folder::new();
+    for from_above in [false, true] {
+        let mut s = harbor_drive(&folder, |o| o.from_above = from_above);
+        s.hold(&[Key::Up, Key::Left]);
+        let mut frames = 0;
+        while s.get().racer().heading_error().cos() > -0.95 {
+            s.frames(1);
+            frames += 1;
+            assert!(frames < 600, "it turns round");
+        }
+        assert!(!s.get().wrong_way(), "turning round is not going back");
+        s.hold(&[Key::Up]);
+        s.frames(90);
+        assert!(s.get().wrong_way(), "from above: {from_above}");
+        let name = if from_above { "above" } else { "3d" };
+        assert_picture(&s.stage.canvas, &format!("drive_wrong_way_{name}.png"), 0);
+        s.tap(Key::Tab); // the autopilot knows the way
+        s.frames(1);
+        assert!(!s.get().wrong_way());
+    }
+}
+
 // -- rules of the time trial ----------------------------------------------------------------------
 
 #[test]

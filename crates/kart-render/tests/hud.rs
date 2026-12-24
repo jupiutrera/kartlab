@@ -8,7 +8,7 @@ use kart_core::kart::KartState;
 use kart_core::track::Track;
 use kart_core::tracksets::resolve_track;
 use kart_render::camera::CameraKind;
-use kart_render::hud::{Hud, HudInfo, Smoothed, TrialHud, format_delta, free_rect};
+use kart_render::hud::{Goal, Hud, HudInfo, Smoothed, TrialHud, format_delta, free_rect};
 use kart_render::palette::{Variant, palette, rgb};
 use kart_render::rect::Rect;
 use kart_render::surface::Surface;
@@ -74,10 +74,10 @@ fn full() -> HudInfo {
     }
 }
 
-fn trial(record: Option<f64>, last: Option<f64>, delta: Option<f64>) -> Option<TrialHud> {
+fn trial(laps: Option<i64>, record: Option<f64>, delta: Option<f64>) -> Option<TrialHud> {
     Some(TrialHud {
+        laps,
         record,
-        last,
         delta,
         goal: None,
     })
@@ -93,7 +93,7 @@ fn drawn(info: &HudInfo, count: usize, now: f64, choice: &str) -> Surface {
 
 #[test]
 fn panels_match_the_reference() {
-    let ahead = trial(Some(60.0), Some(61.2), Some(-0.42));
+    let ahead = trial(None, Some(60.0), Some(-0.42));
     let mut frames = vec![
         drawn(&HudInfo::default(), 1, 10.0, "harbor"),
         drawn(
@@ -111,16 +111,16 @@ fn panels_match_the_reference() {
     let mut add = |info: &HudInfo, count, now, choice| {
         frames.push(drawn(info, count, now, choice));
     };
-    for (record, last, delta) in [
-        (None, None, None),
-        (Some(60.0), None, None),
-        (Some(60.0), Some(60.0), Some(0.003)),
-        (Some(60.0), Some(61.5), Some(1.5)),
-        (Some(60.0), Some(60.0), Some(-0.001)),
-        (Some(71.11), Some(111.11), Some(12.34)),
+    for (laps, record, delta) in [
+        (Some(3), None, None),
+        (Some(3), Some(60.0), None),
+        (None, Some(60.0), Some(0.003)),
+        (None, Some(60.0), Some(1.5)),
+        (Some(1), Some(60.0), Some(-0.001)),
+        (Some(3), Some(71.11), Some(12.34)),
     ] {
         let info = HudInfo {
-            trial: trial(record, last, delta),
+            trial: trial(laps, record, delta),
             ..full()
         };
         add(&info, 1, 10.0, "harbor");
@@ -138,7 +138,15 @@ fn panels_match_the_reference() {
     };
     add(&race, 1, 10.0, "harbor");
     let racing_the_clock = HudInfo {
-        trial: trial(Some(46.22), Some(46.22), Some(-0.42)),
+        trial: Some(TrialHud {
+            goal: Some(Goal {
+                name: "PLATA",
+                time: Some(45.1),
+                ink: 8,
+            }),
+            ..trial(Some(3), Some(46.22), Some(-0.42)).unwrap()
+        }),
+        lap_panel: true,
         ..bare
     };
     add(&racing_the_clock, 1, 10.0, "harbor");
@@ -290,7 +298,7 @@ fn every_panel_of_a_frame_is_reserved_and_none_covers_another() {
     let road = track("harbor");
     let mut hud = Hud::new(&road);
     let info = HudInfo {
-        trial: trial(Some(60.0), Some(61.0), Some(-0.2)),
+        trial: trial(None, Some(60.0), Some(-0.2)),
         ..full()
     };
     let mut canvas = frame();
@@ -298,7 +306,7 @@ fn every_panel_of_a_frame_is_reserved_and_none_covers_another() {
         hud.draw(&mut canvas, &[], &info, DT, 10.0);
     }
     let panels = hud.reserved();
-    assert_eq!(panels.len(), 5, "laps, record, model, speed and map");
+    assert_eq!(panels.len(), 4, "time trial, model, speed and map");
     for (i, a) in panels.iter().enumerate() {
         assert!(panels[i + 1..].iter().all(|b| !a.overlaps(b)), "{a:?}");
     }

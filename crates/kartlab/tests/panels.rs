@@ -772,8 +772,8 @@ fn a_notice_covers_no_panel_in_any_screen() {
         standing(3, "Tú", "1/3"),
     ];
     let trial = Some(TrialHud {
+        laps: Some(3),
         record: Some(60.0),
-        last: Some(61.0),
         delta: Some(-0.2),
         goal: None,
     });
@@ -951,34 +951,30 @@ fn the_results_card_covers_no_panel_of_a_view_from_above() {
 }
 
 #[test]
-fn the_time_trial_panel_never_changes_width_nor_reaches_the_lap_bar() {
+fn the_time_trial_panel_never_changes_width() {
     let mut hud = Hud::new(&harbor());
     let mut canvas = frame();
     let mut widths = Vec::new();
-    for (record, last, delta) in [
-        (None, None, None),
-        (Some(46.22), Some(46.22), Some(-0.42)),
-        (Some(71.11), Some(111.11), Some(12.34)),
-        (Some(60.0), Some(59.99), Some(0.0)),
+    for (laps, record, delta) in [
+        (Some(3), None, None),
+        (Some(3), Some(46.22), None),
+        (Some(1), Some(46.22), Some(-0.42)),
+        (None, Some(71.11), Some(12.34)),
+        (None, Some(60.0), Some(0.0)),
     ] {
         let info = HudInfo {
-            lap_panel: false,
+            lap_time: 111.11,
             trial: Some(TrialHud {
+                laps,
                 record,
-                last,
                 delta,
                 goal: None,
             }),
             ..HudInfo::default()
         };
-        for laps in [1, 3] {
-            hud.draw(&mut canvas, &[], &info, 1.0 / 60.0, 10.0);
-            widths.push(hud.reserved()[0].w);
-            let lap = (laps, 3);
-            let best = Some("0:46,22");
-            racehud::lap_counter(&mut canvas, &mut hud, lap, "2:19,78", "0:46,22", best);
-            assert_apart(hud.reserved(), "trial");
-        }
+        hud.draw(&mut canvas, &[], &info, 1.0 / 60.0, 10.0);
+        widths.push(hud.reserved()[0].w);
+        assert_apart(hud.reserved(), "trial");
     }
     widths.dedup();
     assert_eq!(widths.len(), 1);
