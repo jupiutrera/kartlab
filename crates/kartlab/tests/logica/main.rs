@@ -2,6 +2,7 @@
 //! what each rule promises.
 
 mod drivers;
+mod duel;
 mod parity;
 mod race;
 mod rival;

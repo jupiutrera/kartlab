@@ -111,7 +111,7 @@ fn medals_change_exactly_at_their_times() {
 }
 
 /// A lap of `length` metres with the seconds each quarter takes.
-fn lap(length: f64, quarters: [f64; 4]) -> Record {
+pub fn lap(length: f64, quarters: [f64; 4]) -> Record {
     let mut samples = vec![Sample::default()];
     let mut t = 0.0;
     for (k, seconds) in quarters.into_iter().enumerate() {

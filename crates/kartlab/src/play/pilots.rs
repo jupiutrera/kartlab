@@ -166,6 +166,12 @@ pub fn folder(paths: &Paths, track: &Track) -> PathBuf {
         .join(file.strip_suffix(".json").unwrap_or(&file))
 }
 
+/// Where the AI of a duel learns. Not among the specialists: it is not one, and it is deleted
+/// when the duel ends.
+pub fn duel_folder(paths: &Paths, track: &Track) -> PathBuf {
+    folder(paths, track).join("duelo")
+}
+
 /// The run folders of a circuit, newest first. Trainings of the same minute are told apart by
 /// a number, which is not in alphabetical order.
 fn runs(folder: &Path) -> Vec<RunPaths> {
@@ -414,6 +420,49 @@ fn recipe(track_file: &Path, seed: u64, total_steps: u64) -> Result<TrainConfig,
     })
 }
 
+/// The attempts a duel looks at: beginners, and then one every little while.
+fn duel_checkpoints(total_steps: u64) -> Vec<u64> {
+    let beginners = [0, 16_000, 32_000, 64_000];
+    let later = (2..).map(|k| k * 50_000);
+    beginners
+        .into_iter()
+        .chain(later.take_while(|&at| at < total_steps))
+        .chain([total_steps])
+        .filter(|&at| at <= total_steps)
+        .collect()
+}
+
+/// The configuration of the AI of a duel. It only sees its circuit and has no drift: that way it
+/// drives whole laps after a few seconds, and what is left is a race lap by lap. Always the same
+/// seed, so that the generations of a circuit are always the same.
+fn duel_recipe(track_file: &Path, total_steps: u64) -> Result<TrainConfig, String> {
+    let file = track_file
+        .to_str()
+        .ok_or("la ruta del circuito no se puede escribir en aprende.yaml")?;
+    let mut checkpoint_at = duel_checkpoints(total_steps);
+    checkpoint_at.dedup();
+    Ok(TrainConfig {
+        name: "duelo".to_owned(),
+        seed: 0,
+        total_steps,
+        n_envs: 8,
+        env: [("track", file.into())]
+            .map(|(name, value): (&str, Value)| (name.into(), value))
+            .into_iter()
+            .collect(),
+        ppo: PpoParams {
+            batch_size: 1024,
+            ..PpoParams::default()
+        },
+        checkpoint_at,
+        checkpoint_every: total_steps,
+        eval_every: total_steps,
+        eval_tracks: vec![file.to_owned()],
+        eval_laps: 1,
+        ..TrainConfig::default()
+    })
+}
+
 /// The seed of the next training of a circuit: one it has not had with this recipe, so that
 /// trying again is not the same training again.
 fn next_seed(folder: &Path) -> u64 {
@@ -442,21 +491,41 @@ pub struct Trainer {
 }
 
 impl Trainer {
+    /// Train a specialist.
     pub fn start(paths: &Paths, circuit: &Circuit, plan: &Plan) -> Result<Self, String> {
+        let folder = folder(paths, &circuit.track);
+        Self::launch(paths, circuit, plan, &folder, |track_file| {
+            recipe(track_file, next_seed(&folder), plan.total_steps)
+        })
+    }
+
+    /// Train the AI of a duel, in a folder that is emptied first: what is in it is what a duel
+    /// that was cut short left behind.
+    pub fn start_duel(paths: &Paths, circuit: &Circuit, plan: &Plan) -> Result<Self, String> {
+        let folder = duel_folder(paths, &circuit.track);
+        let _ = fs::remove_dir_all(&folder);
+        Self::launch(paths, circuit, plan, &folder, |track_file| {
+            duel_recipe(track_file, plan.total_steps)
+        })
+    }
+
+    fn launch(
+        paths: &Paths,
+        circuit: &Circuit,
+        plan: &Plan,
+        folder: &Path,
+        recipe: impl FnOnce(&Path) -> Result<TrainConfig, String>,
+    ) -> Result<Self, String> {
         if let Some(refusal) = circuit.refusal() {
             return Err(refusal.to_owned());
         }
-        let folder = std::path::absolute(folder(paths, &circuit.track))
-            .map_err(|error| error.to_string())?;
+        let folder = std::path::absolute(folder).map_err(|error| error.to_string())?;
         let write = |error: io::Error| format!("no se puede escribir en pilots/: {error}");
         fs::create_dir_all(&folder).map_err(write)?;
         let track_file = folder.join("circuito.json");
         circuit.spec.save(&track_file).map_err(write)?;
         let config = folder.join("aprende.yaml");
-        write_yaml(
-            &config,
-            &recipe(&track_file, next_seed(&folder), plan.total_steps)?,
-        )?;
+        write_yaml(&config, &recipe(&track_file)?)?;
 
         let since_1970 = SystemTime::now()
             .duration_since(UNIX_EPOCH)

@@ -3,6 +3,7 @@
 
 pub mod choices;
 pub mod drivers;
+pub mod duel;
 pub mod pilots;
 pub mod rival;
 pub mod runs;
@@ -19,6 +20,11 @@ pub mod versions;
 pub enum Banner {
     LastLap,
     Finish,
+    /// In a duel: a generation beaten, a lap lost, and the two ways it ends.
+    Beaten,
+    Lost,
+    Won,
+    Over,
 }
 
 impl Banner {
@@ -26,6 +32,15 @@ impl Banner {
         match self {
             Self::LastLap => "ÚLTIMA VUELTA",
             Self::Finish => "¡META!",
+            Self::Beaten => "¡SUPERADA!",
+            Self::Lost => "GANA LA IA",
+            Self::Won => "¡HAS GANADO!",
+            Self::Over => "TE HA SUPERADO",
         }
+    }
+
+    /// Good news for the player.
+    pub fn is_good(self) -> bool {
+        matches!(self, Self::Finish | Self::Beaten | Self::Won)
     }
 }

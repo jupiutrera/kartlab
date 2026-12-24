@@ -16,6 +16,7 @@ use super::tracks::{self, NEW};
 use crate::app::Context;
 use crate::editor::{EditorApp, EditorOptions, new_track};
 use crate::paths::Paths;
+use crate::play::duel::{Duel, DuelOptions};
 use crate::play::pilots::Circuit;
 use crate::play::standings::{RaceOptions, difficulty_of};
 use crate::screens::drive::{DriveOptions, DriveScreen};
@@ -71,6 +72,7 @@ pub fn run(menu: &mut MenuScreen, launch: Launch, flow: &Flow, ctx: &mut Context
     let hub = &mut menu.hub;
     match launch {
         Launch::Quit => hub.nav = Some(Nav::Leave),
+        Launch::Duel => duel(hub, flow, ctx),
         Launch::TimeTrial => drive(hub, flow, true, ctx),
         Launch::FreeDrive => drive(hub, flow, false, ctx),
         Launch::Watch => view(hub, flow, Mode::Watch, ctx),
@@ -174,16 +176,43 @@ fn live(hub: &mut Hub, run: RunPaths, ctx: &mut Context) {
     }
 }
 
-/// Watch the AI learn a circuit.
-fn learn(hub: &mut Hub, flow: &Flow, ctx: &mut Context) {
-    let circuit = match flow.track.strip_prefix("random:") {
+/// The circuit of the flow, for the AI to learn it.
+fn circuit(hub: &Hub, flow: &Flow) -> Result<Circuit, String> {
+    match flow.track.strip_prefix("random:") {
         Some(seed) => seed
             .parse()
             .map_err(|_| "No existe el circuito.".to_owned())
             .and_then(Circuit::from_seed),
         None => Circuit::from_choice(&hub.paths, &flow.track),
+    }
+}
+
+/// Race against an AI that learns the circuit meanwhile.
+fn duel(hub: &mut Hub, flow: &Flow, ctx: &mut Context) {
+    let circuit = match circuit(hub, flow) {
+        Ok(circuit) => circuit,
+        Err(error) => return hub.say("Circuito no válido", error),
     };
-    match circuit {
+    let options = DriveOptions {
+        kart_ramp: flow.kart,
+        camera: camera(hub).unwrap_or(CameraKind::Chase),
+        variant: hub.settings.light,
+        tempo: hub.settings.tempo.factor(),
+        ..DriveOptions::new(Arc::clone(&circuit.track))
+    };
+    let start = DuelOptions {
+        veteran: hub.opponent(),
+        ..DuelOptions::new(circuit, hub.trainer.clone())
+    };
+    match Duel::start(&hub.paths, &start) {
+        Ok(duel) => ctx.open(Box::new(DriveScreen::with_duel(&hub.paths, options, duel))),
+        Err(error) => hub.say("No se puede empezar", format!("{error}.")),
+    }
+}
+
+/// Watch the AI learn a circuit.
+fn learn(hub: &mut Hub, flow: &Flow, ctx: &mut Context) {
+    match circuit(hub, flow) {
         Ok(circuit) => {
             let options = LearnOptions {
                 program: hub.trainer.clone(),

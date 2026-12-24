@@ -189,6 +189,33 @@ impl FloorTexture {
     }
 }
 
+impl FloorTexture {
+    /// Paint an X whose arms are `reach` metres long, on every level: it is seen from afar.
+    pub fn cross(&mut self, x: f64, y: f64, reach: f64, ink: Ink) {
+        let (u, v) = self.to_texel(x, y);
+        let arm = reach * self.tpm;
+        for (level, mip) in self.levels.iter_mut().enumerate() {
+            let scale = 0.5f64.powi(level as i32);
+            let (u, v, arm) = (u * scale, v * scale, arm * scale);
+            if arm < 1.0 {
+                break;
+            }
+            let thick = arm * 0.35;
+            let (low, high) = (-arm.ceil() as i64, arm.ceil() as i64);
+            for (dv, du) in (low..=high).flat_map(|dv| (low..=high).map(move |du| (dv, du))) {
+                let (across, down) = (du as f64, dv as f64);
+                let on = (across - down).abs() <= thick || (across + down).abs() <= thick;
+                let (column, row) = (u as i64 + du, v as i64 + dv);
+                let inside = (0..mip.width as i64).contains(&column)
+                    && (0..mip.height as i64).contains(&row);
+                if on && inside && across.abs().max(down.abs()) <= arm {
+                    mip.texels[row as usize * mip.width + column as usize] = ink;
+                }
+            }
+        }
+    }
+}
+
 /// The nearest centerline segment of 1 m cells close to the road.
 struct CoarseField {
     width: usize,

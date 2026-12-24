@@ -65,6 +65,14 @@ impl LapRecorder {
         Some(lap)
     }
 
+    /// The lap being driven, as if it ended here.
+    pub fn so_far(&self, racer: &Racer) -> Record {
+        let mut unfinished = self.clone();
+        unfinished.sample(racer, racer.lap_time());
+        let signature = Signature::of(&racer.track);
+        Record::from_samples(racer.lap_time(), &unfinished.samples, signature)
+    }
+
     fn sample(&mut self, racer: &Racer, t: f64) {
         let kart = &racer.kart;
         let done = f64::from(self.laps) * racer.track.length;

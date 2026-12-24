@@ -9,6 +9,7 @@ La especificación original está en `docs/especificacion.md`. Es solo local (es
 ```sh
 cargo run --release                          # el juego, con su menú (--open <entrada>, --track)
 cargo run --release -- drive --track canyon  # conducir (--time-trial, --track-file, --view topdown, --autopilot)
+cargo run --release -- drive --duel                         # duelo: la IA aprende mientras corres
 cargo run --release -- learn tracks/ejemplo.json            # la IA aprende un circuito (pilots/)
 cargo run --release -- train configs/random_tracks.yaml     # entrenar (runs/<fecha>_<nombre>/)
 cargo run --release -- live                                 # ver el último entrenamiento en directo
@@ -35,7 +36,7 @@ Sin ventana (CI, capturas): `--frames N --screenshot f.png` en cualquier orden c
 - `crates/kartlab`: el programa.
   - `app/`: ventana y pila de pantallas (`Activity`). `Stage` las ejecuta sin ventana, para tests y capturas.
   - `screens/`: menú, conducir, aprender, directo, visor, enjambre y mapa de pérdidas. `editor/`: el editor.
-  - `play/`: lo que pasa en el juego sin dibujar: conductores, reglas, récords, rival, especialistas y entrenamientos lanzados.
+  - `play/`: lo que pasa en el juego sin dibujar: conductores, reglas, récords, rival, duelo, especialistas y entrenamientos lanzados.
   - `panels/`: paneles compartidos. `sound/`: sintetizador y altavoz. `video/`: vídeos. `commands/`: la línea de comandos.
 - `configs/`: YAML de entrenamiento. `tracks/`: circuitos en JSON. `assets/palettes/`: la paleta.
 - `docs/assets.md`: procedencia y licencia de cada recurso. `docs/experimentos.md`: registro de entrenamientos. `docs/funciones-nuevas.md`: especificación de lo añadido en Rust. `docs/tests-python-a-rust.md`: de dónde sale cada test y capturas regrabadas.
@@ -89,6 +90,7 @@ Sin ventana (CI, capturas): `--frames N --screenshot f.png` en cualquier orden c
 - La física avanza a pasos de 1/60 s; sin ventana, un fotograma es un paso. La opción «Velocidad» solo cambia cuántos pasos hay por segundo de reloj, y lo que se mueve se dibuja adelantado lo que falta para el siguiente (`Stepper::left_over`).
 - Si añades una tecla, anótala en la ayuda de la pantalla y en las tablas de los dos README.
 - El sabotaje a la IA filtra lo que recibe la red en el visor; el entorno no se toca.
+- El duelo (`play/duel.rs`) entrena de verdad, siempre con la misma receta y la semilla 0: si cambias `duel_recipe` o `duel_checkpoints`, cambian las generaciones y las marcas guardadas (`duelo.json`) dejan de ser comparables. Su carpeta se borra al salir.
 - Textos en español llano, sin nombres internos. Los términos son derrape, turbo y colisiones.
 - Sonido: solo efectos y motor, sintetizados. Los tests nunca suenan.
 

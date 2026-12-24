@@ -9,6 +9,8 @@ use kart_render::camera::CameraKind;
 use kart_render::palette::Variant;
 use kartlab::paths::Paths;
 use kartlab::play::choices;
+use kartlab::play::duel::{Duel, DuelOptions};
+use kartlab::play::pilots::Circuit;
 use kartlab::play::settings::Settings;
 use kartlab::screens::drive::{DriveOptions, DriveScreen};
 
@@ -56,6 +58,9 @@ pub struct Options {
     /// Contrarreloj: guarda tu mejor vuelta y la muestra como fantasma (tecla K)
     #[arg(long)]
     time_trial: bool,
+    /// Duelo: la IA empieza sin saber el circuito y mejora en cada vuelta
+    #[arg(long, conflicts_with = "time_trial")]
+    duel: bool,
     /// Carpeta de los récords (por defecto, records/)
     #[arg(long, value_name = "CARPETA")]
     records_dir: Option<PathBuf>,
@@ -101,25 +106,33 @@ pub fn run(options: &Options) -> Result<(), String> {
         .records_dir
         .clone()
         .unwrap_or_else(|| paths.records());
-    let mut screen = DriveScreen::with_store(
-        &paths,
-        RecordStore::new(records),
-        DriveOptions {
-            start: (options.at, options.lateral),
-            kart_ramp: options.color,
-            time_trial: options.time_trial,
-            autopilot: options.autopilot,
-            from_above: options.view == View::Topdown,
-            camera: match options.camera {
-                Camera::Broadcast => CameraKind::Broadcast,
-                Camera::Top => CameraKind::Top,
-                Camera::Chase | Camera::Follow | Camera::Track => CameraKind::Chase,
-            },
-            variant: options.variant,
-            tempo: Settings::load(&paths.settings()).tempo.factor(),
-            ..DriveOptions::new(track)
+    let drive = DriveOptions {
+        start: (options.at, options.lateral),
+        kart_ramp: options.color,
+        time_trial: options.time_trial,
+        autopilot: options.autopilot,
+        from_above: options.view == View::Topdown,
+        camera: match options.camera {
+            Camera::Broadcast => CameraKind::Broadcast,
+            Camera::Top => CameraKind::Top,
+            Camera::Chase | Camera::Follow | Camera::Track => CameraKind::Chase,
         },
-    );
+        variant: options.variant,
+        tempo: Settings::load(&paths.settings()).tempo.factor(),
+        ..DriveOptions::new(track)
+    };
+    let mut screen = if options.duel {
+        let choice = match &options.track_file {
+            Some(path) => path.to_string_lossy().into_owned(),
+            None => options.track.clone(),
+        };
+        let circuit = Circuit::from_choice(&paths, &choice)?;
+        let program = std::env::current_exe().map_err(|error| error.to_string())?;
+        let duel = Duel::start(&paths, &DuelOptions::new(circuit, program))?;
+        DriveScreen::with_duel(&paths, drive, duel)
+    } else {
+        DriveScreen::with_store(&paths, RecordStore::new(records), drive)
+    };
     screen.set_follow(options.camera != Camera::Track);
     screen.set_rays(options.rays);
     screen.set_diagnostics(options.diagnostics);

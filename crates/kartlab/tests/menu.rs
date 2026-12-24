@@ -303,9 +303,9 @@ fn open(menu: &mut Menu, entry: &str) {
 #[test]
 fn it_opens_on_the_first_entry_that_can_be_opened() {
     let folder = Folder::new("first");
-    assert_eq!(menu(&folder).entry(), "contrarreloj");
+    assert_eq!(menu(&folder).entry(), "duelo");
     tiny_run(&folder, "2026-01-01_0000_ai");
-    assert_eq!(menu(&folder).entry(), "carrera");
+    assert_eq!(menu(&folder).entry(), "duelo");
 }
 
 #[test]
@@ -313,11 +313,11 @@ fn the_keys_the_wheel_and_the_mouse_choose_in_the_list() {
     let folder = Folder::new("list");
     let mut menu = menu(&folder);
     menu.keys(&[Key::Down]);
-    assert_eq!(menu.entry(), "conduccion");
-    menu.keys(&[Key::Char('w'), Key::Up, Key::Up]);
+    assert_eq!(menu.entry(), "carrera");
+    menu.keys(&[Key::Char('w'), Key::Up]);
     assert_eq!(menu.entry(), "salir");
     menu.wheel(-1.0);
-    assert_eq!(menu.entry(), "carrera");
+    assert_eq!(menu.entry(), "duelo");
     menu.keys(&[Key::End]);
     assert_eq!(menu.entry(), "salir");
     menu.move_to((241, 89));
@@ -593,10 +593,44 @@ fn every_game_opens_on_top_of_the_menu_and_comes_back_to_it() {
 }
 
 #[test]
+fn a_duel_starts_a_trainer_of_its_own_and_takes_it_away_when_it_closes() {
+    let folder = Folder::new("duel");
+    let learning = || {
+        let circuits = fs::read_dir(folder.0.join("pilots")).into_iter().flatten();
+        circuits
+            .filter(|circuit| circuit.as_ref().unwrap().path().join("duelo").exists())
+            .count()
+    };
+    let mut menu = menu(&folder);
+    open(&mut menu, "duelo");
+    menu.keys(&[Key::Enter, Key::Enter]);
+    // Only until it is open: its first frame without a window waits for all it has to learn.
+    while menu.depth() == 1 {
+        menu.frames(1);
+        assert_eq!(menu.message(), None);
+    }
+    assert_eq!(learning(), 1);
+    menu.press(Key::Escape);
+    assert_eq!((menu.depth(), menu.page(), learning()), (1, "menu", 0));
+    assert!(!folder.0.join("runs").exists() && !folder.0.join("logs").exists());
+
+    // Without a trainer there is no duel, and it says so.
+    let mut menu = menu_with(&folder, |options| {
+        options.trainer = "no-such-program".into()
+    });
+    open(&mut menu, "duelo");
+    menu.keys(&[Key::Enter, Key::Enter]);
+    menu.frames(2);
+    assert_eq!(menu.depth(), 1);
+    assert_eq!(menu.message().unwrap().0, "No se puede empezar");
+}
+
+#[test]
 fn input_waits_while_something_loads() {
     let folder = Folder::new("loading");
     let mut menu = menu(&folder);
-    menu.keys(&[Key::Enter, Key::Enter]);
+    open(&mut menu, "conduccion");
+    menu.press(Key::Enter);
     menu.event(&Event::KeyDown(Key::Enter));
     menu.event(&Event::KeyDown(Key::Escape));
     load(&mut menu);
@@ -607,7 +641,8 @@ fn input_waits_while_something_loads() {
 fn closing_the_window_inside_a_game_closes_the_menu_too() {
     let folder = Folder::new("close-inside");
     let mut menu = menu(&folder);
-    menu.keys(&[Key::Enter, Key::Enter, Key::Enter]);
+    open(&mut menu, "conduccion");
+    menu.keys(&[Key::Enter, Key::Enter]);
     load(&mut menu);
     menu.request_quit();
     assert!(menu.is_over());
@@ -785,6 +820,8 @@ fn a_session_without_sound_is_not_a_setting() {
 fn the_menu_is_heard() {
     let folder = Folder::new("heard");
     let mut menu = menu(&folder);
+    menu.keys(&[Key::Down, Key::Down]);
+    menu.ctx.sound.heard.clear();
     menu.keys(&[
         Key::Down,
         Key::Enter,
@@ -797,7 +834,7 @@ fn the_menu_is_heard() {
     let wanted = [Cue::Move, Cue::Accept, Cue::Move, Cue::Accept, Cue::Back];
     assert_eq!(heard, wanted);
     // Without a run the AI entries answer with a message, and any key closes it.
-    menu.keys(&[Key::Escape, Key::Home, Key::Enter]);
+    menu.keys(&[Key::Escape, Key::Down, Key::Enter]);
     assert!(menu.message().is_some());
     menu.press(Key::Enter);
     let wanted = [Cue::Back, Cue::Move, Cue::Accept, Cue::Back];
@@ -810,7 +847,8 @@ fn the_race_options_follow_the_mouse_and_the_wheel() {
     let folder = Folder::new("race-mouse");
     tiny_run(&folder, "2026-01-01_0000_ai");
     let mut menu = menu(&folder);
-    menu.keys(&[Key::Enter, Key::Enter, Key::Enter]);
+    open(&mut menu, "carrera");
+    menu.keys(&[Key::Enter, Key::Enter]);
     assert_eq!(menu.page(), "race");
     let laps = |menu: &Menu| menu.screen.0.borrow().settings().race_laps;
     menu.click((280, 73)); // the right of "Vueltas"
