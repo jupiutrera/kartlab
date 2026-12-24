@@ -238,6 +238,15 @@ The reference pictures of the tests are in `crates/*/tests/golden/`. If a change
 
 The project began in Python, with PyTorch and pygame. That version is in the tag [`python-final`](https://github.com/jupiutrera/kartlab/tree/python-final). Today's tests compare physics, observations, learning and drawing with data recorded with it.
 
+On a laptop with an i5-1135G7:
+
+| | Python | Rust |
+| --- | --- | --- |
+| Starting up | 1.6 s | 0.06 s |
+| Drawing a frame at 1080p | 3 ms | 0.7 ms |
+| Simulating, one kart | 6,300 steps/s | 508,000 steps/s |
+| Training 1.5 million steps | 8-19 min | 20 s |
+
 Records and settings from then still work. Models (`.zip`) have to be converted once with `scripts/convert_models.py` from that tag.
 
 ## License

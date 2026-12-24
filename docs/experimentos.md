@@ -16,6 +16,32 @@ Registro de los entrenamientos relevantes, el más reciente arriba. Cada entrada
 
 Los entrenamientos de noviembre de 2026 se hicieron con la versión en Python. Los scripts que nombran están en la etiqueta `python-final`.
 
+## 2026-12-24 · «Aprender un circuito» (9 circuitos, 3 semillas)
+
+- **Commit:** `dcb92c7`.
+- **Run:** no se guardan. En el juego, cada especialista queda en `pilots/<circuito>/`.
+- **Configuración:** la receta de `play/pilots.rs`: un solo circuito, 1M pasos, 8 entornos, tandas de 512 pasos, lotes de 1.024, 10 épocas y tasa de aprendizaje fija de 3·10⁻⁴. Se guarda el mejor modelo de las evaluaciones de cada 100k pasos.
+- **Qué se probó:** si aprende siempre el circuito, sea cual sea, y si gana al modelo de referencia, que conduce en cualquiera. Los nueve: Puerto, Cañón, Meseta, Bahía del Faro y cinco al azar (semillas 1001 a 1005).
+- **Resultados:** los 27 entrenamientos acaban con un modelo que da tres vueltas sin salirse, en 14 s de media (13-16) en el portátil de siempre, sin nada más en marcha.
+  - Primera vuelta durante el entrenamiento: entre los 31k y los 71k pasos.
+  - Primera evaluación con tres vueltas limpias: 21 a los 100k pasos, 5 a los 200k y 1 a los 300k.
+  - Mejor vuelta del especialista (la mejor y la peor de las tres semillas) frente a la del modelo de referencia:
+
+  | Circuito | Especialista | Referencia |
+  | --- | --- | --- |
+  | Puerto | 41,0-42,3 s | 41,5 s |
+  | Cañón | 44,5-44,9 s | 46,1 s |
+  | Meseta | 54,3-54,8 s | 55,0 s |
+  | Bahía del Faro | 52,4-52,5 s | 52,7 s |
+  | Semilla 1001 | 39,0-39,2 s | 38,2 s |
+  | Semilla 1002 | 37,1 s | 37,2 s |
+  | Semilla 1003 | 37,1-37,7 s | 37,3 s |
+  | Semilla 1004 | 36,7-36,8 s | 37,3 s |
+  | Semilla 1005 | 37,1-37,3 s | 37,2 s |
+
+- **Conclusiones:** la receta es fiable. Con un millón de pasos, el especialista va parejo con el modelo de referencia: gana claramente en Cañón, Meseta y la semilla 1004, y pierde un segundo en la 1001. Donde de verdad hace falta es en los circuitos propios que la referencia no sabe terminar.
+- **Siguiente paso:** si se quiere un rival más rápido, probar más pasos o premiar el tiempo de vuelta. Es una decisión sobre la recompensa, así que queda para el usuario.
+
 ## 2026-12-23 · random-tracks en Rust frente a Python (29 semillas)
 
 - **Commit:** `d570694` (entrenamiento en Rust). Los de Python, con su código de entrenamiento de siempre, que esta rama no cambia.
