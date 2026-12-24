@@ -1,22 +1,52 @@
-# Completar vueltas en un circuito fijo y sencillo.
-# Meseta es el escaparate más ancho (15 m) y fluido. La evaluación incluye 5 circuitos
-# reservados para ver cuánto generaliza (se espera poco: solo ve un circuito).
+# Dominar un circuito fijo y sencillo.
+# Meseta es el escaparate más ancho (15 m) y fluido. Es la receta de «Aprender un circuito».
 name: fixed-track
-seed: 0
-total_steps: 500000
+seed: 2 # con esta descubre pronto el derrape; con una de cada cuatro, no
+total_steps: 5000000
 
-n_envs: 8
+n_envs: 32
 
 env:
   track: plateau
+  # Quien solo ve un circuito no aprende a derrapar. Hasta los 2M pasos practica en otros, al
+  # azar, y después (`curriculum`, al final) se concentra en el suyo.
+  practice: 1.0
+  track_length: [700, 1400]
+  track_width: [8, 15]
+  track_curviness: [0.2, 1.0]
+  start_heading: 0.6
+  # El botón de derrape. Un 40 % de las salidas son ya en pleno derrape, para que descubra
+  # pronto lo que vale, y la mitad se ven en un espejo, para que las curvas a la derecha se
+  # le den tan bien como las otras.
+  drift: true
+  start_drifting: 0.4
+  start_speed: 24
+  mirror: true
+  turbo_value: 10
+  # Premio: los metros avanzados menos los que haría a 14 m/s (50 km/h). Así compensa
+  # arriesgar por ir más rápido. Salirse o quedarse parado cuesta 10: con el doble, muchas
+  # veces deja de derrapar por miedo.
+  par_speed: 14
+  off_track_penalty: 10
+  stuck_penalty: 10
+  lap_bonus: 0
 
 ppo:
-  n_steps: 512
-  batch_size: 1024
+  n_steps: 256
+  batch_size: 2048
   n_epochs: 10
-  learning_rate: 0.0003
+  learning_rate: 0.001
+  lr_schedule: linear
+  # El temblor con el que explora baja hasta casi nada: temblando no se conduce al límite.
+  log_std_end: -2.3
+  # Mientras practica no baja: necesita probar para descubrir que un derrape compensa.
+  settle_from: 2000000
 
-checkpoint_every: 20000
-eval_every: 50000
-eval_tracks: [plateau, "eval:1", "eval:2", "eval:3", "eval:4", "eval:5"]
+curriculum:
+  - from_steps: 2000000
+    practice: 0.2
+
+checkpoint_every: 100000
+eval_every: 100000
+eval_tracks: [plateau]
 eval_laps: 3

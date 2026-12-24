@@ -43,6 +43,7 @@ struct Report<'a> {
     success_rate: f64,
     progress_mean: f64,
     lap_time_mean: Option<f64>,
+    drifting_mean: f64,
     tracks: &'a [TrackResult],
 }
 
@@ -76,18 +77,19 @@ pub fn run(options: &Options) -> Result<(), String> {
     let result = evaluate(&saved.policy, &tracks, &env_config, options.laps)?;
 
     println!(
-        "{:>12} {:>6} {:>8} {:>7} {:>10}  vueltas (s)",
-        "circuito", "éxito", "vueltas", "avance", "fin"
+        "{:>12} {:>6} {:>8} {:>7} {:>8} {:>10}  vueltas (s)",
+        "circuito", "éxito", "vueltas", "avance", "derrape", "fin"
     );
     for track in &result.tracks {
         let laps: Vec<String> = track.lap_times.iter().map(|t| format!("{t:.1}")).collect();
         let name = Path::new(&track.track).file_stem().unwrap_or_default();
         println!(
-            "{:>12} {:>6} {:>8} {:>5.0} % {:>10}  {}",
+            "{:>12} {:>6} {:>8} {:>5.0} % {:>6.0} % {:>10}  {}",
             name.to_string_lossy(),
             if track.success { "sí" } else { "no" },
             track.laps,
             track.progress * 100.0,
+            track.drifting * 100.0,
             track.end.label(),
             laps.join(" ")
         );
@@ -97,6 +99,12 @@ pub fn run(options: &Options) -> Result<(), String> {
         result.success_rate() * 100.0,
         options.laps
     );
+    if let Some(lap) = result.lap_time_mean() {
+        println!(
+            "Vuelta media: {lap:.1} s, con un {:.0} % del tiempo derrapando",
+            result.drifting_mean() * 100.0
+        );
+    }
     if !options.track_file.is_empty() {
         return Ok(()); // own tracks: the run's official result stays as it is
     }
@@ -108,6 +116,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         success_rate: result.success_rate(),
         progress_mean: result.progress_mean(),
         lap_time_mean: result.lap_time_mean(),
+        drifting_mean: result.drifting_mean(),
         tracks: &result.tracks,
     };
     write_yaml(&out, &report)?;

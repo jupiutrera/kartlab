@@ -3,8 +3,11 @@
 use std::path::Path;
 
 use kart_core::env::EnvConfig;
+use kart_core::rng::Rng;
 use kart_core::trackfile::load_track_file;
+use kart_train::policy::{Policy, SavedPolicy};
 use kartlab::play::Banner;
+use kartlab::play::drivers::Version;
 use kartlab::play::session::COUNTDOWN_FRAMES;
 use kartlab::play::standings::{
     Controls, DIFFICULTIES, Entrant, HumanRace, RaceOptions, classify, difficulty_of, grid_slot,
@@ -29,7 +32,7 @@ fn race_on(track: &str, options: RaceOptions) -> Result<HumanRace, String> {
         "harbor" => harbor(),
         file => load_track_file(&folder.join(file)).unwrap(),
     };
-    let version = kartlab::play::drivers::Version::load(&golden("policy.json")).unwrap();
+    let version = Version::load(&golden("policy.json")).unwrap();
     HumanRace::new(track, &version, &EnvConfig::default(), options)
 }
 
@@ -93,6 +96,29 @@ fn difficulty_levels_are_ordered_and_the_champion_is_not_limited() {
     assert_eq!(difficulty_of("imposible"), None);
     assert!(race(1, 1, "campeon").drivers[0].speed_cap.is_none());
     assert!(race(1, 1, "facil").drivers[0].speed_cap.is_some());
+}
+
+/// Limited, it would reach the corners without the speed it learnt to drift at.
+#[test]
+fn an_ai_that_drifts_is_slowed_down_instead_of_limited() {
+    let version = Version::new(SavedPolicy {
+        steps: 0,
+        policy: Policy::new(22, 3, &[8], 0.0, &mut Rng::new(0)),
+        reward_scale: None,
+    });
+    let config = EnvConfig {
+        drift: true,
+        ..EnvConfig::default()
+    };
+    let paces = DIFFICULTIES.map(|level| {
+        let chosen = options(1, 1, level.key);
+        let race = HumanRace::new(harbor(), &version, &config, chosen).unwrap();
+        assert!(race.drivers[0].speed_cap.is_none());
+        race.drivers[0].racer().pace
+    });
+    assert!(paces.windows(2).all(|pair| pair[0] < pair[1]), "{paces:?}");
+    assert_eq!(paces[3], 1.0);
+    assert_eq!(race(1, 1, "facil").drivers[0].racer().pace, 1.0);
 }
 
 #[test]

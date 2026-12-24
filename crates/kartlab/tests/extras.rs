@@ -29,7 +29,7 @@ fn versions() -> Vec<Version> {
     let version = |steps: u64, cruise: f32, log_std: f32| {
         let mut saved = SavedPolicy::load(&golden).unwrap();
         *saved.policy.actor.params.last_mut().unwrap() = cruise;
-        saved.policy.log_std = [log_std; 2];
+        saved.policy.log_std = vec![log_std; 2];
         saved.steps = steps;
         Version::new(saved)
     };

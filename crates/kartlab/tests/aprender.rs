@@ -20,7 +20,9 @@ use kart_train::policy::{Policy, SavedPolicy};
 use kart_train::run::RunPaths;
 use kartlab::app::{Key, Stage};
 use kartlab::paths::Paths;
-use kartlab::play::pilots::{self, CROSSING_REFUSAL, Circuit, EVAL_REFUSAL, Plan, Trainer};
+use kartlab::play::pilots::{
+    self, Attempt, CROSSING_REFUSAL, Circuit, EVAL_REFUSAL, Outcome, Plan, Point, Trainer,
+};
 use kartlab::play::rival;
 use kartlab::play::training::{Folders, TrainingJob};
 use kartlab::play::versions::best_generalist_run;
@@ -82,7 +84,7 @@ impl Project {
         .unwrap();
         let good = SavedPolicy::load(&golden()).unwrap();
         let steady = |steer: f32, throttle: f32| {
-            let mut policy = Policy::new(18, &[], 0.0, &mut Rng::new(0));
+            let mut policy = Policy::new(18, 2, &[], 0.0, &mut Rng::new(0));
             policy.actor.params.fill(0.0);
             let end = policy.actor.params.len();
             policy.actor.params[end - 2..].copy_from_slice(&[steer, throttle]);
@@ -265,10 +267,18 @@ fn a_training_leaves_everything_in_pilots_and_nothing_in_runs() {
     assert!(!project.0.records().exists() && !project.0.logs().exists());
     assert!(folder.join("circuito.json").exists());
     let recipe = TrainConfig::load(&folder.join("aprende.yaml")).unwrap();
-    assert_eq!((recipe.name.as_str(), recipe.seed), ("aprende", 0));
-    assert_eq!((recipe.n_envs, recipe.total_steps), (8, 16_000));
+    assert_eq!((recipe.name.as_str(), recipe.seed), ("aprende", 2));
+    assert_eq!((recipe.n_envs, recipe.total_steps), (32, 16_000));
     assert_eq!(recipe.checkpoint_at, [0, 8_000, 16_000]);
-    assert_eq!((recipe.ppo.n_steps, recipe.ppo.batch_size), (512, 1024));
+    assert_eq!((recipe.ppo.n_steps, recipe.ppo.batch_size), (256, 2048));
+    // It learns to drift, and nothing it is paid for can be had by going in circles.
+    let env = recipe.env_config().unwrap().0;
+    assert!(env.drift && env.lap_bonus == 0.0 && env.par_speed > 0.0);
+    assert!(env.stuck_penalty >= env.off_track_penalty);
+    // First on any track, then on this one.
+    let stage = &recipe.curriculum[0];
+    assert_eq!((stage.from_steps, recipe.ppo.settle_from), (6_400, 6_400));
+    assert!(env.practice == 1.0 && stage.practice.unwrap() < 0.5);
     assert_eq!(recipe.eval_laps, 3);
     // No stop or lock file is left behind.
     let left: Vec<String> = fs::read_dir(&folder)
@@ -285,7 +295,31 @@ fn a_training_leaves_everything_in_pilots_and_nothing_in_runs() {
     probe.stage.press(Key::Enter);
     probe.stage.frames(1);
     let recipe = TrainConfig::load(&folder.join("aprende.yaml")).unwrap();
-    assert_eq!(recipe.seed, 1);
+    assert_eq!(recipe.seed, 9);
+}
+
+#[test]
+fn the_stretches_driven_drifting_are_told_apart() {
+    let attempt = |drifting: &[bool]| Attempt {
+        steps: 0,
+        path: drifting
+            .iter()
+            .map(|&drifting| Point {
+                s: 0.0,
+                lateral: 0.0,
+                distance: 0.0,
+                drifting,
+            })
+            .collect(),
+        outcome: Outcome::Lap(60.0),
+        reached: 1.0,
+    };
+    let (on, off) = (true, false);
+    assert_eq!(attempt(&[off, off]).drifts(), []);
+    assert_eq!(
+        attempt(&[on, on, off, on, off, off, on]).drifts(),
+        [0..2, 3..4, 6..7]
+    );
 }
 
 #[test]
@@ -477,7 +511,7 @@ fn the_specialist_is_the_rival_where_the_usual_ai_does_not_drive() {
     fs::write(usual.config(), "name: ai\nenv: {track: plateau}\n").unwrap();
     let untrained = SavedPolicy {
         steps: 0,
-        policy: Policy::new(18, &[], 0.0, &mut Rng::new(0)),
+        policy: Policy::new(18, 2, &[], 0.0, &mut Rng::new(0)),
         reward_scale: None,
     };
     untrained.save(&usual.checkpoint(0)).unwrap();

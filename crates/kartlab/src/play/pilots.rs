@@ -11,6 +11,7 @@
 
 use std::fs::{self, File};
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::{Arc, LazyLock};
@@ -21,35 +22,41 @@ use kart_core::timetrial::record_filename;
 use kart_core::track::{Track, TrackParams};
 use kart_core::trackfile::{MAX_NAME, TrackSpec, build_track};
 use kart_core::tracksets::{EVAL_TRACKS, eval_track, is_eval_seed, showcase_track, train_track};
-use kart_train::config::{PpoParams, TrainConfig};
+use kart_train::config::{CurriculumStage, LrSchedule, PpoParams, TrainConfig};
 use kart_train::evaluate::evaluate;
 use kart_train::network::Activations;
 use kart_train::policy::SavedPolicy;
 use kart_train::run::{RunPaths, write_yaml};
+use serde_yaml_ng::Value;
 
 use super::runs::env_config;
 use super::training::trainer_command;
 use crate::paths::Paths;
 
 /// Steps of a whole training.
-pub const TOTAL_STEPS: u64 = 1_000_000;
+pub const TOTAL_STEPS: u64 = 5_000_000;
 /// The checkpoints: each one is an attempt the player sees.
-const ATTEMPT_STEPS: [u64; 14] = [
+const ATTEMPT_STEPS: [u64; 15] = [
     0,
     8_000,
     16_000,
-    24_000,
     32_000,
-    48_000,
     64_000,
-    96_000,
     128_000,
-    200_000,
-    300_000,
+    250_000,
     500_000,
     750_000,
+    1_000_000,
+    1_500_000,
+    2_000_000,
+    3_000_000,
+    4_000_000,
     TOTAL_STEPS,
 ];
+/// The seeds to begin with, in order. Until it concentrates on its circuit a training is the
+/// same for all of them, and with one seed in four it has not found out by then that drifting
+/// is worth it. With these, of the first twelve, it has.
+const SEEDS: [u64; 9] = [2, 9, 11, 5, 3, 10, 4, 7, 8];
 /// A specialist drives this many laps from the start line without leaving the track.
 const CLEAN_LAPS: u32 = 3;
 /// An attempt slower than this on average is over (m/s).
@@ -245,6 +252,8 @@ pub struct Point {
     pub lateral: f64,
     /// Net metres driven since the start line.
     pub distance: f64,
+    /// In the middle of a drift.
+    pub drifting: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -268,6 +277,23 @@ pub struct Attempt {
     pub reached: f64,
 }
 
+impl Attempt {
+    /// The stretches driven drifting, as ranges of `path`.
+    pub fn drifts(&self) -> Vec<Range<usize>> {
+        let mut found: Vec<Range<usize>> = Vec::new();
+        for (index, point) in self.path.iter().enumerate() {
+            if !point.drifting {
+                continue;
+            }
+            match found.last_mut() {
+                Some(last) if last.end == index => last.end += 1,
+                _ => found.push(index..index + 1),
+            }
+        }
+        found
+    }
+}
+
 pub fn attempt(
     policy: &SavedPolicy,
     track: &Arc<Track>,
@@ -280,9 +306,7 @@ pub fn attempt(
         max_seconds: track.length / SLOWEST,
         ..config.clone()
     };
-    if policy.policy.observations() != config.observation_len() {
-        return Err("el modelo no encaja con su configuración".to_owned());
-    }
+    policy.policy.check(&config)?;
     let mut seen = vec![0.0; config.observation_len()];
     let mut env = KartEnv::new(config, Some(Arc::clone(track)), 0)?;
     let mut acts = Activations::default();
@@ -290,6 +314,7 @@ pub fn attempt(
         s: env.racer.position.s,
         lateral: env.racer.position.lateral,
         distance: env.racer.progress.distance,
+        drifting: env.drift.active,
     };
     let mut path = vec![here(&env)];
     let last = loop {
@@ -332,23 +357,56 @@ fn recipe(track_file: &Path, seed: u64, total_steps: u64) -> Result<TrainConfig,
     let file = track_file
         .to_str()
         .ok_or("la ruta del circuito no se puede escribir en aprende.yaml")?;
+    let range = |low: f64, high: f64| Value::Sequence(vec![low.into(), high.into()]);
     let mut checkpoint_at = ATTEMPT_STEPS.to_vec();
     checkpoint_at.retain(|&at| at <= total_steps);
+    // First it learns to drift on all kinds of tracks: on one alone it never finds out that it
+    // is worth it. Then it concentrates on its own.
+    let focus = total_steps * 2 / 5;
     Ok(TrainConfig {
         name: "aprende".to_owned(),
         seed,
         total_steps,
-        n_envs: 8,
-        env: [("track".into(), file.into())].into_iter().collect(),
+        n_envs: 32,
+        env: [
+            ("track", file.into()),
+            ("drift", true.into()),
+            ("mirror", true.into()),
+            ("start_drifting", 0.4.into()),
+            ("start_speed", 24.0.into()),
+            ("start_heading", 0.6.into()),
+            ("turbo_value", 10.0.into()),
+            ("lap_bonus", 0.0.into()),
+            ("par_speed", 14.0.into()),
+            ("off_track_penalty", 10.0.into()),
+            ("stuck_penalty", 10.0.into()),
+            ("practice", 1.0.into()),
+            ("track_length", range(700.0, 1400.0)),
+            ("track_width", range(8.0, 15.0)),
+            ("track_curviness", range(0.2, 1.0)),
+        ]
+        .map(|(name, value): (&str, Value)| (name.into(), value))
+        .into_iter()
+        .collect(),
         ppo: PpoParams {
-            n_steps: 512,
-            batch_size: 1024,
+            n_steps: 256,
+            batch_size: 2048,
             n_epochs: 10,
-            learning_rate: 3e-4,
+            learning_rate: 1e-3,
+            lr_schedule: LrSchedule::Linear,
+            log_std_end: Some(-2.3),
+            settle_from: focus,
             ..PpoParams::default()
         },
+        curriculum: vec![CurriculumStage {
+            from_steps: focus,
+            track_length: None,
+            track_width: None,
+            track_curviness: None,
+            practice: Some(0.2),
+        }],
         checkpoint_at,
-        checkpoint_every: 1_000_000,
+        checkpoint_every: TOTAL_STEPS,
         eval_every: 100_000,
         eval_tracks: vec![file.to_owned()],
         eval_laps: CLEAN_LAPS,
@@ -356,15 +414,20 @@ fn recipe(track_file: &Path, seed: u64, total_steps: u64) -> Result<TrainConfig,
     })
 }
 
-/// The seed of the next training of a circuit: one more than any it already had, so that
+/// The seed of the next training of a circuit: one it has not had with this recipe, so that
 /// trying again is not the same training again.
 fn next_seed(folder: &Path) -> u64 {
-    runs(folder)
+    let used: Vec<u64> = runs(folder)
         .iter()
         .filter_map(|run| TrainConfig::load(&run.config()).ok())
-        .map(|config| config.seed + 1)
-        .max()
-        .unwrap_or(0)
+        .filter(|config| config.env.contains_key("practice"))
+        .map(|config| config.seed)
+        .collect();
+    SEEDS
+        .into_iter()
+        .chain(12..)
+        .find(|seed| !used.contains(seed))
+        .expect("there is always another number")
 }
 
 /// The trainer of a circuit: `kartlab train` as a child that dies with its owner.

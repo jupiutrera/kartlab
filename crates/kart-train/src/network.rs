@@ -50,6 +50,10 @@ impl Activations {
     pub fn output(&self) -> &[f32] {
         self.outputs.last().map_or(&[], Vec::as_slice)
     }
+
+    pub fn output_mut(&mut self) -> &mut [f32] {
+        self.outputs.last_mut().map_or(&mut [], Vec::as_mut_slice)
+    }
 }
 
 impl Mlp {

@@ -33,12 +33,12 @@ const RESULTS_DELAY_LOST: f64 = 0.6;
 pub struct Difficulty {
     pub key: &'static str,
     pub label: &'static str,
-    /// Speed limiter of the AI as a share of the kart's cruise speed (1 = none).
+    /// How fast the AI goes, as a share of the kart's cruise speed (1 = all it can).
     pub speed: f64,
 }
 
 /// A pedal cap barely changes the lap, because the top speed is almost flat from 65 % to
-/// full throttle, so the level is a speed limiter instead.
+/// full throttle, so the level is a speed limiter instead, or slow motion if it drifts.
 pub const DIFFICULTIES: [Difficulty; 4] = [
     Difficulty {
         key: "facil",
@@ -62,6 +62,8 @@ pub const DIFFICULTIES: [Difficulty; 4] = [
     },
 ];
 pub const DEFAULT_DIFFICULTY: &str = "normal";
+/// An AI that drifts laps this much faster than the cruise speed.
+const DRIFTING_GAIN: f64 = 1.045;
 
 pub fn difficulty_of(key: &str) -> Option<Difficulty> {
     DIFFICULTIES.into_iter().find(|level| level.key == key)
@@ -282,7 +284,13 @@ impl HumanRace {
             let mut driver = PolicyDriver::new(version.clone(), track.clone(), config)?;
             driver.ramp = ramp;
             driver.restart_in_place = true;
-            driver.speed_cap = cap;
+            if config.drift && cap.is_some() {
+                // Limited, it would come to the corners without the speed it learnt to drift
+                // at, and leave the road. In slow motion it drives as well as ever.
+                driver.env.racer.pace = options.difficulty.speed / DRIFTING_GAIN;
+            } else {
+                driver.speed_cap = cap;
+            }
             let (s, lateral) = grid_slot(slot);
             driver.place(s, lateral);
             drivers.push(driver);
@@ -397,8 +405,11 @@ impl HumanRace {
                 level_z: self.human.level_z(),
                 grace_until: START_GRACE,
             };
+            let pace = driver.env.racer.pace;
+            let mut kart = driver.env.racer.kart;
+            (kart.vx, kart.vy) = (kart.vx * pace, kart.vy * pace);
             let theirs = Body {
-                kart: driver.env.racer.kart,
+                kart,
                 level_z: driver.env.racer.level_z(),
                 grace_until: grace,
             };
@@ -413,8 +424,8 @@ impl HumanRace {
             driver.env.racer.displace(dx, dy);
             self.human.kart.vx += contact.dv_human[0];
             self.human.kart.vy += contact.dv_human[1];
-            driver.env.racer.kart.vx += contact.dv_ai[0];
-            driver.env.racer.kart.vy += contact.dv_ai[1];
+            driver.env.racer.kart.vx += contact.dv_ai[0] / pace;
+            driver.env.racer.kart.vy += contact.dv_ai[1] / pace;
             driver.touch();
         }
     }

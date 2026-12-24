@@ -102,7 +102,7 @@ fn without_tricks_nothing_changes_and_with_them_it_drives_otherwise() {
 fn it_looks_at_the_ray_that_moves_the_wheel() {
     for ray in [0, 4, 10] {
         // A policy whose wheel depends on one ray: `[weights: 2 x 18, biases: 2]`.
-        let mut policy = Policy::new(18, &[], 0.0, &mut Rng::new(0));
+        let mut policy = Policy::new(18, 2, &[], 0.0, &mut Rng::new(0));
         policy.actor.params.fill(0.0);
         let layer = policy.actor.layers().next().unwrap();
         assert_eq!((layer.1.len(), layer.2.len()), (36, 2));

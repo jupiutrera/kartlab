@@ -125,7 +125,8 @@ pub(crate) trait Scene {
     fn ride(&mut self) -> Option<Ride> {
         let (drivers, focus) = self.drivers();
         let driver = drivers.get(focus)?;
-        Some(sound::ride_of(driver.racer(), driver.throttle(), None))
+        let (racer, throttle) = (driver.racer(), driver.throttle());
+        Some(sound::ride_of(racer, throttle, driver.drift()))
     }
 
     /// The edge of the screen the brain panel sits against.

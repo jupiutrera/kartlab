@@ -18,18 +18,18 @@ cargo run --release
 
 La primera vez tarda uno o dos minutos en compilar. En Windows también vale con abrir `Jugar.bat`.
 
-Conducir y editar circuitos funciona desde el principio. Para ver a la IA o correr contra ella hay que entrenarla antes: en el menú, «Entrenar a la IA» y `random-tracks`. Tarda menos de un minuto.
+Conducir y editar circuitos funciona desde el principio. Para ver a la IA o correr contra ella hay que entrenarla antes: en el menú, «Entrenar a la IA» y `random-tracks`. Tarda unos tres minutos.
 
 ### Diez minutos de visita
 
-1. **Enséñale un circuito.** «Entrenar a la IA» → «Aprender un circuito». Verás en el mapa hasta dónde llega cada intento, hasta que da la vuelta entera.
+1. **Enséñale un circuito.** «Entrenar a la IA» → «Aprender un circuito». Verás en el mapa hasta dónde llega cada intento, hasta que da la vuelta entera; en naranja, donde derrapa. Tarda algo más de un minuto.
 2. **Corre contra su fantasma.** «Contrarreloj» en ese mismo circuito: su mejor vuelta marca el oro.
 3. **Estropéale los sentidos.** «Ver a la IA», abre el panel cerebro con B y pulsa 4: deja de ver por la izquierda.
 4. **Suelta el enjambre.** «Progresión» y J: 200 karts de cuatro versiones salen a la vez.
 
 ## Principios
 
-- **La IA no ve la pantalla.** Recibe 18 números: 11 distancias a los bordes de la pista, su velocidad, su rumbo y poco más. El dibujo es una capa aparte que solo lee el estado de la simulación, y no se ejecuta al entrenar.
+- **La IA no ve la pantalla.** Recibe 22 números: 11 distancias a los bordes de la pista, su velocidad, su rumbo, cómo va el derrape y poco más. El dibujo es una capa aparte que solo lee el estado de la simulación, y no se ejecuta al entrenar.
 - **Todo en CPU.** Nada de CUDA, OpenGL ni shaders. Está pensado para un portátil modesto.
 - **Todo original.** Gráficos, letra, circuitos y sonido salen del código. La única pieza de fuera es la paleta de colores; está anotada en [docs/assets.md](docs/assets.md).
 
@@ -71,7 +71,7 @@ Si la IA sabe el circuito, su fantasma corre a tu lado y su mejor vuelta marca e
 
 ![Derrape con chispas](docs/img/derrape.png)
 
-A más de 36 km/h, con el volante girado y sin pisar la hierba, mantén **Mayús**: el kart desliza y cierra más la curva. Girar hacia dentro la cierra y contravolantear la abre. Al soltar, da un turbo proporcional al tiempo derrapado, con un máximo a los 2,4 s. Salirse a la hierba lo pierde. La IA no derrapa.
+A más de 36 km/h, con el volante girado y sin pisar la hierba, mantén **Mayús**: el kart desliza y cierra más la curva. Girar hacia dentro la cierra y contravolantear la abre. Al soltar, da un turbo proporcional al tiempo derrapado, con un máximo a los 2,4 s. Salirse a la hierba lo pierde. La IA tiene el mismo botón y aprende sola a usarlo: derrapes largos en las curvas y cortos, encadenados, en las rectas.
 
 ## La IA
 
@@ -83,7 +83,7 @@ A más de 36 km/h, con el volante girado y sin pisar la hierba, mantén **Mayús
 cargo run --release -- learn tracks/ejemplo.json
 ```
 
-Entrena desde cero en ese circuito y dibuja cada intento según se guarda: rojo al principio, blanco al final, y una X donde se salió. Está también en el menú y en el editor (F6). Lo aprendido se guarda en `pilots/`. En la contrarreloj, tu rival es el más rápido entre este especialista y la IA de siempre; en las carreras, el especialista entra cuando la de siempre no sabe el circuito. No vale para circuitos con cruces ni para los de evaluación.
+Aprende desde cero, en algo más de un minuto. Primero practica en circuitos al azar, porque quien solo ve uno no aprende a derrapar, y después se concentra en el tuyo. Dibuja cada intento en tu circuito según se guarda: rojo al principio, blanco al final, y una X donde se salió. La mejor vuelta lleva en naranja los derrapes. Está también en el menú y en el editor (F6). Lo aprendido se guarda en `pilots/`. En la contrarreloj, tu rival es el más rápido entre este especialista y la IA de siempre; en las carreras, el especialista entra cuando la de siempre no sabe el circuito. No vale para circuitos con cruces ni para los de evaluación.
 
 ### Entrenarla para cualquier circuito
 
@@ -93,15 +93,15 @@ cargo run --release -- live                               # verla mientras entre
 cargo run --release -- evaluate                           # 3 vueltas en los 20 circuitos de evaluación
 ```
 
-1,5 millones de pasos tardan unos 20 segundos en un portátil con un i5-1135G7. De media, el mejor modelo de cada entrenamiento completa tres vueltas sin salirse en el 96 % de los 20 circuitos de evaluación, que nunca ve al entrenar. Depende de la semilla: entre el 90 % y el 100 % en las 20 que se han probado. Los datos están en [docs/experimentos.md](docs/experimentos.md).
+Son 12 millones de pasos: 2 minutos y 45 segundos en un portátil con un i5-1135G7. El modelo que sale completa tres vueltas sin salirse en los 20 circuitos de evaluación, que nunca ve al entrenar, y pasa el 90 % del tiempo derrapando. Con otras tres semillas fueron 20, 20 y 19 de 20. Tarda 36,2 s por vuelta; la IA de antes, que no derrapaba, 37,9 s. Los datos están en [docs/experimentos.md](docs/experimentos.md).
 
 Cada entrenamiento crea `runs/<fecha>_<nombre>/` con la configuración, el commit, las versiones guardadas por el camino, las métricas en CSV y el mejor modelo. Va con prioridad baja, así que se puede jugar mientras tanto.
 
 El algoritmo es PPO, escrito en este proyecto (`crates/kart-train`):
 
-- **Qué recibe:** 11 rayos de distancia en un abanico de 180°, velocidad, ángulo con la pista, su última acción, la posición real del volante y la velocidad lateral.
-- **Qué decide:** volante y acelerador o freno, unas 15 veces por segundo.
-- **Qué se le premia:** los metros avanzados por la pista (ir hacia atrás resta) y completar vueltas. Se le quita un poco por los volantazos y más por salirse, que acaba el intento.
+- **Qué recibe:** 11 rayos de distancia en un abanico de 180°, velocidad, ángulo con la pista, su última acción, la posición real del volante, la velocidad lateral y el estado del derrape y del turbo.
+- **Qué decide:** volante, acelerador o freno y botón de derrape, unas 15 veces por segundo.
+- **Qué se le premia:** los metros avanzados por la pista (ir hacia atrás resta), menos los que haría en ese tiempo a 50 km/h: ir despacio no sale a cuenta. Se le quita un poco por los volantazos y más por salirse, que acaba el intento.
 
 ### Verla conducir
 
@@ -137,7 +137,7 @@ cargo run --release -- viewer --mode race --track canyon  # directo a una carrer
 
 ![Panel cerebro con la IA ciega por la izquierda](docs/img/sabotaje.png)
 
-Enseña lo que la red recibe y decide en cada momento: los 11 rayos, el volante, el acelerador, el freno y **V(s)**, la recompensa que espera de ahí en adelante, en los últimos 10 segundos. El rayo que más mueve el volante sale en blanco, con la etiqueta «Mira». Al sabotearla, los rayos tapados salen en gris y se ve cómo cae V(s).
+Enseña lo que la red recibe y decide en cada momento: los 11 rayos, el volante, el acelerador, el freno y **V(s)**, la recompensa que espera de ahí en adelante, en los últimos 10 segundos. El rayo que más mueve el volante sale en blanco, con la etiqueta «Mira». Abajo, DER es el turbo que lleva ganado en el derrape. Al sabotearla, los rayos tapados salen en gris y se ve cómo cae V(s).
 
 ### Enjambre
 

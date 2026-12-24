@@ -2,29 +2,49 @@
 # longitud, anchura y curvatura variadas alrededor de las de evaluación (900 m, 12 m, 0,5).
 name: random-tracks
 seed: 0
-total_steps: 1500000
+total_steps: 12000000
 
-n_envs: 8
+n_envs: 32
 
 env:
-  track_length: [700, 1200]
-  track_width: [10, 14]
-  track_curviness: [0.2, 0.8]
+  track_length: [700, 1400]
+  track_width: [8, 15]
+  track_curviness: [0.2, 1.0]
   # Salidas con más desvío (±34°) para aprender a recuperarse de posiciones raras.
   start_heading: 0.6
+  # El botón de derrape. Un 40 % de las salidas son ya en pleno derrape, para que descubra
+  # pronto lo que vale, y la mitad se ven en un espejo, para que las curvas a la derecha se
+  # le den tan bien como las otras.
+  drift: true
+  start_drifting: 0.4
+  start_speed: 24
+  mirror: true
+  turbo_value: 10
+  # Premio: los metros avanzados menos los que haría a 14 m/s (50 km/h). Así compensa
+  # arriesgar por ir más rápido. Salirse o quedarse parado cuesta 10: con el doble, muchas
+  # veces deja de derrapar por miedo.
+  par_speed: 14
+  off_track_penalty: 10
+  stuck_penalty: 10
+  lap_bonus: 0
 
 ppo:
-  n_steps: 512
-  batch_size: 1024
+  n_steps: 256
+  batch_size: 2048
   n_epochs: 10
-  learning_rate: 0.0003
+  learning_rate: 0.001
   lr_schedule: linear
+  # El temblor con el que explora baja hasta casi nada: temblando no se conduce al límite.
+  log_std_end: -2.3
 
-checkpoint_every: 20000
-eval_every: 100000
+checkpoint_every: 200000
+eval_every: 250000
 eval_laps: 3
-
-# Si cuesta aprender, un currículo: primero circuitos anchos y suaves.
-# curriculum:
-#   - {from_steps: 0, track_width: [14, 16], track_curviness: [0.0, 0.3]}
-#   - {from_steps: 500000, track_width: [10, 14], track_curviness: [0.2, 0.8]}
+# El mejor modelo se elige en los de exhibición, que tienen las horquillas más cerradas, y en
+# treinta al azar. Los 20 de evaluación quedan para `kartlab evaluate`.
+eval_tracks: [harbor, canyon, plateau,
+              "800000", "800037", "800074", "800111", "800148", "800185", "800222",
+              "800259", "800296", "800333", "800370", "800407", "800444", "800481",
+              "800518", "800555", "800592", "800629", "800666", "800703", "800740",
+              "800777", "800814", "800851", "800888", "800925", "800962", "800999",
+              "801036", "801073"]

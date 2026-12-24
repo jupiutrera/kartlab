@@ -253,7 +253,7 @@ fn the_environment_gives_the_same_observations_and_rewards() {
         };
         check(&mut env, 0);
         for (k, action) in rows(&case["actions"]).iter().enumerate() {
-            let result = env.step([action[0] as f32, action[1] as f32]);
+            let result = env.step(&[action[0] as f32, action[1] as f32]);
             let got = [
                 result.reward,
                 f64::from(u8::from(result.terminated)),

@@ -119,6 +119,33 @@ fn a_racer_starts_on_the_line_and_can_be_put_anywhere() {
 }
 
 #[test]
+fn in_slow_motion_a_kart_drives_the_same_line_in_more_time() {
+    let start = Start {
+        speed: 20.0,
+        ..Start::default()
+    };
+    let drive = |pace: f64, steps: usize| {
+        let mut racer = Racer::new(harbor(), start);
+        racer.pace = pace;
+        let mut drift = DriftState {
+            hold: true,
+            ..DriftState::default()
+        };
+        for _ in 0..steps {
+            racer.step_drifting(0.4, 1.0, &mut drift);
+        }
+        assert!(drift.active);
+        (racer.kart, racer.time)
+    };
+    let (usual, time) = drive(1.0, 60);
+    let (slow, longer) = drive(0.5, 120);
+    assert!((longer - 2.0 * time).abs() < 1e-9);
+    let apart = (usual.x - slow.x).hypot(usual.y - slow.y);
+    assert!(apart < 0.5, "{apart} m apart");
+    assert!((usual.heading - slow.heading).abs() < 0.05);
+}
+
+#[test]
 fn an_unseen_wall_keeps_the_kart_near_the_track_and_laps_have_their_times() {
     let track = harbor();
     let mut racer = racer_at(&track, 0.0, 0.0);

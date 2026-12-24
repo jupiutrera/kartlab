@@ -1,12 +1,15 @@
 //! A policy at the wheel.
 
+use std::sync::Arc;
+
 use kart_core::contact::{Body, PairState, resolve};
 use kart_core::env::EnvConfig;
 use kart_core::kart::{DT, KartParams};
 use kart_core::race::{Racer, Start};
 use kart_core::rng::Rng;
+use kart_core::track::Track;
 use kart_train::evaluate::{eval_tracks, evaluate};
-use kart_train::policy::Policy;
+use kart_train::policy::{Policy, SavedPolicy};
 use kartlab::play::drivers::{Event, PolicyDriver, Version, format_steps};
 use kartlab::play::standings::grid_slot;
 
@@ -42,7 +45,7 @@ fn it_drives_exactly_like_the_evaluator() {
 #[test]
 fn a_model_for_another_environment_is_refused() {
     let mut saved = super::fixed_policy(0.0, 0.0);
-    saved.policy = Policy::new(9, &[], 0.0, &mut Rng::new(0));
+    saved.policy = Policy::new(9, 2, &[], 0.0, &mut Rng::new(0));
     let refused = PolicyDriver::new(Version::new(saved), harbor(), &EnvConfig::default());
     assert!(refused.err().unwrap().contains("observaciones"));
 }
@@ -161,6 +164,84 @@ fn the_speed_limiter_holds_the_cap_with_the_pedal_down() {
         speed <= cap + 0.5 && speed > cap - 3.0,
         "{speed} with a cap of {cap}"
     );
+}
+
+/// A driver trained with the drift button that turns to the left with it always down, on an
+/// asphalt esplanade so that it never leaves the road.
+fn drifter(button: f32) -> PolicyDriver {
+    let mut policy = Policy::new(22, 3, &[], 0.0, &mut Rng::new(0));
+    policy.actor.params.fill(0.0);
+    let end = policy.actor.params.len();
+    policy.actor.params[end - 3..].copy_from_slice(&[0.6, 1.0, button]);
+    let version = Version::new(SavedPolicy {
+        steps: 0,
+        policy,
+        reward_scale: None,
+    });
+    let circle = (0..360)
+        .map(|i| f64::from(i).to_radians())
+        .map(|angle| [60.0 * angle.cos(), 60.0 * angle.sin()])
+        .collect();
+    let track = Arc::new(Track::new(circle, 100.0, "esplanade", 8.0));
+    let config = EnvConfig {
+        drift: true,
+        ..EnvConfig::default()
+    };
+    let mut driver = PolicyDriver::new(version, track, &config).unwrap();
+    // Fast enough to drift from the start.
+    driver.env.racer.kart.vy = 20.0;
+    driver
+}
+
+#[test]
+fn a_driver_with_the_button_drifts_and_it_shows() {
+    let mut driver = drifter(1.0);
+    for _ in 0..90 {
+        driver.step();
+    }
+    let drift = driver.drift().copied().unwrap();
+    assert!(drift.active && drift.charge() > 0.3, "{drift:?}");
+    assert_eq!(driver.visual().drift, Some(drift));
+    assert_eq!(driver.brain().drift, Some(&drift));
+    assert_eq!(driver.last_obs.len(), 22);
+    // Back on the road the button is up and nothing is left of the drift.
+    driver.restart_here();
+    let drift = driver.drift().unwrap();
+    assert!(!drift.hold && !drift.active && !drift.pushing());
+    // Without the button there is no drift to show.
+    assert!(still().drift().is_none() && still().visual().drift.is_none());
+}
+
+#[test]
+fn a_driver_that_practised_elsewhere_drives_on_the_track_it_is_given() {
+    let version = Version::load(&golden("policy.json")).unwrap();
+    let config = EnvConfig {
+        practice: 1.0,
+        ..EnvConfig::default()
+    };
+    let track = harbor();
+    let driver = PolicyDriver::new(version, track.clone(), &config).unwrap();
+    assert!(Arc::ptr_eq(&driver.racer().track, &track));
+}
+
+/// The easy levels of the races: the same decisions at the same places, only later.
+#[test]
+fn in_slow_motion_a_driver_decides_at_the_same_places() {
+    let drive = |pace: f64, steps: usize| {
+        let mut driver = drifter(1.0);
+        driver.env.racer.pace = pace;
+        driver.set_tracking(true);
+        for _ in 0..steps {
+            driver.step();
+        }
+        assert!(driver.env.drift.active);
+        (driver.racer().progress.distance, driver.values.len())
+    };
+    let (usual, decisions) = drive(1.0, 120);
+    let (slow, as_many) = drive(0.8, 150);
+    assert_eq!(decisions, 30);
+    assert_eq!(as_many, decisions);
+    assert!((usual - slow).abs() < 0.5, "{usual} m and {slow} m");
 }
 
 #[test]

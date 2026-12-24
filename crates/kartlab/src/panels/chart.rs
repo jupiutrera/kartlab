@@ -177,10 +177,11 @@ impl RewardChart {
                 }
                 let px = pixel(position, y0).0;
                 ui::vline(canvas, px, frame.bottom() - 3, 2, ui::STONE_LIGHT);
-                Text::new(&format_steps(tick))
-                    .ink(ui::STONE_LIGHT)
-                    .center()
-                    .draw(canvas, px, frame.bottom() + 2);
+                let label = format_steps(tick).replace(",0", "");
+                let label = Text::new(&label).ink(ui::STONE_LIGHT).center();
+                // The last tick may be on the very edge, and its label must not leave the panel.
+                let middle = px.min(whole.right() - 2 - label.width() / 2);
+                label.draw(canvas, middle, frame.bottom() + 2);
             }
         }
         let curve: Vec<draw::Point> = points

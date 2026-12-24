@@ -268,7 +268,7 @@ fn tiny_run(folder: &Folder, name: &str) -> RunPaths {
     fs::create_dir_all(run.checkpoints()).unwrap();
     let saved = SavedPolicy {
         steps: 0,
-        policy: Policy::new(18, &[], 0.0, &mut Rng::new(0)),
+        policy: Policy::new(18, 2, &[], 0.0, &mut Rng::new(0)),
         reward_scale: None,
     };
     saved.save(&run.checkpoint(0)).unwrap();

@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use kart_core::contact::RESTART_GRACE;
+use kart_core::drift::DriftState;
 use kart_core::env::{EnvConfig, KartEnv};
 use kart_core::kart::DT;
 use kart_core::race::{Racer, Start};
@@ -113,7 +114,8 @@ pub struct PolicyDriver {
     throttle: f64,
     action: [f64; 2],
     repeat: usize,
-    phase: usize,
+    /// Physics steps, in the time of its kart, until the next decision.
+    until_next: f64,
     steps: u64,
     contact_left: f64,
     /// Time the timers have waited in this episode of bumps (s).
@@ -126,13 +128,7 @@ pub struct PolicyDriver {
 impl PolicyDriver {
     /// On the start line of `track`. `config` is the environment the policy trained in.
     pub fn new(version: Version, track: Arc<Track>, config: &EnvConfig) -> Result<Self, String> {
-        let expected = version.policy.policy.observations();
-        if expected != config.observation_len() {
-            return Err(format!(
-                "el modelo espera {expected} observaciones y el entorno da {}",
-                config.observation_len()
-            ));
-        }
+        version.policy.policy.check(config)?;
         let config = EnvConfig {
             random_start: false,
             terminate_off_track: false,
@@ -161,7 +157,7 @@ impl PolicyDriver {
             acts: Activations::default(),
             throttle: 0.0,
             action: [0.0; 2],
-            phase: 0,
+            until_next: 0.0,
             steps: 0,
             contact_left: 0.0,
             frozen_for: 0.0,
@@ -173,6 +169,11 @@ impl PolicyDriver {
 
     pub fn racer(&self) -> &Racer {
         &self.env.racer
+    }
+
+    /// Its drift, if it was trained with the drift button.
+    pub fn drift(&self) -> Option<&DriftState> {
+        self.env.config.drift.then_some(&self.env.drift)
     }
 
     pub fn throttle(&self) -> f64 {
@@ -250,8 +251,9 @@ impl PolicyDriver {
 
     /// What every restart drops.
     fn forget(&mut self) {
-        self.action = self.env.hold_action([0.0; 2]);
-        self.phase = 0;
+        self.action = [0.0; 2];
+        self.env.release();
+        self.until_next = 0.0;
         self.off_since = None;
         self.contact_left = 0.0;
         self.frozen_for = 0.0;
@@ -262,10 +264,11 @@ impl PolicyDriver {
 
     /// Advance one physics step.
     pub fn step(&mut self) -> Option<Event> {
-        if self.phase == 0 {
+        if self.until_next <= 0.0 {
             self.decide();
+            self.until_next += self.repeat as f64;
         }
-        self.phase = (self.phase + 1) % self.repeat;
+        self.until_next -= self.env.racer.pace;
         let laps = self.env.racer.laps();
         let [steer, mut throttle] = self.action;
         if let Some(cap) = self.speed_cap
@@ -277,8 +280,8 @@ impl PolicyDriver {
             throttle = throttle.min(room.clamp(0.0, 1.0));
         }
         self.throttle = throttle;
+        self.env.advance(steer, throttle);
         let racer = &mut self.env.racer;
-        racer.step(steer, throttle);
         self.steps += 1;
         if self.steps.is_multiple_of(6) {
             self.trail.truncate(TRAIL_LENGTH - 1);
@@ -335,6 +338,7 @@ impl PolicyDriver {
             ramp: self.ramp,
             on_grass: racer.on_grass(),
             throttle: self.throttle,
+            drift: self.drift().copied(),
             trail: self.trail.clone(),
             ground: racer.level_z(),
             ..KartVisual::default()
@@ -346,6 +350,7 @@ impl PolicyDriver {
         BrainData {
             observation: (!self.last_obs.is_empty()).then_some(self.last_obs.as_slice()),
             action: (self.action[0], self.action[1]),
+            drift: self.drift(),
             values: Some(&self.values),
             samples: self.value_samples(),
             looks_at: self.looks_at,
@@ -363,6 +368,7 @@ impl PolicyDriver {
             .policy
             .policy
             .act(&self.last_obs, &mut self.acts);
+        self.action = self.env.hold_action(action);
         if self.tracking {
             let value = self.version.value(&self.last_obs, &mut self.acts);
             if self.values.len() == self.value_samples() {
@@ -372,6 +378,5 @@ impl PolicyDriver {
             let policy = &self.version.policy.policy;
             self.looks_at = Some(looks_at(policy, &self.last_obs, rays, &mut self.acts));
         }
-        self.action = self.env.hold_action(action);
     }
 }

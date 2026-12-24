@@ -9,11 +9,14 @@
 //! - Action (VOL, ACE, FRE): steering, throttle and brake, as held by the driver.
 //! - Value: V(s) at every decision over the last seconds.
 //! - Observation: the other numbers the network receives (speed, heading error, slip, wheel).
+//!   If it has the drift button, the turbo it has earned (DER) instead of the wheel, which VOL
+//!   already tells.
 //! - The ray that moves the wheel the most is white (MIRA), and those that sabotage blinds are
 //!   grey.
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
+use kart_core::drift::DriftState;
 use kart_render::draw::{self, Point};
 use kart_render::font::LINE;
 use kart_render::hud::Hud;
@@ -69,6 +72,8 @@ pub struct BrainData<'a> {
     pub observation: Option<&'a [f32]>,
     /// Steering and throttle held (negative throttle is the brake).
     pub action: (f64, f64),
+    /// Its drift, if it has the button.
+    pub drift: Option<&'a DriftState>,
     /// V(s) at the last decisions, the oldest first; `None` if the policy cannot tell.
     pub values: Option<&'a [f64]>,
     /// How many values a full history holds (the width of the chart).
@@ -228,7 +233,7 @@ impl BrainPanel {
         self.draw_fan(target, at, &observation[..rays], data);
         draw_actions(target, at, data.action);
         self.draw_value(target, at, data);
-        draw_observation(target, at, &observation[rays..]);
+        draw_observation(target, at, &observation[rays..], data.drift);
     }
 
     fn draw_fan(&self, target: &mut Surface, (ox, oy): (i32, i32), rays: &[f32], data: &BrainData) {
@@ -411,24 +416,33 @@ fn draw_actions(target: &mut Surface, (ox, oy): (i32, i32), (steer, throttle): (
 
 /// `numbers` is the observation after the rays: speed, sine and cosine of the heading error, and
 /// in the larger one also the wheel and the slip.
-fn draw_observation(target: &mut Surface, (ox, oy): (i32, i32), numbers: &[f32]) {
+fn draw_observation(
+    target: &mut Surface,
+    (ox, oy): (i32, i32),
+    numbers: &[f32],
+    drift: Option<&DriftState>,
+) {
     let error = f64::from(numbers[1])
         .atan2(f64::from(numbers[2]))
         .to_degrees();
     let mut entries = vec![
-        ("VEL", decimal(f64::from(numbers[0]))),
-        ("RUM", angle(error)),
+        ("VEL", decimal(f64::from(numbers[0])), ui::TEXT),
+        ("RUM", angle(error), ui::TEXT),
     ];
     if numbers.len() >= 7 {
-        entries.push(("LAT", signed(f64::from(numbers[6]))));
-        entries.push(("RUE", signed(f64::from(numbers[5]))));
+        entries.push(("LAT", signed(f64::from(numbers[6])), ui::TEXT));
+        entries.push(match drift {
+            Some(drift) if drift.active => ("DER", decimal(drift.charge()), ui::YELLOW),
+            Some(_) => ("DER", decimal(0.0), ui::STONE_LIGHT),
+            None => ("RUE", signed(f64::from(numbers[5])), ui::TEXT),
+        });
     }
-    for (k, (name, shown)) in entries.iter().enumerate() {
+    for (k, (name, shown, ink)) in entries.iter().enumerate() {
         let (column, row) = (k as i32 % 2, k as i32 / 2);
         let x = ox + PAD + column * (CELL_W + 4);
         let y = oy + Y_CELLS + row * ROW;
         // Further left in the second column: with an arrow the figure is as wide as it gets.
         ui::text(target, name, x + 1 - 2 * column, y + 1, ui::STONE_LIGHT);
-        right_text(target, shown, x + CELL_W - 2, y + 1, ui::TEXT);
+        right_text(target, shown, x + CELL_W - 2, y + 1, *ink);
     }
 }

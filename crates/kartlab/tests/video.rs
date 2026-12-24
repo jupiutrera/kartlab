@@ -48,7 +48,7 @@ fn tiny_run(folder: &Folder) -> RunPaths {
     fs::create_dir_all(run.checkpoints()).unwrap();
     fs::write(run.config(), "name: video\nenv:\n  track: harbor\n").unwrap();
     for (steps, throttle) in [(0, 0.4), (512, 0.9)] {
-        let mut policy = Policy::new(18, &[], 0.0, &mut Rng::new(0));
+        let mut policy = Policy::new(18, 2, &[], 0.0, &mut Rng::new(0));
         for network in [&mut policy.actor, &mut policy.critic] {
             network.params.fill(0.0);
         }

@@ -6,6 +6,7 @@ use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use kart_core::drift::DriftState;
 use kart_core::track::Track;
 use kart_core::tracksets::resolve_track;
 use kart_render::bigtext::{self, AMBER, GOLD, GREEN};
@@ -390,6 +391,7 @@ fn data<'a>(
     BrainData {
         observation,
         action,
+        drift: None,
         values,
         samples: 150,
         looks_at: None,
@@ -450,6 +452,46 @@ fn brain_frame(panel: &mut BrainPanel, at: (i32, i32), what: &BrainData, times: 
         panel.draw(&mut canvas, None, at, what);
     }
     canvas
+}
+
+/// The turbo earned takes the place of the wheel, and it is yellow while the kart drifts.
+#[test]
+fn the_panel_shows_the_drift_of_a_kart_that_has_the_button() {
+    let sample = Sample::new(11);
+    let observation = sample.observation();
+    let plain = data(Some(&observation), (0.3, 0.6), Some(&[1.0, 2.0]));
+    let sliding = DriftState {
+        active: true,
+        direction: 1.0,
+        time: 1.3,
+        ..DriftState::default()
+    };
+    let resting = DriftState::default();
+    let mut pictures = Vec::new();
+    for (name, drift) in [
+        ("none", None),
+        ("resting", Some(&resting)),
+        ("sliding", Some(&sliding)),
+    ] {
+        let what = BrainData { drift, ..plain };
+        let canvas = brain_frame(&mut BrainPanel::default(), (3, 20), &what, 1);
+        assert!(palette_only(&canvas));
+        let yellow = |canvas: &Surface| {
+            let (width, height) = BrainPanel::default().size();
+            let row = 20 + height - 10;
+            (row..row + 8)
+                .flat_map(|y| (3 + width / 2..3 + width).map(move |x| (x, y)))
+                .filter(|&(x, y)| canvas.get(x, y) == rgb(ui::YELLOW))
+                .count()
+        };
+        assert_eq!(yellow(&canvas) > 0, name == "sliding", "{name}");
+        let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
+        std::fs::create_dir_all(&folder).unwrap();
+        let picture = folder.join(format!("brain_drift_{name}.png"));
+        canvas.magnified(4).save_png(&picture).unwrap();
+        pictures.push(canvas.pixels);
+    }
+    assert!(pictures[0] != pictures[1] && pictures[1] != pictures[2]);
 }
 
 #[test]
@@ -579,6 +621,27 @@ fn reward_chart_matches_the_reference() {
     add(&holes, Some(4000), (60, 40), true);
     add(&[row(0.0, -0.3), row(1.0, -0.2)], Some(0), (88, 40), true);
     assert_strip(&frames, "chart.png");
+}
+
+/// A long training has a tick at ten million, close to the right edge of the panel.
+#[test]
+fn the_labels_of_the_reward_chart_do_not_touch_its_edge() {
+    let edge_of = |last: f64| {
+        let mut canvas = frame();
+        let chart = RewardChart {
+            size: (88, 54),
+            log_x: true,
+        };
+        let rows = [row(8192.0, -40.0), row(last, 150.0)];
+        chart.draw(&mut canvas, (7, 5), &rows, None);
+        (5..5 + 54)
+            .map(|y| canvas.get(7 + 88 - 1, y))
+            .collect::<Vec<_>>()
+    };
+    let clean = edge_of(900_000.0);
+    for last in [1_000_000.0, 10_000_000.0, 10_500_000.0, 12_000_000.0] {
+        assert_eq!(edge_of(last), clean, "{last}");
+    }
 }
 
 fn entries() -> Vec<MenuEntry> {

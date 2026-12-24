@@ -18,18 +18,18 @@ cargo run --release
 
 The first time it takes a minute or two to compile. On Windows you can also open `Jugar.bat`.
 
-Driving and editing tracks work right away. To watch the AI or race against it, train it first: in the menu, «Entrenar a la IA» and `random-tracks`. It takes less than a minute.
+Driving and editing tracks work right away. To watch the AI or race against it, train it first: in the menu, «Entrenar a la IA» and `random-tracks`. It takes about three minutes.
 
 ### A ten-minute tour
 
-1. **Teach it a track.** «Entrenar a la IA» → «Aprender un circuito». The map shows how far each attempt gets, until it completes the lap.
+1. **Teach it a track.** «Entrenar a la IA» → «Aprender un circuito». The map shows how far each attempt gets, until it completes the lap, with its drifts in orange. It takes a little over a minute.
 2. **Race against its ghost.** «Contrarreloj» on that same track: its best lap sets the gold medal.
 3. **Mess with its senses.** «Ver a la IA», open the brain panel with B and press 4: it goes blind on the left.
 4. **Let the swarm loose.** «Progresión» and J: 200 karts of four versions leave at once.
 
 ## Principles
 
-- **The AI does not see the screen.** It gets 18 numbers: 11 distances to the edges of the track, its speed, its heading and little else. The drawing is a separate layer that only reads the state of the simulation, and it does not run while training.
+- **The AI does not see the screen.** It gets 22 numbers: 11 distances to the edges of the track, its speed, its heading, how the drift is going and little else. The drawing is a separate layer that only reads the state of the simulation, and it does not run while training.
 - **CPU only.** No CUDA, OpenGL or shaders. It is meant for a modest laptop.
 - **All original.** Graphics, lettering, tracks and sound come out of the code. The only outside piece is the colour palette, listed in [docs/assets.md](docs/assets.md) (in Spanish).
 
@@ -71,7 +71,7 @@ If the AI knows the track, its ghost races beside you and its best lap sets the 
 
 ![Drift with sparks](docs/img/derrape.png)
 
-Above 36 km/h, steering and off the grass, hold **Shift**: the kart slides and turns tighter. Steer in to close the drift and counter-steer to open it. Letting go gives a turbo in proportion to the time drifted, up to 2.4 s. Touching the grass loses it. The AI does not drift.
+Above 36 km/h, steering and off the grass, hold **Shift**: the kart slides and turns tighter. Steer in to close the drift and counter-steer to open it. Letting go gives a turbo in proportion to the time drifted, up to 2.4 s. Touching the grass loses it. The AI has the same button and learns to use it on its own: long drifts in the corners and short ones, one after another, on the straights.
 
 ## The AI
 
@@ -83,7 +83,7 @@ Above 36 km/h, steering and off the grass, hold **Shift**: the kart slides and t
 cargo run --release -- learn tracks/ejemplo.json
 ```
 
-It trains from scratch on that track and draws each attempt as it is saved: red at first, white at the end, and an X where it left the road. It is also in the menu and in the editor (F6). What it learns is kept in `pilots/`. In the time trial your rival is the faster of this specialist and the usual AI; in the races, the specialist comes in when the usual one does not know the track. Tracks with crossings and the evaluation ones are not allowed.
+It learns from scratch, in a little over a minute. First it practises on random tracks, because an AI that only sees one never learns to drift, and then it concentrates on yours. Each attempt on your track is drawn as it is saved: red at first, white at the end, and an X where it left the road. The best lap shows its drifts in orange. It is also in the menu and in the editor (F6). What it learns is kept in `pilots/`. In the time trial your rival is the faster of this specialist and the usual AI; in the races, the specialist comes in when the usual one does not know the track. Tracks with crossings and the evaluation ones are not allowed.
 
 ### Train it for any track
 
@@ -93,15 +93,15 @@ cargo run --release -- live                               # watch it while it tr
 cargo run --release -- evaluate                           # 3 laps on the 20 evaluation tracks
 ```
 
-1.5 million steps take about 20 seconds on a laptop with an i5-1135G7. On average, the best model of each training completes three laps without leaving the road on 96% of the 20 evaluation tracks, which it never sees while training. It depends on the seed: between 90% and 100% over the 20 tried. The data are in [docs/experimentos.md](docs/experimentos.md) (in Spanish).
+It is 12 million steps: 2 minutes and 45 seconds on a laptop with an i5-1135G7. The resulting model completes three laps without leaving the road on all 20 evaluation tracks, which it never sees while training, and spends 90% of the time drifting. Three other seeds got 20, 20 and 19 out of 20. A lap takes it 36.2 s; the previous AI, which did not drift, took 37.9 s. The data are in [docs/experimentos.md](docs/experimentos.md) (in Spanish).
 
 Each training creates `runs/<date>_<name>/` with the configuration, the commit, the versions saved along the way, the metrics as CSV and the best model. It runs at low priority, so you can play meanwhile.
 
 The algorithm is PPO, written in this project (`crates/kart-train`):
 
-- **What it gets:** 11 distance rays in a 180° fan, speed, angle to the track, its last action, the actual position of the wheel and the sideways speed.
-- **What it decides:** steering and throttle or brake, about 15 times per second.
-- **What it is rewarded for:** the metres driven along the track (going back takes them away) and completed laps. It loses a little for jerky steering and more for leaving the road, which ends the attempt.
+- **What it gets:** 11 distance rays in a 180° fan, speed, angle to the track, its last action, the actual position of the wheel, the sideways speed and the state of the drift and the turbo.
+- **What it decides:** steering, throttle or brake and the drift button, about 15 times per second.
+- **What it is rewarded for:** the metres driven along the track (going back takes them away), less those it would drive in that time at 50 km/h: going slowly does not pay. It loses a little for jerky steering and more for leaving the road, which ends the attempt.
 
 ### Watch it drive
 
@@ -137,7 +137,7 @@ cargo run --release -- viewer --mode race --track canyon  # straight to a race o
 
 ![Brain panel with the AI blind on the left](docs/img/sabotaje.png)
 
-It shows what the network gets and decides at each moment: the 11 rays, the wheel, the throttle, the brake and **V(s)**, the reward it expects from there on, over the last 10 seconds. The ray that moves the wheel the most is white, with the label «Mira» (looks at). When you sabotage it, the blinded rays turn grey and you can see V(s) fall.
+It shows what the network gets and decides at each moment: the 11 rays, the wheel, the throttle, the brake and **V(s)**, the reward it expects from there on, over the last 10 seconds. The ray that moves the wheel the most is white, with the label «Mira» (looks at). At the bottom, DER is the turbo earned so far in the drift. When you sabotage it, the blinded rays turn grey and you can see V(s) fall.
 
 ### Swarm
 

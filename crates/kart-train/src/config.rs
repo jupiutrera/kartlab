@@ -34,6 +34,20 @@ pub struct PpoParams {
     /// Neurons of each hidden layer, in both networks.
     pub net_arch: Vec<usize>,
     pub log_std_init: f32,
+    /// The noise of the wheel and the pedal is kept below a line that goes from `log_std_init`
+    /// to this at the end: a kart that trembles cannot drive on the limit.
+    pub log_std_end: Option<f32>,
+    /// The noise of the drift button, which stays the same from the beginning to the end.
+    /// Until this step neither the learning rate nor the noise start to fall: a short training
+    /// needs the time to find out that a drift is worth it.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub settle_from: u64,
+    pub button_log_std: f32,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref)] // what serde asks for
+fn is_zero(steps: &u64) -> bool {
+    *steps == 0
 }
 
 impl Default for PpoParams {
@@ -52,11 +66,15 @@ impl Default for PpoParams {
             max_grad_norm: 0.5,
             net_arch: vec![64, 64],
             log_std_init: -0.5,
+            log_std_end: None,
+            settle_from: 0,
+            button_log_std: -0.7,
         }
     }
 }
 
-/// From `from_steps` on, new random tracks use these ranges (`None` keeps the current).
+/// From `from_steps` on, new random tracks use these ranges, and this share of the attempts is
+/// on one of them (`None` keeps the current).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CurriculumStage {
@@ -67,6 +85,8 @@ pub struct CurriculumStage {
     pub track_width: Option<(f64, f64)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub track_curviness: Option<(f64, f64)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub practice: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

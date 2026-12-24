@@ -64,6 +64,7 @@ pub struct Swarm {
     config: EnvConfig,
     steps: u32,
     seen: Vec<f32>,
+    explored: Vec<f32>,
     acts: Activations,
 }
 
@@ -103,13 +104,7 @@ impl Swarm {
         let mut karts = Vec::with_capacity(versions.len() * PER_GROUP);
         for number in 0..PER_GROUP {
             for (group, version) in versions.iter().enumerate() {
-                let expected = version.policy.policy.observations();
-                if expected != config.observation_len() {
-                    return Err(format!(
-                        "el modelo espera {expected} observaciones y el entorno da {}",
-                        config.observation_len()
-                    ));
-                }
+                version.policy.policy.check(&config)?;
                 karts.push(SwarmKart {
                     group,
                     fate: Fate::Waiting,
@@ -123,6 +118,7 @@ impl Swarm {
         }
         Ok(Self {
             seen: vec![0.0; config.observation_len()],
+            explored: Vec::new(),
             acts: Activations::default(),
             versions,
             karts,
@@ -170,14 +166,16 @@ impl Swarm {
                 let policy = &self.versions[kart.group].policy.policy;
                 kart.env.observe(&mut self.seen);
                 let mean = policy.act(&self.seen, &mut self.acts);
-                let explored = std::array::from_fn(|k| {
-                    mean[k] + policy.log_std[k].exp() * kart.rng.normal() as f32
-                });
-                kart.action = kart.env.hold_action(explored);
+                self.explored.clear();
+                for (mean, log_std) in mean.iter().zip(&policy.log_std) {
+                    let noise = kart.rng.normal() as f32;
+                    self.explored.push(mean + log_std.exp() * noise);
+                }
+                kart.action = kart.env.hold_action(&self.explored);
             }
             kart.phase = (kart.phase + 1) % self.config.action_repeat;
-            let racer = &mut kart.env.racer;
-            racer.step(kart.action[0], kart.action[1]);
+            kart.env.advance(kart.action[0], kart.action[1]);
+            let racer = &kart.env.racer;
             if racer.progress.distance > kart.best.0 + self.config.stuck_progress {
                 kart.best = (racer.progress.distance, racer.time);
             }

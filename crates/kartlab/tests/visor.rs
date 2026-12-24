@@ -322,6 +322,20 @@ fn the_version_asked_for_is_the_closest_one() {
     assert_eq!(viewer.chosen(), 1);
 }
 
+/// The last version may be a worse one: the best is the first to be seen.
+#[test]
+fn watching_begins_with_the_best_version_if_it_is_among_them() {
+    let run = run("best");
+    let last = VERSIONS.len() - 1;
+    for (best, chosen) in [(VERSIONS[1], 1), (VERSIONS[1] + 1, last)] {
+        let mut model = policy();
+        model.steps = best;
+        model.save(&run.paths.best_model()).unwrap();
+        let viewer = Viewer::open(options(&run, Some(Mode::Watch)));
+        assert_eq!(viewer.chosen(), chosen, "{best}");
+    }
+}
+
 #[test]
 fn a_version_that_cannot_be_read_is_skipped_with_a_notice() {
     let run = run("broken");
@@ -650,7 +664,7 @@ fn every_circuit_has_its_rival() {
     let usual = run("rivals");
     let untrained = SavedPolicy {
         steps: 0,
-        policy: Policy::new(18, &[], 0.0, &mut Rng::new(0)),
+        policy: Policy::new(18, 2, &[], 0.0, &mut Rng::new(0)),
         reward_scale: None,
     };
     untrained.save(&usual.paths.best_model()).unwrap();

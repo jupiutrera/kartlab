@@ -57,7 +57,7 @@ fn steps_per_second(
     let start = Instant::now();
     for _ in 0..steps {
         let action = act(&env);
-        let result = env.step(action);
+        let result = env.step(&action);
         if result.terminated || result.truncated {
             env.reset(None)?;
         }
