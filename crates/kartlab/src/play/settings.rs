@@ -67,6 +67,8 @@ pub struct Settings {
     /// `auto`: each mode picks its own camera.
     pub camera: String,
     pub tempo: Tempo,
+    /// A blow shakes the camera.
+    pub shake: bool,
     /// `harbor`, `file:tracks/x.json`, `random`, `eval:7`...
     pub last_track: String,
     /// Folder name of the run the AI modes use (empty: the latest).
@@ -92,6 +94,7 @@ impl Default for Settings {
             light: Variant::Day,
             camera: "auto".into(),
             tempo: Tempo::default(),
+            shake: true,
             last_track: DEFAULT_TRACK.into(),
             last_run: String::new(),
             kart_ramp: 0,
@@ -156,6 +159,7 @@ impl Settings {
                     .and_then(Tempo::from_key)
                     .unwrap_or(self.tempo);
             }
+            "shake" => self.shake = flag.unwrap_or(self.shake),
             "last_track" => {
                 if let Some(name) = name {
                     self.last_track = name.into();
@@ -200,7 +204,7 @@ impl Settings {
     }
 
     pub fn to_json(&self) -> String {
-        let known: [(&str, Value); 14] = [
+        let known: [(&str, Value); 15] = [
             ("scale", self.scale.map_or("auto".into(), Value::from)),
             ("fullscreen", self.fullscreen.into()),
             ("light", self.light.key().into()),
@@ -215,6 +219,7 @@ impl Settings {
             ("sound", self.sound.into()),
             ("sound_volume", self.sound_volume.into()),
             ("tempo", self.tempo.key().into()),
+            ("shake", self.shake.into()),
         ];
         let unknown = self.unknown.iter().map(|(k, v)| (k.as_str(), v.clone()));
         let lines: Vec<String> = known

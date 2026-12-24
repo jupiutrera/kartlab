@@ -14,7 +14,8 @@ use crate::panels::overlays::{Standing, standings};
 use crate::panels::racehud::{self, Results};
 use crate::play::drivers::PolicyDriver;
 use crate::play::session::COUNTDOWN_FRAMES;
-use crate::play::standings::{Controls, HumanRace, classify};
+use crate::play::standings::{HumanRace, classify};
+use crate::screens::drive::wall_side;
 use crate::sound::{self, Contact, Cue, Ride};
 
 /// A bump at this speed (m/s) is as loud as they get.
@@ -32,23 +33,25 @@ pub struct Versus {
 
 impl Versus {
     /// One step of the race, and what is heard of it.
-    fn advance(&mut self, input: Controls, cues: &mut Vec<Cue>) {
+    fn advance(&mut self, shared: &mut Shared) {
+        let (input, cues, game) = (shared.controls, &mut shared.cues, &mut shared.game);
         let Some(race) = &mut self.race else {
             return;
         };
         cues.extend(sound::countdown(race.frame, COUNTDOWN_FRAMES));
-        let (laps, pushes) = (race.me().laps_done(), race.drift.push_id);
-        let charge = race.drift.charge();
+        let (laps, sweep) = (race.me().laps_done(), race.drift);
         race.step(input);
         let step = u64::from(race.steps);
-        if race.drift.push_id != pushes {
-            cues.push(Cue::Boost(charge as f32));
-        }
+        cues.extend(sound::sweep_cue(&sweep, &race.drift));
         if race.human.wall_hit && self.wall.is_blow(step) {
-            cues.push(Cue::Wall(sound::speed_of(&race.human)));
+            let force = sound::speed_of(&race.human);
+            cues.push(Cue::Wall(force));
+            game.blow(wall_side(&race.human), f64::from(force));
         }
-        if let Some(speed) = race.struck.filter(|_| self.kart.is_blow(step)) {
-            cues.push(Cue::Bump((speed / HARD_BUMP).min(1.0) as f32));
+        if let Some(strike) = race.struck.filter(|_| self.kart.is_blow(step)) {
+            let force = (strike.speed / HARD_BUMP).min(1.0);
+            cues.push(Cue::Bump(force as f32));
+            game.blow((strike.x, strike.y, race.human.level_z()), force);
         }
         let (me, all) = (race.me(), race.options.laps);
         if me.laps_done() > laps && laps < all {
@@ -84,7 +87,7 @@ impl Scene for Versus {
     }
 
     fn step(&mut self, shared: &mut Shared) -> bool {
-        self.advance(shared.controls, &mut shared.cues);
+        self.advance(shared);
         false
     }
 

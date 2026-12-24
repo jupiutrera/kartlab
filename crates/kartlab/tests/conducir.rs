@@ -22,12 +22,14 @@ use kart_render::camera::CameraKind;
 use kart_render::font::wrap_clip;
 use kart_render::palette::{Variant, rgb};
 use kart_render::rect::Rect;
+use kart_render::sparks::level_ink;
 use kart_render::surface::Surface;
 use kart_train::run::RunPaths;
 use kartlab::app::{Activity, Context, Event, Key, Stage};
 use kartlab::play::session::{COUNTDOWN_FRAMES, State};
 use kartlab::screens::drive::{DriveOptions, DriveScreen};
 use kartlab::screens::live::{LiveOptions, LiveScreen, place_label};
+use kartlab::sound::Cue;
 
 // -- harness ------------------------------------------------------------------------------------
 
@@ -384,6 +386,45 @@ fn shift_drifts_in_both_views_and_the_autopilot_never_does() {
     s.hold(&[Key::Shift, Key::Left]);
     s.frames(200);
     assert!(!s.get().drift().active && s.get().drift().push_id == 0);
+}
+
+#[test]
+fn a_drift_is_heard_and_its_push_colours_the_speed() {
+    let folder = Folder::new();
+    let mut s = harbor_drive(&folder, |_| {});
+    s.hold(&[Key::Up]);
+    s.frames(150);
+    s.hold(&[Key::Up, Key::Left, Key::Shift]);
+    s.frames(60);
+    let coloured = |s: &Session<DriveScreen>| {
+        let corner = (158..177).flat_map(|y| (245..317).map(move |x| (x, y)));
+        let cyan = rgb(level_ink(1));
+        corner
+            .filter(|&(x, y)| s.stage.canvas.get(x, y) == cyan)
+            .count()
+    };
+    assert_eq!(coloured(&s), 0);
+    s.hold(&[Key::Up]);
+    s.frames(3);
+    assert!(coloured(&s) > 20, "{}", coloured(&s));
+    assert!(matches!(
+        s.stage.ctx.sound.heard[..],
+        [Cue::Charge(1), Cue::Boost(_)]
+    ));
+    s.frames(120);
+    assert_eq!(coloured(&s), 0, "the push is over");
+}
+
+#[test]
+fn a_drift_that_ends_on_the_grass_is_heard_as_lost() {
+    let folder = Folder::new();
+    let mut s = harbor_drive(&folder, |_| {});
+    s.hold(&[Key::Up]);
+    s.frames(150);
+    s.hold(&[Key::Up, Key::Left, Key::Shift]);
+    s.frames(240);
+    assert!(!s.get().drift().active && s.get().drift().push_id == 0);
+    assert_eq!(s.stage.ctx.sound.heard.last(), Some(&Cue::Lost));
 }
 
 // -- rules of the time trial ----------------------------------------------------------------------

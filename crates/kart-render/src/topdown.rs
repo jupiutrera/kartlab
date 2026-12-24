@@ -3,6 +3,7 @@
 //! The track is drawn once per scale onto a surface ([`TrackMap`]); each frame of a
 //! [`TopDownView`] only copies it and draws the trail, the karts and their sparks on top.
 
+use std::f64::consts::TAU;
 use std::sync::Arc;
 
 use kart_core::drift::DriftState;
@@ -14,7 +15,10 @@ use kart_core::track::Track;
 use crate::draw::{self, Point};
 use crate::palette::{self, Ink, palette};
 use crate::rect::Rect;
-use crate::sparks::{blink_ink, flame_spec, hash01, heat_ink, spark_spec};
+use crate::sparks::{
+    LEVELS, RING_SECONDS, flame_spec, glow_ink, hash01, level_age, level_ink, level_of,
+    push_charge, spark_ink, spark_spec,
+};
 use crate::surface::Surface;
 
 pub const GRASS: u32 = 0x0034_653A;
@@ -484,9 +488,9 @@ impl TopDownView {
         draw::outline(target, palette().snap(KART_OUTLINE), &shape);
     }
 
-    /// Drift sparks behind the rear wheels, tinted by the charge like in the 3D view, and the
-    /// exhaust flame after the release. Nothing is kept between frames: the phase of every spark
-    /// comes from the time drifted.
+    /// Drift sparks behind the rear wheels, with the colours of the 3D view, the ring of a new
+    /// level and the exhaust flame after the release. Nothing is kept between frames: the phase
+    /// of every spark comes from the time drifted.
     fn draw_sparks(&self, target: &mut Surface, kart: &KartState, drift: &DriftState) {
         let scale = self.kart_length() / 1.8; // pixels per metre at this zoom
         let (px, py) = self.to_screen(kart.x, kart.y);
@@ -497,23 +501,40 @@ impl TopDownView {
                 py - s * back * scale + c * side * scale,
             )
         };
-        let mut dot = |(x, y): Point, ink: Ink, size: f64| {
-            let n = (size.round_ties_even() as i32).max(1);
+        if let Some((level, age)) = level_age(drift)
+            && age < RING_SECONDS
+        {
+            let radius = self.kart_length() * (0.7 + 0.8 * age / RING_SECONDS);
+            let ring: [Point; 24] = std::array::from_fn(|k| {
+                let (s, c) = (TAU * k as f64 / 24.0).sin_cos();
+                (draw::steady(px + c * radius), draw::steady(py + s * radius))
+            });
+            draw::lines(target, palette::rgb(level_ink(level)), true, &ring, 1);
+        }
+        let mut dot = |(x, y): Point, ink: Ink, n: i32| {
             let corner = |v: f64| (v - f64::from(n) / 2.0).round_ties_even() as i32;
-            target.fill_rect(Rect::new(corner(x), corner(y), n, n), palette::rgb(ink));
+            let area = Rect::new(corner(x), corner(y), n, n);
+            let colour = palette::rgb(ink);
+            if n < 3 {
+                target.fill_rect(area, colour);
+            } else {
+                // Without its corners: a cross.
+                target.fill_rect(Rect::new(area.x + 1, area.y, 1, 3), colour);
+                target.fill_rect(Rect::new(area.x, area.y + 1, 3, 1), colour);
+            }
         };
-        // On the 320x180 grid a spark is a pixel, two with a good charge.
-        let big = |yes: bool| if yes { 2.0 } else { 1.0 };
 
         if drift.active {
             let charge = drift.charge();
+            let level = level_of(charge);
+            // On the 320x180 grid a spark is a pixel, then two, then a cross of three.
+            let size = (level as i32).max(1);
             let spec = spark_spec(charge);
             for wheel in [-1.0, 1.0] {
-                // A glow on the rear wheels, hotter with the charge.
                 dot(
                     at(0.7, wheel * 0.5),
-                    heat_ink(charge, 0.5),
-                    big(charge > 0.5),
+                    glow_ink(level, drift.time),
+                    size.min(2),
                 );
             }
             let period = spec.life;
@@ -524,25 +545,24 @@ impl TopDownView {
                     let phase = drift.time / period + k as f64 / count as f64;
                     let (age, cycle) = (phase % 1.0, phase as i64);
                     let jitter = hash01(&[k, cycle, wheel as i64]);
-                    let ink = blink_ink(charge, drift.time, hash01(&[k, cycle, 7]));
+                    let ink = spark_ink(level, hash01(&[k, cycle, 7]));
                     let spread = drift.direction * (jitter * 1.5 - 0.3) * age;
                     let spot = at(0.7 + 1.6 * spec.reach * age * period, wheel * 0.5 + spread);
-                    dot(spot, ink, big(charge >= 0.75));
+                    dot(spot, ink, size);
                 }
             }
         }
         if drift.pushing() {
-            let heat = (drift.push_speed / drift.params.boost_speed.max(1e-9)).min(1.0);
-            let flame = flame_spec(drift.push_level(), heat);
+            let charge = push_charge(drift);
+            let level = level_of(charge);
+            let flame = flame_spec(drift.push_level(), charge);
             let count = (flame.rate * flame.life).round_ties_even() as i64;
             for k in 0..count {
                 let age = (k as f64 + 0.5) / count as f64;
-                let ink = heat_ink(
-                    flame.heat * (1.0 - 0.5 * age),
-                    hash01(&[k, i64::from(drift.push_id)]),
-                );
+                let ink = spark_ink(level, hash01(&[k, i64::from(drift.push_id)]));
                 let spot = at(1.35 + 1.6 * flame.speed * flame.life * age, 0.0);
-                dot(spot, ink, (flame.size * scale * 1.6).clamp(1.0, 2.0));
+                let big = level == LEVELS && age < 0.5;
+                dot(spot, ink, if big { 3 } else { 2 });
             }
         }
     }
@@ -553,6 +573,8 @@ mod tests {
     use kart_core::tracksets::showcase_track;
 
     use super::*;
+    use crate::palette::rgb;
+    use crate::sparks::{DULL, LEVEL_INKS};
 
     #[test]
     fn the_map_paints_asphalt_on_the_road_and_grass_beside_it() {
@@ -578,7 +600,7 @@ mod tests {
     }
 
     #[test]
-    fn the_drift_sparks_are_one_or_two_pixels() {
+    fn the_drift_sparks_grow_from_a_pixel_to_a_cross_with_the_level() {
         let track = showcase_track("harbor").expect("a showcase");
         let view = TopDownView::new(&track, (224, 180));
         let (x, y, heading) = track.pose_at(200.0, 0.0);
@@ -588,7 +610,8 @@ mod tests {
             heading,
             ..KartState::default()
         };
-        for (time, biggest) in [(0.1, 1), (2.0, 2)] {
+        let mut before = 0;
+        for time in [0.1, 0.8, 1.8, 2.8] {
             let drift = DriftState {
                 active: true,
                 direction: 1.0,
@@ -597,24 +620,22 @@ mod tests {
             };
             let mut canvas = Surface::clear(1200, 800);
             view.draw_sparks(&mut canvas, &kart, &drift);
-            // The widest run of painted pixels that does not touch another spark.
-            let painted = canvas
+            let painted: Vec<u32> = canvas
                 .pixels
                 .iter()
-                .filter(|&&p| p != crate::surface::CLEAR)
-                .count();
-            assert!(painted > 0);
-            let corners = (0..800 - 2).flat_map(|y| (0..1200 - 2).map(move |x| (x, y)));
-            let full_square = |side: i32| {
-                corners.clone().any(|(x, y)| {
-                    (0..side).all(|dx| {
-                        (0..side).all(|dy| canvas.get(x + dx, y + dy) != crate::surface::CLEAR)
-                    })
-                })
+                .copied()
+                .filter(|&p| p != crate::surface::CLEAR)
+                .collect();
+            // Every level paints more, with its own inks and no others.
+            assert!(painted.len() > before, "{time}: {}", painted.len());
+            before = painted.len();
+            let inks = match level_of(drift.charge()) {
+                0 => vec![DULL],
+                level => LEVEL_INKS[level - 1].to_vec(),
             };
-            assert!(full_square(biggest));
-            if biggest == 1 {
-                assert!(painted <= 40, "{painted} pixels: sparks of one pixel");
+            assert!(painted.iter().all(|p| inks.iter().any(|&i| rgb(i) == *p)));
+            if time == 0.1 {
+                assert!(painted.len() <= 12, "sparks of one pixel");
             }
         }
     }

@@ -53,6 +53,8 @@ pub struct HudInfo {
     pub best_lap: Option<f64>,
     /// m/s
     pub speed: f64,
+    /// The colour of the push that the kart has, if it has one: the speed takes it.
+    pub push: Option<Ink>,
     /// Who drives, in the model panel.
     pub label: String,
     /// Colour of that kart.
@@ -77,6 +79,7 @@ impl Default for HudInfo {
             lap_time: 0.0,
             best_lap: None,
             speed: 0.0,
+            push: None,
             label: "Conducción manual".to_owned(),
             ramp: 0,
             extra: Vec::new(),
@@ -289,7 +292,7 @@ impl Hud {
             let top = if info.lap_panel { top } else { 27 };
             self.label_panel(canvas, info, right, top);
         }
-        self.speed_panel(canvas, info.speed, dt, right);
+        self.speed_panel(canvas, info, dt, right);
         if info.minimap {
             let height = self.minimap.picture.height();
             self.draw_minimap(canvas, karts, (left, CANVAS_H - MARGIN - height));
@@ -300,15 +303,15 @@ impl Hud {
         ui::plate(canvas, self.reserve(rect), ui::SLATE);
     }
 
-    fn speed_panel(&mut self, canvas: &mut Surface, speed: f64, dt: f64, right: i32) {
-        let kmh = self.speed.update(speed * 3.6, dt).abs();
+    fn speed_panel(&mut self, canvas: &mut Surface, info: &HudInfo, dt: f64, right: i32) {
+        let kmh = self.speed.update(info.speed * 3.6, dt).abs();
         let digits = measure_at("888", 2, true);
         let w = digits + 6 + ui::measure("KM/H") + 8;
         let h = 18;
         let (x, y) = (right - w, CANVAS_H - MARGIN - h);
         self.panel(canvas, Rect::new(x, y, w, h));
         Text::new(&format!("{kmh:.0}"))
-            .ink(ui::WHITE)
+            .ink(info.push.unwrap_or(ui::WHITE))
             .scale(2)
             .right()
             .tabular()

@@ -42,8 +42,12 @@ pub enum Cue {
     /// A record or a medal.
     Record,
     Finish,
+    /// The charge of a sweep gets to a new level (1 to 3).
+    Charge(usize),
     /// The push after a sweep, by its charge (0 to 1).
     Boost(f32),
+    /// A sweep that ends without its push.
+    Lost,
     /// Another kart, by how hard (0 to 1).
     Bump(f32),
     /// The wall of a bridge or a tunnel, by how hard (0 to 1).
@@ -125,6 +129,20 @@ impl Cue {
                     let seconds = if step == 3 { 1.2 } else { 0.3 };
                     play(note(Square, 0.12 * step as f32, seconds, hz, 0.12));
                 }
+            }
+            Self::Charge(level) => {
+                // Higher every time, and twice when there is no more to win.
+                let hz = [1046.5, 1318.5, 1760.0][level.clamp(1, 3) - 1];
+                play(note(Square, 0.0, 0.09, hz, 0.09));
+                play(note(Triangle, 0.0, 0.14, hz, 0.12));
+                if level >= 3 {
+                    play(note(Square, 0.07, 0.12, hz * 1.5, 0.08));
+                    play(note(Triangle, 0.07, 0.22, hz * 1.5, 0.12));
+                }
+            }
+            Self::Lost => {
+                play(slide(Triangle, 0.35, 440.0, 110.0, 0.2));
+                play(slide(Noise, 0.3, 1800.0, 200.0, 0.22));
             }
             Self::Boost(charge) => {
                 let charge = charge.clamp(0.0, 1.0);

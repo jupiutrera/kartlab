@@ -379,6 +379,7 @@ impl LearnScreen {
             embedded: true,
             variant: settings.light,
             tempo: settings.tempo.factor(),
+            shakes: settings.shake,
             ..ViewerOptions::new(run, track)
         };
         match ViewerScreen::new(options) {
