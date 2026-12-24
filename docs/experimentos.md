@@ -65,7 +65,7 @@ Los entrenamientos de noviembre de 2026 se hicieron con la versión en Python. L
   - No era cuestión de entrenar más, sino de que compensara arriesgarse: importa cuánto cuesta un error frente a lo que gana un acierto.
   - Derrapar o no es cosa de dos estados: o se queda en un 5-25 % o sube al 80-90 %. Hay que probar cada receta con varias semillas; con una sola se saca la conclusión equivocada.
   - La última versión puede ser peor que la mejor. Al acabar, la mejor se guarda entre las demás, y es la primera que enseña el visor.
-- **Dificultad en las carreras:** el limitador de velocidad sacaba a esta IA de lo que sabe hacer. En Fácil se salía hasta 20 veces por carrera en un circuito difícil. Ahora su kart va a cámara lenta (73, 80 y 89 % del ritmo) y no se sale en ningún nivel.
+- **Dificultad en las carreras:** el limitador de velocidad sacaba a esta IA de lo que sabe hacer. En Fácil se salía hasta 20 veces por carrera en un circuito difícil. Ahora su kart va a cámara lenta (73, 80 y 89 % del ritmo) y, en 16 carreras (cuatro niveles, cuatro circuitos), solo se reinició dos veces, tras unos 700 topetazos.
 
 ### «Aprender un circuito» con derrape
 
