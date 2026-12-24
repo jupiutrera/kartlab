@@ -245,7 +245,7 @@ impl Production {
                 let hud = &mut game.hud;
                 overlays::counter(canvas, hud, shown, "pasos de entrenamiento");
                 overlays::chart_panel(canvas, hud, chart, metrics.rows(), Some(version.steps));
-                overlays::timeline(canvas, hud, &names, index, 0);
+                overlays::timeline(canvas, hud, &names, index);
                 let title = if version.steps == 0 {
                     "Sin entrenar".to_owned()
                 } else {

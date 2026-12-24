@@ -85,3 +85,5 @@ Las referencias se comparan píxel a píxel, sin margen, en Windows y en Linux. 
   - `menu_train.png` y `menu_job.png`: fila «Aprender un circuito» y barra de desplazamiento. En `menu.json`, el recorrido de `train` baja una fila más para llegar al mismo entrenamiento largo.
   - `drive_help.png`, `drive_above_help.png` y `editor/help.png`: teclas nuevas, y ningún texto cortado.
   - `live_3d.png`, `live_3d_brain.png` y `live_above_brain.png`: ayuda con la H, la gráfica separada del panel, el rayo que más mira la IA, y el cerebro sin el minimapa asomando por debajo.
+  - `drive_countdown.png`: el aviso del récord ya no se pone encima de la cuenta atrás.
+  - `brain.png`: las flechas de LAT y RUE no tocan la etiqueta.

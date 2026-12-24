@@ -211,6 +211,11 @@ impl DriveScreen {
         )
     }
 
+    /// As [`Self::new`], with the records in another place.
+    pub fn with_store(paths: &Paths, store: RecordStore, options: DriveOptions) -> Self {
+        Self::build(store, Some(paths.clone()), options)
+    }
+
     /// Without the AI: there is no rival and there are no medals.
     pub fn with_records(store: RecordStore, options: DriveOptions) -> Self {
         Self::build(store, None, options)
@@ -968,7 +973,7 @@ impl DriveScreen {
             if let Some(goal) = trial.goal {
                 rows.push(match goal.time {
                     Some(time) => (goal.name, fmt_clock(Some(time)), goal.ink),
-                    None => ("", goal.name.to_owned(), goal.ink),
+                    None => ("Medalla", "Oro".to_owned(), goal.ink),
                 });
             }
         }

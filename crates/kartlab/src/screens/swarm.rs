@@ -66,6 +66,25 @@ impl SwarmScreen {
         (x.round_ties_even() as i32, y.round_ties_even() as i32)
     }
 
+    /// Where a kart is painted: the two best versions take the same line at the same time, and
+    /// one would hide the other, so each goes one pixel to its side.
+    fn painted(&self, kart: &SwarmKart) -> (i32, i32) {
+        let lane = match self.versions.len() - kart.group {
+            1 => 1.0,
+            2 => -1.0,
+            _ => 0.0,
+        };
+        let (s, lateral) = kart.place();
+        let [(x, y), (left_x, left_y)] =
+            [lateral, lateral + 1.0].map(|lateral| self.map.on_road(&self.track, s, lateral));
+        let (dx, dy) = (left_x - x, left_y - y);
+        let lane = lane / dx.hypot(dy).max(1e-9);
+        (
+            (x + dx * lane).round_ties_even() as i32,
+            (y + dy * lane).round_ties_even() as i32,
+        )
+    }
+
     fn restart(&mut self) {
         if let Ok(swarm) = Swarm::new(self.versions.clone(), &self.track, &self.config) {
             self.swarm = swarm;
@@ -87,7 +106,7 @@ impl SwarmScreen {
             .karts
             .iter()
             .filter(|kart| kart.fate == Fate::Driving)
-            .map(|kart| (kart.group, self.pixel(kart)))
+            .map(|kart| (kart.group, self.painted(kart)))
             .collect();
         driving.sort_by_key(|&(group, _)| group);
         for &(_, (x, y)) in &driving {

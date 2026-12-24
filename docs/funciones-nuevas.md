@@ -212,6 +212,7 @@ Motor del jugador (o del kart que sigue la cámara), derrape (se agudiza con la 
 - Tecla **J** en Progresión. Pie: `J enjambre`.
 - 4 versiones (la primera, dos intermedias en escala logarítmica y la última), 50 karts cada una, un color por versión, con leyenda `0 pasos`, `30k`, etc.
 - Solo vista cenital. Salida escalonada (un kart de cada versión cada 6 pasos). Cada uno conduce con el ruido de exploración guardado en su política y semilla fija. Sin colisiones.
+- Las dos últimas versiones van por la misma trazada a la vez, así que se pintan un píxel a cada lado; si no, una tapa a la otra.
 - Al salirse queda una X de su color y no vuelve. Contador `QUEDAN 37` (los que siguen rodando).
 - Termina a los 90 s o cuando no quede ninguno: `Intro repetir   J volver`.
 - Fuera de alcance: vista 3D, elegir versiones, enjambre desde el menú.

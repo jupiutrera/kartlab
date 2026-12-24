@@ -100,7 +100,8 @@ pub fn run(options: &Options) -> Result<(), String> {
         .records_dir
         .clone()
         .unwrap_or_else(|| paths.records());
-    let mut screen = DriveScreen::with_records(
+    let mut screen = DriveScreen::with_store(
+        &paths,
         RecordStore::new(records),
         DriveOptions {
             start: (options.at, options.lateral),

@@ -218,11 +218,21 @@ pub fn chart_panel(
     chart.draw(canvas, (rect.x, rect.y), rows, marker);
 }
 
-/// Bottom strip with the versions on the way, at the right of `left`; the current one is
-/// highlighted. If they do not all fit, the ones around it, with an arrow where there are more.
-pub fn timeline(canvas: &mut Surface, hud: &mut Hud, names: &[&str], current: usize, left: i32) {
+/// Bottom strip with the versions on the way, between the panels at both sides; the current one
+/// is highlighted. If they do not all fit, the ones around it, with an arrow where there are more.
+pub fn timeline(canvas: &mut Surface, hud: &mut Hud, names: &[&str], current: usize) {
+    let h = 15;
+    let y = CANVAS_H - 3 - h;
+    let (mut left, mut right) = (0, CANVAS_W);
+    for panel in hud.reserved().iter().filter(|panel| panel.bottom() > y) {
+        if panel.x + panel.w / 2 < CANVAS_W / 2 {
+            left = left.max(panel.right());
+        } else {
+            right = right.min(panel.x);
+        }
+    }
     let widths: Vec<i32> = names.iter().map(|name| ui::measure(name)).collect();
-    let room = CANVAS_W - left - 20;
+    let room = right - left - 20;
     let taken = |from: usize, to: usize, gap: i32| {
         widths[from..to].iter().sum::<i32>() + gap * (to - from) as i32 - gap
     };
@@ -249,8 +259,7 @@ pub fn timeline(canvas: &mut Surface, hud: &mut Hud, names: &[&str], current: us
     let arrows = if gap.is_none() { 2 * ARROW } else { 0 };
     let gap = gap.unwrap_or(8);
     let w = taken(from, to, gap) + arrows + 10;
-    let h = 15;
-    let (x, y) = (left + (CANVAS_W - left - w) / 2, CANVAS_H - 3 - h);
+    let x = left + (right - left - w) / 2;
     ui::plate(canvas, hud.reserve(Rect::new(x, y, w, h)), ui::SLATE);
     if from > 0 {
         ui::icon(canvas, Icon::Left, x + 4, y + 4, ui::STONE_LIGHT);
@@ -276,12 +285,13 @@ pub fn timeline(canvas: &mut Surface, hud: &mut Hud, names: &[&str], current: us
 /// 3, 2, 1 before `start_frames` and "¡YA!" right after, in big letters, clear of the panels.
 pub fn countdown(
     canvas: &mut Surface,
-    hud: &Hud,
+    hud: &mut Hud,
     frame: i64,
     start_frames: i64,
     fps: i64,
 ) -> Option<Rect> {
-    bigtext::countdown(canvas, frame, start_frames, fps, hud.reserved())
+    let sign = bigtext::countdown(canvas, frame, start_frames, fps, hud.reserved());
+    sign.map(|rect| hud.reserve(rect))
 }
 
 /// A row of a help plate.

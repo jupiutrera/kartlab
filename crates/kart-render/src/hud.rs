@@ -146,6 +146,7 @@ pub fn format_delta(delta: f64) -> String {
 }
 
 /// The track as a 1 px line in a plate, painted once.
+#[derive(Clone)]
 struct Minimap {
     picture: Surface,
     low: [f64; 2],
@@ -198,6 +199,7 @@ impl Minimap {
     }
 }
 
+#[derive(Clone)]
 pub struct Hud {
     speed: Smoothed,
     notice: Option<(String, f64)>,
@@ -452,7 +454,7 @@ impl Hud {
     /// The notice: a plate that steps in from the nearest edge, stays and steps out. It goes where
     /// no panel of the frame is (top centre if it fits, else lower), so draw it last.
     pub fn draw_notice(&mut self, canvas: &mut Surface, now: f64) {
-        self.notice_rect = None;
+        let before = self.notice_rect.take();
         let Some((text, start)) = &self.notice else {
             return;
         };
@@ -466,6 +468,9 @@ impl Hud {
         let spots = [3, 27, 46, 75, 100, 120, 146, 164]
             .into_iter()
             .flat_map(|y| [0, -56, 56, -112, 112].map(|dx| ((CANVAS_W - w) / 2 + dx, y)));
+        // Where it already was, as long as nothing comes to that place.
+        let before = before.filter(|rect| (rect.w, rect.h) == (w, h));
+        let spots = before.map(|rect| (rect.x, rect.y)).into_iter().chain(spots);
         let rect = self.free_rect(w, h, spots);
         self.notice_rect = Some(rect);
         let shown = ease_out(age / 0.35).min(ease_out((NOTICE_SECONDS - age) / 0.35));

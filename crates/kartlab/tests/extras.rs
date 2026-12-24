@@ -78,6 +78,31 @@ fn the_swarm_paints_the_same_picture_every_time() {
 }
 
 #[test]
+fn a_version_does_not_hide_the_one_that_drives_like_it() {
+    // The same AI twice: without lanes only one of them would show.
+    let twins = {
+        let every = versions();
+        let best = every.last().unwrap();
+        vec![
+            every[0].clone(),
+            every[1].clone(),
+            best.clone(),
+            best.clone(),
+        ]
+    };
+    let screen = SwarmScreen::new(twins, track("plateau"), EnvConfig::default()).unwrap();
+    let mut stage = Stage::new(Box::new(screen), false);
+    stage.frames(900);
+    keep(&stage.canvas, "swarm_twins");
+    let count = |ink| {
+        let road = &stage.canvas.pixels[320 * 34..320 * 150];
+        road.iter().filter(|&&pixel| pixel == rgb(ink)).count()
+    };
+    let (third, last) = (count(ui::CYAN), count(ui::WHITE));
+    assert!(third > 40 && last > 40, "{third} and {last} pixels");
+}
+
+#[test]
 fn after_five_seconds_the_karts_are_not_a_blob() {
     for name in ["harbor", "canyon", "plateau"] {
         let track = track(name);

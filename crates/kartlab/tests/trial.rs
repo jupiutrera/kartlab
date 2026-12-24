@@ -274,3 +274,28 @@ fn the_engine_follows_the_kart_and_stops_with_the_game() {
     trial.stage.press(Key::Char('p'));
     assert_eq!(ride(&trial), Ride::default());
 }
+
+#[test]
+fn the_command_races_against_the_ai_too() {
+    let folder = Folder::new("command");
+    std::fs::create_dir_all(folder.0.join("configs")).unwrap();
+    std::fs::create_dir_all(folder.0.join("tracks")).unwrap();
+    let shot = |name: &str| {
+        let picture = folder.0.join(name);
+        let status = std::process::Command::new(env!("CARGO_BIN_EXE_kartlab"))
+            .args(["drive", "--time-trial", "--frames", "40", "--screenshot"])
+            .arg(&picture)
+            .current_dir(&folder.0)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        Surface::load_png(&picture).unwrap().pixels
+    };
+    let alone = shot("alone.png");
+    // With a version to show, it counts as the AI of the races.
+    let run = folder.run(2.4);
+    let versions = run.root.join("checkpoints");
+    std::fs::create_dir_all(&versions).unwrap();
+    std::fs::copy(run.best_model(), versions.join("model_000000000000.json")).unwrap();
+    assert_ne!(shot("rival.png"), alone, "there is a medal to win");
+}

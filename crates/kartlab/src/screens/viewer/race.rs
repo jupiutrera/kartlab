@@ -204,7 +204,7 @@ impl Scene for Race {
         standings(canvas, &mut shared.game.hud, &rows, (3, 3), focus);
         countdown(
             canvas,
-            &shared.game.hud,
+            &mut shared.game.hud,
             i64::from(self.frame),
             i64::from(COUNTDOWN_FRAMES),
             i64::from(FPS),

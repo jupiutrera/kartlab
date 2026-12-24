@@ -427,7 +427,8 @@ fn draw_observation(target: &mut Surface, (ox, oy): (i32, i32), numbers: &[f32])
         let (column, row) = (k as i32 % 2, k as i32 / 2);
         let x = ox + PAD + column * (CELL_W + 4);
         let y = oy + Y_CELLS + row * ROW;
-        ui::text(target, name, x + 1, y + 1, ui::STONE_LIGHT);
+        // Further left in the second column: with an arrow the figure is as wide as it gets.
+        ui::text(target, name, x + 1 - 2 * column, y + 1, ui::STONE_LIGHT);
         right_text(target, shown, x + CELL_W - 2, y + 1, ui::TEXT);
     }
 }
