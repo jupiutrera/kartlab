@@ -64,7 +64,7 @@ fn harbor() -> Arc<Track> {
 
 /// A policy that always answers `[steer, throttle]`, whatever it sees.
 fn fixed_policy(steer: f32, throttle: f32) -> SavedPolicy {
-    let mut policy = Policy::new(18, &[], 0.0, &mut Rng::new(0));
+    let mut policy = Policy::new(18, 2, &[], 0.0, &mut Rng::new(0));
     for network in [&mut policy.actor, &mut policy.critic] {
         network.params.fill(0.0);
     }

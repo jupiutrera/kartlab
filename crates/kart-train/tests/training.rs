@@ -66,13 +66,25 @@ fn a_run_leaves_everything_it_did_on_disk() {
     let config = TrainConfig::parse(TINY).unwrap();
     let run = run(&config, &folder, 2);
 
-    // 1000 steps are 8 batches of 128. Checkpoints are named after the step they were due at.
+    // 1000 steps are 8 batches of 128. Checkpoints are named after the step they were due at,
+    // and the best policy of the evaluations is one of them too.
     let mut names: Vec<String> = fs::read_dir(run.checkpoints())
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     names.sort();
-    let expected = [0, 100, 300, 600, 900, 1024].map(|steps| format!("model_{steps:09}.json"));
+    let best = SavedPolicy::load(&run.best_model()).unwrap();
+    assert_eq!(
+        best,
+        SavedPolicy::load(&run.checkpoint(best.steps)).unwrap()
+    );
+    let mut expected = vec![0, 100, 300, 600, 900, 1024, best.steps];
+    expected.sort_unstable();
+    expected.dedup();
+    let expected = expected
+        .into_iter()
+        .map(|steps| format!("model_{steps:09}.json"));
+    let expected: Vec<_> = expected.collect();
     assert_eq!(names[1..], expected);
     assert_eq!(names[0], "latest.json");
     assert_eq!(run.read_latest().unwrap().steps, 1024);
@@ -116,6 +128,27 @@ fn the_result_does_not_depend_on_the_threads_but_on_the_seed() {
     assert_eq!(one, last(&config, 3));
     config.seed = 1;
     assert_ne!(one, last(&config, 1));
+}
+
+/// The kart trembles less and less, but goes on trying the drift button as much as ever.
+#[test]
+fn the_noise_goes_down_to_what_was_asked_except_that_of_the_button() {
+    let folder = Folder::new("noise");
+    let mut config = TrainConfig::parse(TINY).unwrap();
+    config.env.insert("drift".into(), true.into());
+    config.ppo.log_std_end = Some(-2.0);
+    let run = run(&config, &folder, 2);
+    let noise = |steps| {
+        let saved = SavedPolicy::load(&run.checkpoint(steps)).unwrap();
+        saved.policy.log_std
+    };
+    let button = config.ppo.button_log_std;
+    assert_eq!(noise(0), [-0.5, -0.5, button]);
+    let half = noise(600); // the policy of 512 steps
+    assert!(half[..2].iter().all(|std| *std < -1.0), "{half:?}");
+    let end = noise(1024);
+    assert!(end[..2].iter().all(|std| *std <= -2.0), "{end:?}");
+    assert_eq!((half[2], end[2]), (button, button));
 }
 
 #[test]
@@ -196,11 +229,13 @@ fn the_configurations_of_the_project_are_valid() {
             continue;
         }
         let config = TrainConfig::load(&path).unwrap();
-        assert_eq!(config.ppo.batch_size, 1024, "{}", config.name);
+        let (env, track) = config.env_config().unwrap();
+        assert_eq!(config.ppo.batch_size, 2048, "{}", config.name);
+        assert_eq!(config.ppo.lr_schedule, LrSchedule::Linear);
+        // All of them teach how to drift.
+        assert!(env.drift && env.start_drifting > 0.0, "{}", config.name);
         if config.name == "random-tracks" {
-            assert_eq!(config.ppo.lr_schedule, LrSchedule::Linear);
-            let (env, track) = config.env_config().unwrap();
-            assert_eq!((env.track_length, track), ((700.0, 1200.0), None));
+            assert_eq!((env.track_length, track), ((700.0, 1400.0), None));
         }
         count += 1;
     }
@@ -209,7 +244,7 @@ fn the_configurations_of_the_project_are_valid() {
 
 #[test]
 fn a_policy_that_does_nothing_gets_stuck() {
-    let mut policy = Policy::new(18, &[8], 0.0, &mut Rng::new(0));
+    let mut policy = Policy::new(18, 2, &[8], 0.0, &mut Rng::new(0));
     policy.actor.params.fill(0.0);
     let tracks = eval_tracks(&["harbor".into(), "eval:1".into()]).unwrap();
     let result = evaluate(&policy, &tracks, &EnvConfig::default(), 1).unwrap();
@@ -250,6 +285,7 @@ fn the_best_policy_finishes_more_then_drives_further_then_laps_faster() {
             progress,
             seconds: 3.0 * lap,
             lap_times: vec![lap; 3],
+            drifting: 0.0,
             end: End::Laps,
         }],
     };

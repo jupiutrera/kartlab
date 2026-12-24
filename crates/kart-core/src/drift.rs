@@ -4,7 +4,7 @@
 //! sweep: the tyres give much less side grip, so the kart slides and its nose turns faster
 //! than its path. The longer the sweep, the bigger the push when the button is released.
 //!
-//! This is a manual-drive feature only: the learning environment never uses it.
+//! The player has the button, and so does the AI when its environment has `drift`.
 
 use crate::kart::{KartParams, KartState, step_kart};
 

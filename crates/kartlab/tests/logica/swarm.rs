@@ -10,11 +10,11 @@ use super::{careful_policy, fixed, fixed_policy, harbor};
 
 fn swarm() -> Swarm {
     let mut quiet = careful_policy(2.0);
-    quiet.policy.log_std = [-3.0; 2];
+    quiet.policy.log_std = vec![-3.0; 2];
     let mut noisy = careful_policy(2.0);
-    noisy.policy.log_std = [0.0; 2];
+    noisy.policy.log_std = vec![0.0; 2];
     let mut wild = fixed_policy(0.0, 1.0);
-    wild.policy.log_std = [0.0; 2];
+    wild.policy.log_std = vec![0.0; 2];
     let versions = vec![
         Version::new(wild),
         fixed(0.2, 1.0),

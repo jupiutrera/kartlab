@@ -166,7 +166,7 @@ impl Racer {
         self.after_move()
     }
 
-    /// `step` for manual driving, with the drift button.
+    /// `step` with the drift button.
     pub fn step_drifting(&mut self, steer: f64, throttle: f64, drift: &mut DriftState) -> f64 {
         let grass = self.on_grass();
         step_drift(

@@ -46,6 +46,8 @@ pub struct TrackResult {
     pub progress: f64,
     pub seconds: f64,
     pub lap_times: Vec<f64>,
+    /// Fraction of the time spent drifting.
+    pub drifting: f64,
     pub end: End,
 }
 
@@ -67,6 +69,10 @@ impl EvalResult {
         let times = self.tracks.iter().flat_map(|t| t.lap_times.iter().copied());
         let mean = moments(times).0;
         mean.is_finite().then_some(mean)
+    }
+
+    pub fn drifting_mean(&self) -> f64 {
+        moments(self.tracks.iter().map(|t| t.drifting)).0
     }
 
     /// Success rate first, then distance driven, then faster laps.
@@ -93,13 +99,7 @@ pub fn evaluate(
     config: &EnvConfig,
     laps: u32,
 ) -> Result<EvalResult, String> {
-    if policy.observations() != config.observation_len() {
-        return Err(format!(
-            "el modelo espera {} observaciones y el entorno da {}",
-            policy.observations(),
-            config.observation_len()
-        ));
-    }
+    policy.check(config)?;
     let tracks = tracks
         .par_iter()
         .map(|(name, track)| drive(policy, name, track, config, laps))
@@ -125,9 +125,12 @@ fn drive(
     let mut seen = vec![0.0; config.observation_len()];
     let mut env = KartEnv::new(config, Some(Arc::clone(track)), 0)?;
     let mut acts = Activations::default();
+    let (mut steps, mut drifts) = (0_u32, 0_u32);
     let last = loop {
         env.observe(&mut seen);
         let step = env.step(policy.act(&seen, &mut acts));
+        steps += 1;
+        drifts += u32::from(env.drift.active);
         if step.terminated || step.truncated {
             break step;
         }
@@ -149,6 +152,7 @@ fn drive(
         progress: (racer.progress.distance / target).clamp(0.0, 1.0),
         seconds: racer.time,
         lap_times: racer.lap_times.clone(),
+        drifting: f64::from(drifts) / f64::from(steps),
         end,
     })
 }

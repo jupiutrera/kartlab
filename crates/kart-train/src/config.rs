@@ -34,6 +34,11 @@ pub struct PpoParams {
     /// Neurons of each hidden layer, in both networks.
     pub net_arch: Vec<usize>,
     pub log_std_init: f32,
+    /// The noise of the wheel and the pedal is kept below a line that goes from `log_std_init`
+    /// to this at the end: a kart that trembles cannot drive on the limit.
+    pub log_std_end: Option<f32>,
+    /// The noise of the drift button, which stays the same from the beginning to the end.
+    pub button_log_std: f32,
 }
 
 impl Default for PpoParams {
@@ -52,6 +57,8 @@ impl Default for PpoParams {
             max_grad_norm: 0.5,
             net_arch: vec![64, 64],
             log_std_init: -0.5,
+            log_std_end: None,
+            button_log_std: -0.7,
         }
     }
 }

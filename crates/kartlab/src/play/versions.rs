@@ -129,6 +129,12 @@ impl VersionLibrary {
         &self.steps
     }
 
+    /// The version that is the best model, if it is one of them.
+    pub fn best_steps(&self) -> Option<u64> {
+        let best = load_best_version(&self.run).ok()?.steps;
+        self.steps.contains(&best).then_some(best)
+    }
+
     /// List the folder again every few seconds; true if versions appeared.
     pub fn refresh(&mut self, dt: f64) -> bool {
         self.since_refresh += dt;

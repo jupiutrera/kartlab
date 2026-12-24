@@ -7,6 +7,7 @@
 use std::fs;
 use std::path::Path;
 
+use kart_core::env::EnvConfig;
 use kart_core::io::write_atomic;
 use kart_core::rng::Rng;
 use serde::{Deserialize, Serialize};
@@ -14,7 +15,6 @@ use serde::{Deserialize, Serialize};
 use crate::network::{Activations, Mlp};
 use crate::rollout::RunningStats;
 
-pub const ACTIONS: usize = 2; // steer and throttle
 const FORMAT: u32 = 1;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -22,21 +22,27 @@ pub struct Policy {
     pub actor: Mlp,
     pub critic: Mlp,
     /// Logarithm of the standard deviation of each action while exploring.
-    pub log_std: [f32; ACTIONS],
+    pub log_std: Vec<f32>,
 }
 
 impl Policy {
     /// An untrained policy: it barely moves the wheel, and explores with `log_std`.
-    pub fn new(observations: usize, hidden: &[usize], log_std: f32, rng: &mut Rng) -> Self {
+    pub fn new(
+        observations: usize,
+        actions: usize,
+        hidden: &[usize],
+        log_std: f32,
+        rng: &mut Rng,
+    ) -> Self {
         let sizes = |outputs: usize| [&[observations], hidden, &[outputs]].concat();
-        let mut actor = Mlp::new(&sizes(ACTIONS));
+        let mut actor = Mlp::new(&sizes(actions));
         let mut critic = Mlp::new(&sizes(1));
         actor.initialise(rng, 2f64.sqrt(), 0.01);
         critic.initialise(rng, 2f64.sqrt(), 1.0);
         Self {
             actor,
             critic,
-            log_std: [log_std; ACTIONS],
+            log_std: vec![log_std; actions],
         }
     }
 
@@ -44,10 +50,52 @@ impl Policy {
         self.actor.inputs()
     }
 
+    /// How many numbers its actions have.
+    pub fn actions(&self) -> usize {
+        self.actor.outputs()
+    }
+
+    /// Whether it can drive in this environment, and if not, why.
+    pub fn check(&self, config: &EnvConfig) -> Result<(), String> {
+        let (seen, given) = (self.observations(), config.observation_len());
+        if seen != given {
+            return Err(format!(
+                "el modelo espera {seen} observaciones y el entorno da {given}"
+            ));
+        }
+        let (has, needed) = (self.actions(), config.action_len());
+        if has != needed {
+            return Err(format!(
+                "el modelo da {has} mandos y el entorno pide {needed}"
+            ));
+        }
+        Ok(())
+    }
+
+    /// What the actor does on average for each row of `observations`.
+    ///
+    /// The drift button is kept between -1 and 1: if the network could be sure of never
+    /// pressing it, it would stop trying before learning what a drift is good for.
+    pub fn means<'a>(&self, observations: &[f32], acts: &'a mut Activations) -> &'a [f32] {
+        self.actor.forward(observations, acts);
+        let means = acts.output_mut();
+        if let Some(button) = self.button() {
+            let actions = self.actions();
+            for row in means.chunks_exact_mut(actions) {
+                row[button] = row[button].tanh();
+            }
+        }
+        means
+    }
+
+    /// Which number of the action is the drift button.
+    pub fn button(&self) -> Option<usize> {
+        (self.actions() > 2).then_some(2)
+    }
+
     /// The best action for one observation, without exploring.
-    pub fn act(&self, observation: &[f32], acts: &mut Activations) -> [f32; ACTIONS] {
-        let output = self.actor.forward(observation, acts);
-        std::array::from_fn(|k| output[k])
+    pub fn act<'a>(&self, observation: &[f32], acts: &'a mut Activations) -> &'a [f32] {
+        self.means(observation, acts)
     }
 }
 
@@ -66,7 +114,7 @@ pub struct SavedPolicy {
 struct PolicyFile {
     format: u32,
     steps: u64,
-    log_std: [f32; ACTIONS],
+    log_std: Vec<f32>,
     actor: Vec<LayerFile>,
     critic: Vec<LayerFile>,
     reward_scale: Option<RunningStats>,
@@ -85,7 +133,7 @@ impl SavedPolicy {
         let file = PolicyFile {
             format: FORMAT,
             steps: self.steps,
-            log_std: self.policy.log_std,
+            log_std: self.policy.log_std.clone(),
             actor: layers_of(&self.policy.actor),
             critic: layers_of(&self.policy.critic),
             reward_scale: self.reward_scale,
@@ -106,8 +154,11 @@ impl SavedPolicy {
         }
         let actor = network_of(&file.actor).map_err(wrong)?;
         let critic = network_of(&file.critic).map_err(wrong)?;
-        if (actor.outputs(), critic.outputs()) != (ACTIONS, 1) || actor.inputs() != critic.inputs()
-        {
+        let fits = matches!(actor.outputs(), 2 | 3)
+            && file.log_std.len() == actor.outputs()
+            && critic.outputs() == 1
+            && actor.inputs() == critic.inputs();
+        if !fits {
             return Err(wrong("las redes no encajan entre sí".into()));
         }
         Ok(Self {

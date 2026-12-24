@@ -21,7 +21,7 @@ fn collected() -> (Policy, EnvConfig, Worker) {
         start_heading: 1.2,
         ..EnvConfig::default()
     };
-    let policy = Policy::new(18, &[16], -0.5, &mut Rng::new(5));
+    let policy = Policy::new(18, 2, &[16], -0.5, &mut Rng::new(5));
     let track = resolve_track("harbor").unwrap();
     let env = KartEnv::new(config.clone(), Some(track), 7).unwrap();
     let mut worker = Worker::new(env, Rng::from_seeds(&[7, 0, 1]));
@@ -42,7 +42,7 @@ fn the_experience_is_what_the_environment_did() {
     env.observe(&mut seen);
     for step in 0..STEPS {
         assert_eq!(lived.observations[step * 18..(step + 1) * 18], seen);
-        let result = env.step(lived.actions[step]);
+        let result = env.step(&lived.actions[step * 2..(step + 1) * 2]);
         env.observe(&mut seen);
         reward += result.reward;
         length += 1;
@@ -83,7 +83,6 @@ fn the_probabilities_are_those_of_the_policy() {
         .experience
         .actions
         .iter()
-        .flatten()
         .fold(0f32, |m, a| m.max(a.abs()));
     assert!(largest > 1.5); // kept as drawn, though the kart only takes them up to 1
     let stats = Learner::new(&policy, whole).update_in_order(&mut policy, &rollout, 0.0, |_| {});

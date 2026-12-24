@@ -2,21 +2,41 @@
 # muestra cada versión nueva. Guarda versiones muy seguidas para que se vea la mejora.
 name: demo-live
 seed: 0
-total_steps: 400000
+total_steps: 3000000
 
-n_envs: 8
+n_envs: 32
 low_priority: true
 
 env:
   track: plateau
+  start_heading: 0.6
+  # El botón de derrape. Un 40 % de las salidas son ya en pleno derrape, para que descubra
+  # pronto lo que vale, y la mitad se ven en un espejo, para que las curvas a la derecha se
+  # le den tan bien como las otras.
+  drift: true
+  start_drifting: 0.4
+  start_speed: 24
+  mirror: true
+  turbo_value: 10
+  # Premio: los metros avanzados menos los que haría a 14 m/s (50 km/h). Así compensa
+  # arriesgar por ir más rápido. Salirse o quedarse parado cuesta 10: con el doble, muchas
+  # veces deja de derrapar por miedo.
+  par_speed: 14
+  off_track_penalty: 10
+  stuck_penalty: 10
+  lap_bonus: 0
 
 ppo:
-  n_steps: 512
-  batch_size: 1024
+  n_steps: 256
+  batch_size: 2048
   n_epochs: 10
-  learning_rate: 0.0003
+  learning_rate: 0.001
+  lr_schedule: linear
+  # El temblor con el que explora baja hasta casi nada: temblando no se conduce al límite.
+  log_std_end: -2.3
 
-checkpoint_every: 10000
-eval_every: 50000
+checkpoint_every: 50000
+checkpoint_at: [0, 10000, 20000, 30000, 40000]
+eval_every: 100000
 eval_tracks: [plateau]
 eval_laps: 3

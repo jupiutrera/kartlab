@@ -10,7 +10,7 @@ use kart_core::rng::Rng;
 use serde::{Deserialize, Serialize};
 
 use crate::network::Activations;
-use crate::policy::{ACTIONS, Policy};
+use crate::policy::Policy;
 
 /// `ln(sqrt(2 pi))`, from the density of the normal distribution.
 pub const LN_SQRT_TAU: f32 = 0.918_938_5;
@@ -31,7 +31,8 @@ pub struct Episode {
 pub struct Experience {
     /// One row per step and one more: what it sees after the last one.
     pub observations: Vec<f32>,
-    pub actions: Vec<[f32; ACTIONS]>,
+    /// One row per step.
+    pub actions: Vec<f32>,
     pub log_probs: Vec<f32>,
     pub rewards: Vec<f64>,
     /// The episode ended in this step.
@@ -100,14 +101,15 @@ impl Worker {
         self.first_lap = None;
         for step in 0..steps {
             new.observations.extend_from_slice(&self.seen);
-            let mut action = policy.act(&self.seen, &mut self.acts);
             let mut log_prob = 0.0;
-            for (a, log_std) in action.iter_mut().zip(policy.log_std) {
+            let action = new.actions.len();
+            let best = policy.act(&self.seen, &mut self.acts);
+            for (mean, log_std) in best.iter().zip(&policy.log_std) {
                 let noise = self.noise.normal() as f32;
-                *a += log_std.exp() * noise;
+                new.actions.push(mean + log_std.exp() * noise);
                 log_prob -= 0.5 * noise * noise + log_std + LN_SQRT_TAU;
             }
-            let result = self.env.step(action);
+            let result = self.env.step(&new.actions[action..]);
             self.episode_reward += result.reward;
             self.episode_length += 1;
             let laps = self.env.racer.laps();
@@ -131,7 +133,6 @@ impl Worker {
                 self.env.reset(None)?;
             }
             self.env.observe(&mut self.seen);
-            new.actions.push(action);
             new.log_probs.push(log_prob);
             new.rewards.push(result.reward);
             new.dones.push(done);
@@ -225,7 +226,7 @@ impl RewardScaler {
 #[derive(Clone, Debug, Default)]
 pub struct Rollout {
     pub observations: Vec<f32>,
-    pub actions: Vec<[f32; ACTIONS]>,
+    pub actions: Vec<f32>,
     pub log_probs: Vec<f32>,
     /// How much better each action turned out than the critic expected.
     pub advantages: Vec<f32>,

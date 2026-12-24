@@ -92,7 +92,7 @@ fn experience(golden: &Golden, start: &SavedPolicy) -> Vec<Experience> {
             Experience {
                 values: critic(&observations),
                 observations,
-                actions: golden.actions[part.clone()].to_vec(),
+                actions: golden.actions[part.clone()].concat(),
                 log_probs: golden.log_probs[part].to_vec(),
                 rewards: golden.rewards.iter().map(|row| row[env]).collect(),
                 dones: golden.dones.iter().map(|row| row[env]).collect(),
@@ -166,7 +166,7 @@ fn log_probabilities_match_stable_baselines() {
     let parts = experience(&golden, &start);
     let rollout = Rollout::assemble(&parts.iter().collect::<Vec<_>>(), None, 0.99, 0.95);
     let whole = PpoParams {
-        batch_size: rollout.actions.len(),
+        batch_size: rollout.log_probs.len(),
         n_epochs: 1,
         ..golden.ppo
     };

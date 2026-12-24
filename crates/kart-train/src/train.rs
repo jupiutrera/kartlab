@@ -144,12 +144,16 @@ impl<'a> Training<'a> {
             .collect::<Result<Vec<_>, String>>()?;
         let ppo = &config.ppo;
         let mut rng = Rng::from_seeds(&[config.seed, 0, 2]);
-        let policy = Policy::new(
+        let mut policy = Policy::new(
             env_config.observation_len(),
+            env_config.action_len(),
             &ppo.net_arch,
             ppo.log_std_init,
             &mut rng,
         );
+        if let Some(button) = policy.button() {
+            policy.log_std[button] = ppo.button_log_std;
+        }
         let run = RunPaths::create(config, options.runs_dir, options.threads)?;
         let metrics = table(
             &run.metrics(),
@@ -183,6 +187,19 @@ impl<'a> Training<'a> {
             best: None,
             last_line: 0.0,
         })
+    }
+
+    /// Lower the noise to what `log_std_end` allows with this fraction of the training left.
+    fn steady(&mut self, left: f32) {
+        let ppo = &self.config.ppo;
+        let Some(end) = ppo.log_std_end else { return };
+        let most = end + (ppo.log_std_init - end) * left;
+        let button = self.policy.button();
+        for (k, log_std) in self.policy.log_std.iter_mut().enumerate() {
+            if Some(k) != button {
+                *log_std = log_std.min(most);
+            }
+        }
     }
 
     fn run(mut self) -> Result<RunPaths, String> {
@@ -232,6 +249,7 @@ impl<'a> Training<'a> {
             let stats =
                 self.learner
                     .update(&mut self.policy, &rollout, learning_rate, &mut self.rng);
+            self.steady(left.max(0.0) as f32);
             self.record(before, stats, learning_rate)?;
             stopped = self.asked_to_stop();
         }
@@ -240,6 +258,7 @@ impl<'a> Training<'a> {
         if !stopped {
             self.evaluate(self.steps)?; // a stop is a deliberate cut: no final evaluation
         }
+        self.keep_best()?;
         let summary = Summary {
             steps: self.steps,
             seconds: self.seconds(),
@@ -346,6 +365,19 @@ impl<'a> Training<'a> {
             reward_scale: self.scaler.as_ref().map(|scaler| scaler.stats),
         }
         .save(path)
+    }
+
+    /// The best policy is one more checkpoint, so that it can be seen among the others.
+    fn keep_best(&self) -> Result<(), String> {
+        if self.best.is_none() {
+            return Ok(());
+        }
+        let best = SavedPolicy::load(&self.run.best_model())?;
+        let checkpoint = self.run.checkpoint(best.steps);
+        if checkpoint.exists() {
+            return Ok(());
+        }
+        best.save(&checkpoint)
     }
 
     /// Evaluate on the reserved tracks and keep the policy if it is the best so far.

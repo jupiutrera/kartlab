@@ -6,6 +6,7 @@ use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use kart_core::drift::DriftState;
 use kart_core::track::Track;
 use kart_core::tracksets::resolve_track;
 use kart_render::bigtext::{self, AMBER, GOLD, GREEN};
@@ -390,6 +391,7 @@ fn data<'a>(
     BrainData {
         observation,
         action,
+        drift: None,
         values,
         samples: 150,
         looks_at: None,
@@ -450,6 +452,46 @@ fn brain_frame(panel: &mut BrainPanel, at: (i32, i32), what: &BrainData, times: 
         panel.draw(&mut canvas, None, at, what);
     }
     canvas
+}
+
+/// The turbo earned takes the place of the wheel, and it is yellow while the kart drifts.
+#[test]
+fn the_panel_shows_the_drift_of_a_kart_that_has_the_button() {
+    let sample = Sample::new(11);
+    let observation = sample.observation();
+    let plain = data(Some(&observation), (0.3, 0.6), Some(&[1.0, 2.0]));
+    let sliding = DriftState {
+        active: true,
+        direction: 1.0,
+        time: 1.3,
+        ..DriftState::default()
+    };
+    let resting = DriftState::default();
+    let mut pictures = Vec::new();
+    for (name, drift) in [
+        ("none", None),
+        ("resting", Some(&resting)),
+        ("sliding", Some(&sliding)),
+    ] {
+        let what = BrainData { drift, ..plain };
+        let canvas = brain_frame(&mut BrainPanel::default(), (3, 20), &what, 1);
+        assert!(palette_only(&canvas));
+        let yellow = |canvas: &Surface| {
+            let (width, height) = BrainPanel::default().size();
+            let row = 20 + height - 10;
+            (row..row + 8)
+                .flat_map(|y| (3 + width / 2..3 + width).map(move |x| (x, y)))
+                .filter(|&(x, y)| canvas.get(x, y) == rgb(ui::YELLOW))
+                .count()
+        };
+        assert_eq!(yellow(&canvas) > 0, name == "sliding", "{name}");
+        let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
+        std::fs::create_dir_all(&folder).unwrap();
+        let picture = folder.join(format!("brain_drift_{name}.png"));
+        canvas.magnified(4).save_png(&picture).unwrap();
+        pictures.push(canvas.pixels);
+    }
+    assert!(pictures[0] != pictures[1] && pictures[1] != pictures[2]);
 }
 
 #[test]

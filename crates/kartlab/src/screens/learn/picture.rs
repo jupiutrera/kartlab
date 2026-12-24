@@ -8,11 +8,13 @@ use kart_render::surface::Surface;
 use kart_render::ui::{self, Icon, Text};
 use kart_render::{CANVAS_H, CANVAS_W};
 
-use super::{ATTEMPT_SECONDS, LearnScreen, Stage};
+use super::{ATTEMPT_SECONDS, HOLD_SECONDS, LearnScreen, Stage};
 use crate::panels::map::hints;
 use crate::play::drivers::format_steps;
 use crate::play::pilots::{Attempt, Outcome};
 
+/// While it waits for the next attempt, the dot drives the last one in this long (s).
+const REPLAY_SECONDS: f64 = 4.0;
 const HEADER: i32 = 31;
 /// Top of the second row of the header.
 const SECOND: i32 = 21;
@@ -24,6 +26,9 @@ pub(super) const FIELD: Rect = Rect::new(6, 35, CANVAS_W - 12, 116);
 /// Ink of an attempt, fresh and once it is old: red, orange, yellow, green and white in the
 /// order they were driven.
 const TONES: [(Ink, Ink); 5] = [(15, 10), (16, 20), (18, 25), (32, 30), (9, 7)];
+
+/// Where the best lap is driven drifting: the colour of the sparks.
+const DRIFT: Ink = ui::ORANGE;
 
 fn tone(index: usize, total: usize) -> (Ink, Ink) {
     TONES[(index * TONES.len() / total.max(1)).min(TONES.len() - 1)]
@@ -180,11 +185,17 @@ impl LearnScreen {
         ui::icon_outlined(canvas, Icon::Cross, x - 2, y - 2, colour, ui::NIGHT);
     }
 
-    /// The path of an attempt up to `count` points, thick, with a dot at its head.
+    /// The path of an attempt up to `count` points, thick, with a dot at its head. While the
+    /// next attempt is not ready, the dot drives this one again and again.
     fn paint_fresh(&self, canvas: &mut Surface, attempt: &Attempt, count: usize, colour: Ink) {
         let line = self.line(attempt, count);
         draw::lines(canvas, rgb(colour), false, &line, 2);
-        if let Some(&(x, y)) = line.last() {
+        let waited = (self.age - ATTEMPT_SECONDS - HOLD_SECONDS).max(0.0);
+        let head = match (waited / REPLAY_SECONDS * line.len() as f64) as usize {
+            0 => line.len().saturating_sub(1),
+            driven => driven % line.len().max(1),
+        };
+        if let Some(&(x, y)) = line.get(head) {
             let (x, y) = (x.round_ties_even() as i32, y.round_ties_even() as i32);
             ui::icon_outlined(canvas, Icon::Dot, x - 2, y - 2, ui::WHITE, ui::NIGHT);
         }
@@ -292,6 +303,19 @@ impl LearnScreen {
             let colour = if learned { ui::WHITE } else { ui::ORANGE };
             let line = self.line(attempt, attempt.path.len());
             draw::lines(canvas, rgb(colour), false, &line, 2);
+            if learned {
+                let drifts = attempt.drifts();
+                for drift in &drifts {
+                    // Up to where the next stretch begins.
+                    let end = (drift.end + 1).min(line.len());
+                    draw::lines(canvas, rgb(DRIFT), false, &line[drift.start..end], 2);
+                }
+                if !drifts.is_empty() {
+                    let (x, y) = (5, STRIP - 11);
+                    canvas.fill_rect(Rect::new(x, y + 3, 8, 2), rgb(DRIFT));
+                    ui::text(canvas, "Derrape", x + 11, y, ui::TEXT);
+                }
+            }
             self.paint_cross(canvas, attempt, colour);
         }
 

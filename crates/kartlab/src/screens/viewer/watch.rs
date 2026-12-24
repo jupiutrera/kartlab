@@ -43,10 +43,11 @@ pub struct Watch {
 }
 
 impl Watch {
-    /// On the version closest to `start`, or on the last one.
+    /// On the version closest to `start`. Without one, on the best, or on the last if the best
+    /// is not among them.
     pub(super) fn new(shared: &Shared, start: Option<u64>) -> Self {
         let steps = shared.library.steps();
-        let index = match start {
+        let index = match start.or_else(|| shared.library.best_steps()) {
             Some(wanted) => (0..steps.len())
                 .min_by_key(|&i| steps[i].abs_diff(wanted))
                 .unwrap_or(0),

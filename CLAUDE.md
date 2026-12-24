@@ -52,7 +52,8 @@ Sin ventana (CI, capturas): `--frames N --screenshot f.png` en cualquier orden c
 - Las semillas de evaluación (`tracksets.rs`) están fuera del rango de entrenamiento; nunca entrenes con ellas, tampoco un especialista.
 - Circuitos en fichero: `load_track_file` y `resolve_track` validan siempre; la IA nunca recibe un circuito sin validar. `tests/rules/pins.rs` fija los circuitos de evaluación, 10 semillas de entrenamiento y los escaparates: no cambies los valores para que un cambio pase.
 - Cruces y puentes (`crossings` y `start`, formato 2): `Track.crossings` está vacío en todo circuito procedural. Con cruces, una vuelta exige pasar por todo el trazado, y nada que se mueva se localiza sin decir dónde estaba. No se entrena ni se evalúa con ellos.
-- El derrape (`drift.rs`) es solo de conducción manual: el entorno nunca lo usa.
+- El derrape (`drift.rs`) es el mismo para el jugador y para la IA. El entorno solo lo usa con `drift: true`: la acción gana un botón y la observación cuatro números. Sin esa opción, todo es idéntico a la versión en Python, y los modelos sin botón siguen valiendo.
+- `turbo_value` adelanta al agente lo que vale un turbo, pero al final no suma nada: no lo cambies por un premio que se quede.
 - Si cambias cómo se mueve el kart o el conteo de vueltas, sube `PHYSICS_VERSION` en `timetrial.rs`: invalida los récords guardados. `physics_fingerprint` (`tests/rules/time_trial.rs`) falla si lo olvidas.
 - Cualquier cambio de la recompensa (`env.rs`) necesita su test en `tests/rules/environment.rs`: ir y volver sobre la meta y dar vueltas en círculo nunca deben sumar.
 
