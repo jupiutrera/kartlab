@@ -159,6 +159,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         diagnostics: options.diagnostics,
         // A run asked for by name races on every circuit.
         pilots: options.run.is_none().then_some(paths),
+        usual: None,
     })?;
     show(Box::new(screen), &options.window)
 }

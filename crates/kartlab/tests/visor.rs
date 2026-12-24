@@ -687,6 +687,26 @@ fn every_circuit_has_its_rival() {
     assert_eq!(viewer.get().run(), &learned);
     assert_eq!(viewer.notice().as_deref(), specialist);
 
+    // M does not lead out of this race, nor into it.
+    viewer.press(Key::Char('m')).frames(60);
+    assert_eq!(viewer.mode(), Some(Mode::Versus));
+
+    // Racing against the one that has just learned: on the other circuits, the usual one.
+    let mut careful = policy();
+    *careful.policy.actor.params.last_mut().unwrap() = 2.0;
+    careful.save(&usual.paths.best_model()).unwrap();
+    let mut viewer = Viewer::open(ViewerOptions {
+        run: learned.clone(),
+        track: plateau.clone(),
+        pilots: Some(Paths::new(&usual.home)),
+        usual: Some(usual.paths.clone()),
+        ..options(&usual, Some(Mode::Versus))
+    });
+    assert_eq!((viewer.get().run(), viewer.notice()), (&learned, None));
+    viewer.press(Key::Char('1')).frames(5);
+    assert_eq!(viewer.get().run(), &usual.paths);
+    assert_eq!(viewer.notice().as_deref(), Some("Puerto"));
+
     // One asked for by name races everywhere.
     let mut viewer = race(None);
     viewer.press(Key::Char('2')).frames(5);

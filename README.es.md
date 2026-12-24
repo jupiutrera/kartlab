@@ -83,7 +83,7 @@ A más de 36 km/h, con el volante girado y sin pisar la hierba, mantén **Mayús
 cargo run --release -- learn tracks/ejemplo.json
 ```
 
-Entrena desde cero en ese circuito y dibuja cada intento según se guarda: rojo al principio, blanco al final, y una X donde se salió. Está también en el menú y en el editor (F6). Lo aprendido se guarda en `pilots/` y sirve de rival en la contrarreloj y en las carreras. No vale para circuitos con cruces ni para los de evaluación.
+Entrena desde cero en ese circuito y dibuja cada intento según se guarda: rojo al principio, blanco al final, y una X donde se salió. Está también en el menú y en el editor (F6). Lo aprendido se guarda en `pilots/`. En la contrarreloj, tu rival es el más rápido entre este especialista y la IA de siempre; en las carreras, el especialista entra cuando la de siempre no sabe el circuito. No vale para circuitos con cruces ni para los de evaluación.
 
 ### Entrenarla para cualquier circuito
 

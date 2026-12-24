@@ -83,7 +83,7 @@ Above 36 km/h, steering and off the grass, hold **Shift**: the kart slides and t
 cargo run --release -- learn tracks/ejemplo.json
 ```
 
-It trains from scratch on that track and draws each attempt as it is saved: red at first, white at the end, and an X where it left the road. It is also in the menu and in the editor (F6). What it learns is kept in `pilots/` and becomes your rival in the time trial and the races. Tracks with crossings and the evaluation ones are not allowed.
+It trains from scratch on that track and draws each attempt as it is saved: red at first, white at the end, and an X where it left the road. It is also in the menu and in the editor (F6). What it learns is kept in `pilots/`. In the time trial your rival is the faster of this specialist and the usual AI; in the races, the specialist comes in when the usual one does not know the track. Tracks with crossings and the evaluation ones are not allowed.
 
 ### Train it for any track
 
@@ -115,7 +115,7 @@ cargo run --release -- viewer --mode race --track canyon  # straight to a race o
 | Ver a la IA (watch) | One version at the wheel, with its reward curve and a bar to change version |
 | Carrera de versiones (race) | Up to seven versions at once, from the one that knows nothing to the last one |
 | Progresión (progression) | From untrained to the last version, one after another. With J, the swarm |
-| Carrera contra la IA (versus) | You against up to three AI karts; choose difficulty, laps and collisions |
+| Carrera contra la IA (vsai) | You against up to three AI karts; choose difficulty, laps and collisions |
 
 ![Race against three AI karts](docs/img/carrera-vs-ia.png)
 
@@ -130,7 +130,7 @@ cargo run --release -- viewer --mode race --track canyon  # straight to a race o
 | 0 | Remove the sabotage |
 | J | Swarm (in the progression) |
 | S | Slow motion |
-| WASD, Shift, Tab, Enter | In versus mode: drive, drift, autopilot and race again |
+| WASD, Shift, Tab, Enter | In the race against the AI: drive, drift, autopilot and race again |
 | R, 1, 2, 3, E, N, C, V, G, P, L, F3, F9, F11, F12, H, Esc | As when driving |
 
 ### Brain panel
