@@ -15,9 +15,14 @@ use kart_render::ui::{self, Text, rgb};
 use kart_render::{CANVAS_H, CANVAS_W};
 
 use super::choices::Choices;
+use crate::play::tips::Tips;
 
 /// The speed plate of the HUD starts here: the place sits above it.
 const SPEED_TOP: i32 = 159;
+/// A tip takes this long to come in (s).
+const TIP_IN: f64 = 0.25;
+/// Where the bottom of a tip goes, in the 3D view.
+pub const TIP_BOTTOM: i32 = CANVAS_H - 3;
 
 /// `1º`, `2º`...
 pub fn ordinal(place: usize) -> String {
@@ -147,6 +152,26 @@ pub fn wrong_way(canvas: &mut Surface, hud: &mut Hud, age: f64, sign_y: Option<i
     // It pops in as a banner and stays.
     let age = age.min(BANNER_SECONDS / 2.0);
     banner(canvas, hud, "DIRECCIÓN CONTRARIA", age, AMBER, sign_y);
+}
+
+/// What to press, on a plate between the minimap and the speed that comes up from below. The
+/// bottom of the plate is at `bottom`.
+pub fn tip(canvas: &mut Surface, hud: &mut Hud, tips: &Tips, bottom: i32) {
+    let (Some((_, age)), Some(text)) = (tips.shown(), tips.text()) else {
+        return;
+    };
+    let width: i32 = text.iter().map(|(piece, _)| ui::measure(piece) + 1).sum();
+    let (w, h) = (width + 13, 15);
+    let out = (1.0 - ui::ease_out(age / TIP_IN)) * f64::from(CANVAS_H + h - bottom);
+    let y = bottom - h;
+    // Centred, or with some air to the panel at its side.
+    let x = clear_of_panels(hud.reserved(), (CANVAS_W - w) / 2 - 1, y, w + 2, h) + 1;
+    let plate = Rect::new(x, y + out.round_ties_even() as i32, w, h);
+    ui::plate(canvas, hud.reserve(plate), ui::NAVY);
+    let mut x = plate.x + 7;
+    for (piece, ink) in &text {
+        x += ui::text(canvas, piece, x, plate.y + 4, *ink) + 1;
+    }
 }
 
 /// What the results card says.

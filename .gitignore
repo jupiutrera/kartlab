@@ -4,6 +4,8 @@
 # Entrenamientos: configuración, modelos y métricas
 runs/
 checkpoints/
+# La IA que viene con el juego
+!/assets/ia/de-serie/checkpoints/
 
 # De la versión en Python (etiqueta python-final): modelos, entorno y cachés
 *.zip

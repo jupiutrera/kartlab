@@ -13,7 +13,7 @@ use kartlab::play::settings::Settings;
 use kartlab::play::standings::{
     DEFAULT_LAPS, DEFAULT_RIVALS, DIFFICULTIES, MAX_RIVALS, RaceOptions,
 };
-use kartlab::play::versions::latest_run_with_checkpoints;
+use kartlab::play::versions::{built_in, latest_run_with_checkpoints};
 use kartlab::screens::viewer::{Mode, ViewerOptions, ViewerScreen};
 
 use super::show::{WindowOptions, show};
@@ -113,14 +113,14 @@ pub fn run(options: &Options) -> Result<(), String> {
     });
     let paths = Paths::discover();
     let settings = Settings::load(&paths.settings());
-    let runs = paths.runs();
     let run = match &options.run {
         Some(path) => Some(existing_run(path)?),
         // The AI to race against is the best generalist, not the latest.
         None if mode == Some(Mode::Versus) => rival::usual(&paths),
-        None => latest_run_with_checkpoints(&runs),
+        None => latest_run_with_checkpoints(&paths.runs()).or_else(|| built_in(&paths)),
     };
-    let run = run.ok_or("No hay ninguna IA entrenada en runs/. Lanza antes kartlab train.")?;
+    let run =
+        run.ok_or("No hay ninguna IA en runs/ ni en assets/ia/. Lanza antes kartlab train.")?;
     if checkpoints(&run).is_empty() {
         return Err(format!(
             "{} no tiene versiones guardadas",
@@ -162,6 +162,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         tempo: settings.tempo.factor(),
         shakes: settings.shake,
         keys: settings.keys,
+        tips_done: settings.tips_done,
         // A run asked for by name races on every circuit.
         pilots: options.run.is_none().then(|| paths.clone()),
         home: Some(paths),

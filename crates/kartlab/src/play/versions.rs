@@ -11,6 +11,7 @@ use kart_train::run::RunPaths;
 
 use super::drivers::Version;
 use super::runs::checkpoints;
+use crate::paths::Paths;
 
 /// The versions the progression shows, by training steps.
 pub const PROGRESSION_TARGETS: [u64; 6] = [0, 10_000, 30_000, 100_000, 300_000, 1_000_000];
@@ -59,6 +60,14 @@ fn showable(run: &RunPaths) -> bool {
 /// The most recent run that has a configuration and at least one version to show.
 pub fn latest_run_with_checkpoints(runs_dir: &Path) -> Option<RunPaths> {
     folders(runs_dir).into_iter().find(showable)
+}
+
+/// The AI that comes with the game, for whoever has not trained any.
+pub fn built_in(paths: &Paths) -> Option<RunPaths> {
+    let run = RunPaths {
+        root: paths.built_in_ai(),
+    };
+    showable(&run).then_some(run)
 }
 
 /// `success_rate` of `eval_best_model.yaml` (written by `kartlab evaluate` on the reserved

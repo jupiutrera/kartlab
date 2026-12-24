@@ -2,6 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
+/// The folder of the AI that comes with the game, which is its name too.
+pub const BUILT_IN: &str = "de-serie";
+
 /// The folders of the program. Tests point them to a temporary one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Paths {
@@ -57,6 +60,11 @@ impl Paths {
 
     pub fn pilots(&self) -> PathBuf {
         self.root.join("pilots")
+    }
+
+    /// The AI that comes with the game: a run like those of [`Self::runs`].
+    pub fn built_in_ai(&self) -> PathBuf {
+        self.root.join("assets").join("ia").join(BUILT_IN)
     }
 
     pub fn settings(&self) -> PathBuf {

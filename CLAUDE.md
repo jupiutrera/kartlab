@@ -38,7 +38,7 @@ Sin ventana (CI, capturas): `--frames N --screenshot f.png` en cualquier orden c
   - `screens/`: menú, conducir, aprender, directo, visor, enjambre y mapa de pérdidas. `editor/`: el editor.
   - `play/`: lo que pasa en el juego sin dibujar: conductores, reglas, récords, rival, duelo, especialistas y entrenamientos lanzados.
   - `panels/`: paneles compartidos. `sound/`: sintetizador y altavoz. `video/`: vídeos. `commands/`: la línea de comandos.
-- `configs/`: YAML de entrenamiento. `tracks/`: circuitos en JSON. `assets/palettes/`: la paleta.
+- `configs/`: YAML de entrenamiento. `tracks/`: circuitos en JSON. `assets/palettes/`: la paleta. `assets/ia/de-serie/`: la IA que viene con el juego.
 - `docs/assets.md`: procedencia y licencia de cada recurso. `docs/experimentos.md`: registro de entrenamientos. `docs/funciones-nuevas.md`: especificación de lo añadido en Rust. `docs/tests-python-a-rust.md`: de dónde sale cada test y capturas regrabadas.
 - Ignorado por git: `runs/`, `pilots/` (especialistas), `records/`, `settings.json`, `logs/`, `videos/` y `capturas/`.
 
@@ -105,6 +105,7 @@ Sin ventana (CI, capturas): `--frames N --screenshot f.png` en cualquier orden c
 - Un JSON por política (`policy.rs`). Los `.zip` de la versión en Python se convierten con `scripts/convert_models.py` de la etiqueta `python-final`.
 - Preguntar al usuario antes de lanzar cualquier entrenamiento de más de 30 minutos, y antes de cambiar hiperparámetros, la física o la recompensa.
 - Configuración en YAML y semillas fijas. Commit antes de un entrenamiento largo, para que el run quede ligado a un commit.
+- La IA de serie (`Paths::built_in_ai`) solo se usa si no hay ninguna en `runs/`. Si cambias lo que ve o lo que hace la IA, hay que cambiarla también.
 - Anotar cada entrenamiento relevante en `docs/experimentos.md`: commit, qué se probó, resultados y conclusiones.
 - Derrapar o no depende de la semilla: compara recetas con al menos cuatro y mira el porcentaje de derrape de `evaluate`, no solo el éxito. En un solo circuito no lo descubre: necesita `practice` en otros.
 - Si el agente no aprende, diagnosticar (recompensa, observaciones, escalas) antes de tocar hiperparámetros.
@@ -122,4 +123,4 @@ Sin ventana (CI, capturas): `--frames N --screenshot f.png` en cualquier orden c
 - Commits pequeños y frecuentes, cada vez que un paso funciona y pasan los tests. Conventional Commits en español (`feat:`, `fix:`, `test:`, `docs:`, `refactor:`, `chore:`, `ci:`).
 - Push al acabar cada bloque. Nunca force push a `main` ni reescribir historial publicado.
 - PR con `gh`: qué se ha hecho, cómo probarlo y captura si hay algo visual. No fusionar sin la revisión del usuario.
-- Nunca subir modelos, vídeos, `runs/`, ficheros de más de 10 MB ni secretos (`.env`).
+- Nunca subir modelos (salvo la IA de serie, `assets/ia/de-serie/`, de menos de 2 MB), vídeos, `runs/`, ficheros de más de 10 MB ni secretos (`.env`).

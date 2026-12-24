@@ -368,6 +368,27 @@ Los momentos en que cambia el color y la fuerza de la sacudida solo se pueden ju
 
 ---
 
+## F14. La primera partida
+
+**Qué es:** que alguien que acaba de instalar el juego pueda jugar a todo y sepa qué pulsar.
+
+- **IA de serie** (`assets/ia/de-serie/`): el entrenamiento del 24 de diciembre, con el mejor modelo, las métricas y 8 versiones, que son las que enseña «Progresión». Ocupa 1,4 MB. Es un run como los demás, así que sirve para correr, verla, la progresión, las medallas y la última generación del duelo.
+- **Cuál corre:** la elegida en Opciones; si no, la mejor de `runs/`; si no hay, la de serie. Solo falta en una carpeta sin `assets/`, y entonces el menú sigue diciendo «Entrena una IA primero».
+- **Consejos** (`play/tips.rs`), abajo, entre el mapa y la velocidad:
+  - «Acelera con W o ↑», en la cuenta atrás o tras 1,5 s parado.
+  - «Mantén Mayús o Espacio y gira», dos segundos antes de una curva con paneles.
+  - «Suelta en magenta: más turbo», mientras derrapas.
+- **Hasta que lo haces:** acelerar, derrapar 0,2 s y soltar con chispas amarillas o magenta. Queda en `settings.json` (`tips_done`), así que no vuelve a salir en otra partida. Quien ya sabe jugar no ve ninguno.
+- **Sin insistir:** cada uno está al menos 3 s, para poder leerlo, y sale cuatro veces por partida como mucho. Con el piloto automático, en los resultados y con «Dirección contraria» no hay.
+- Llevan las teclas elegidas por el jugador. En Opciones → Juego, «Consejos» los quita o los vuelve a sacar.
+
+### Aceptación
+- Con una carpeta sin `runs/`, «Carrera contra la IA», «Ver a la IA» y «Progresión» se abren sin mensajes.
+- La IA de serie se carga entera, tiene las versiones de la progresión y da tres vueltas limpias en Puerto, Cañón y un circuito de evaluación.
+- Un piloto que nunca derrapa ve el consejo del derrape cuatro veces en tres vueltas, nunca menos de 3 s.
+
+---
+
 ## Rechazadas
 
 - **Tu clon:** sin el usuario no se puede comprobar que se parezca a él; el teclado promediado y el derrape (que la IA no tiene) lo dejan en un mal conductor.

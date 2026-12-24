@@ -21,6 +21,8 @@ use kart_train::config::TrainConfig;
 use kart_train::run::RunPaths;
 use serde::{Deserialize, Serialize};
 
+use crate::paths::BUILT_IN;
+
 /// Speed of the trainer, for the estimate: measured on the target laptop with 4 threads.
 const STEPS_PER_SECOND: f64 = 70_000.0;
 /// Beyond this the menu asks twice.
@@ -42,6 +44,7 @@ pub fn player_name(name: &str) -> &str {
         "random-tracks" => "Todos los circuitos",
         "fixed-track" => "Un circuito",
         "demo-live" => "Demostración",
+        BUILT_IN => "IA de serie",
         name => name,
     }
 }
