@@ -10,6 +10,7 @@ use kart_render::visual::KartVisual;
 use super::scene::{Scene, Shared, Shot};
 use crate::app::Key;
 use crate::panels::brain::Side;
+use crate::panels::choices::{Choice, Choices};
 use crate::panels::overlays::{Standing, standings};
 use crate::panels::racehud::{self, Results};
 use crate::play::drivers::PolicyDriver;
@@ -26,12 +27,20 @@ pub struct Versus {
     /// `None` until the AI has been loaded.
     pub race: Option<HumanRace>,
     failed: bool,
+    /// The buttons under the results.
+    ending: Option<Choices>,
     /// The player against a wall, and against another kart.
     wall: Contact,
     kart: Contact,
 }
 
 impl Versus {
+    pub fn is_over(&self) -> bool {
+        self.race
+            .as_ref()
+            .is_some_and(|race| race.ended_at.is_some())
+    }
+
     /// One step of the race, and what is heard of it.
     fn advance(&mut self, shared: &mut Shared) {
         let (input, cues, game) = (shared.controls, &mut shared.cues, &mut shared.game);
@@ -229,22 +238,32 @@ impl Scene for Versus {
                 title: "Resultados",
                 place: Some(race.final_place),
                 lines: &lines,
-                footer: "Intro repetir, Esc salir",
             };
-            racehud::results(canvas, hud, &results, race.results_age());
+            let mut next = self.ending.take().unwrap_or_else(|| {
+                Choices::over(if shared.from_menu {
+                    vec![
+                        Choice::Repeat,
+                        Choice::NextTrack,
+                        Choice::Rules,
+                        Choice::Menu,
+                    ]
+                } else {
+                    vec![Choice::Repeat, Choice::Quit]
+                })
+            });
+            let card = racehud::results(canvas, hud, &results, &mut next, race.results_age());
+            self.ending = card.map(|_| next);
         }
+    }
+
+    fn ending(&mut self) -> Option<&mut Choices> {
+        self.ending.as_mut()
     }
 
     fn key(&mut self, key: Key, shared: &mut Shared) -> bool {
         match key {
             Key::Char('s') => {} // it brakes here; slow motion is for the other modes
-            Key::Tab => {
-                if let Some(race) = &mut self.race {
-                    race.autopilot_on = !race.autopilot_on;
-                    race.drift.reset();
-                }
-            }
-            Key::Enter if self.race.as_ref().is_some_and(|r| r.ended_at.is_some()) => {
+            Key::Enter if self.is_over() => {
                 self.restart(shared);
                 shared.game.reset_cameras();
             }

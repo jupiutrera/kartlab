@@ -16,6 +16,7 @@ use kart_render::rect::Rect;
 use kart_render::surface::Surface;
 use kart_render::ui::{self, Text};
 
+use super::entries::{Flow, Step};
 use super::hub::{Hub, Nav};
 use super::widgets::{Page, W, heading, hint, horizontal, scroll_bar, vertical, wrapped};
 use crate::app::Key;
@@ -156,6 +157,40 @@ pub fn resolve(choice: &str, paths: &Paths, random: &mut Rng) -> Result<Arc<Trac
         return train_track(seed, &TrackParams::default()).map_err(|_| unknown());
     }
     Err(unknown())
+}
+
+/// The circuit after the one of a game: the next evaluation one, another random one or, among
+/// those with a name of their own, the next that the game admits.
+pub fn following(hub: &mut Hub, flow: &Flow) -> String {
+    if flow.track.starts_with("random") {
+        hub.random_seed = sample_train_seed(&mut hub.random);
+        return format!("random:{}", hub.random_seed);
+    }
+    let number = flow.track.strip_prefix("eval:");
+    let track = if let Some(number) = number.and_then(|n| n.parse::<usize>().ok()) {
+        format!("eval:{}", number % EVAL_TRACKS + 1)
+    } else {
+        let purpose = if flow.entry.steps.contains(&Step::LearnTrack) {
+            Purpose::Learn
+        } else {
+            Purpose::Play
+        };
+        // The page looks at what the game admits.
+        hub.flow = Some(flow.clone());
+        let mut keys: Vec<String> = TrackPage::new(hub, purpose)
+            .cards
+            .into_iter()
+            .filter(|card| card.error.is_none())
+            .map(|card| card.key)
+            .filter(|key| key != "random" && !key.starts_with("eval:"))
+            .collect();
+        let at = keys.iter().position(|key| *key == flow.track);
+        let next = at.map_or(0, |at| (at + 1) % keys.len());
+        keys.swap_remove(next)
+    };
+    hub.settings.last_track.clone_from(&track);
+    hub.save_settings();
+    track
 }
 
 fn showcase_cards() -> impl Iterator<Item = Card> {

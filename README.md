@@ -63,7 +63,8 @@ cargo run --release -- drive --time-trial --track-file tracks/ejemplo.json
 | Key | Action |
 | --- | --- |
 | Arrows or WASD | Steer, accelerate and brake (reverse when stopped) |
-| Shift | Drift: hold it while steering |
+| Shift or Space | Drift: hold it while steering |
+| Esc or P | Pause: go on, restart, options, another circuit or leave |
 | R | Back to the start line |
 | K | Turn the time trial on or off |
 | F, I | Ghost of the record and ghost of the AI |
@@ -72,9 +73,13 @@ cargo run --release -- drive --time-trial --track-file tracks/ejemplo.json
 | E, N | Next evaluation track; random track |
 | C, V | Camera; day, sunset or night |
 | T, G | View from above; rays the AI sees |
-| P, L | Pause; light mode (30 fps) |
+| L | Light mode (30 fps) |
 | F3, F9, F11, F12 | Diagnostics; sound; full screen; screenshot in `capturas/` |
-| H, Esc | Help; back |
+| H | Help, which stops the game too |
+
+In time trials, duels and races, the keys to try things out (Tab, 1, 2, 3, E and N) do nothing: they are right next to the ones that drive. If the window loses the focus, the game pauses by itself. At the end, the buttons under the results race again, go on to the next circuit or go back to the menu.
+
+![The pause menu in a race](docs/img/pausa.png)
 
 In **Opciones**, «Velocidad» sets the pace of everything: Normal, Rápida (the default, 25% faster) or Muy rápida (50% faster). It is the same simulation with more steps per second, so the game's clock speeds up along with the karts, and records and the AI are valid at all three. «Vibración de cámara» turns off the shake of a blow.
 
@@ -84,13 +89,13 @@ In **Opciones**, «Velocidad» sets the pace of everything: Normal, Rápida (the
 
 Three laps with a countdown. Your best lap on each track is saved in `records/` and comes back as a blue ghost, with the live gap under the clock. Only whole laps driven by hand count. If the track or the physics of the kart change, the record is ignored with a notice.
 
-If the AI knows the track, its ghost races beside you, lap against lap: on the first one it starts from a standstill, as you do, and on the other two it drives the best laps it can. The fastest sets the **gold**. Silver is within 5% and bronze within 12%. At the end, M opens a map with the stretches where you win and where you lose.
+If the AI knows the track, its ghost races beside you, lap against lap: on the first one it starts from a standstill, as you do, and on the other two it drives the best laps it can. The fastest sets the **gold**. Silver is within 5% and bronze within 12%. At the end, «Comparar» (or M) opens a map with the stretches where you win and where you lose.
 
 ### Drift and turbo
 
 ![Drift with sparks](docs/img/derrape.png)
 
-Above 36 km/h, steering and off the grass, hold **Shift**: the kart slides and turns tighter. Steer in to close the drift and counter-steer to open it. Letting go gives a turbo in proportion to the time drifted, up to 2.4 s. The sparks tell how much you have:
+Above 36 km/h, steering and off the grass, hold **Shift** or **Space**: the kart slides and turns tighter. Steer in to close the drift and counter-steer to open it. Letting go gives a turbo in proportion to the time drifted, up to 2.4 s. The sparks tell how much you have:
 
 | Sparks | Drifting for | Turbo |
 |---|---|---|
@@ -159,8 +164,11 @@ cargo run --release -- viewer --mode race --track canyon  # straight to a race o
 | 0 | Remove the sabotage |
 | J | Swarm (in the progression) |
 | S | Slow motion |
-| WASD, Shift, Tab, Enter | In the race against the AI: drive, drift, autopilot and race again |
-| R, 1, 2, 3, E, N, C, V, G, P, L, F3, F9, F11, F12, H, Esc | As when driving |
+| P or Space | Pause |
+| R, 1, 2, 3, E, N, C, V, G, L, F3, F9, F11, F12, H | As when driving |
+| Esc | Back |
+
+The race against the AI is driven, drifted and paused with the same keys as everything else.
 
 ### Brain panel
 

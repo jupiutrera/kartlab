@@ -30,8 +30,8 @@ Los datos de referencia de `tests/golden/` se grabaron con Python y se quedan co
 | `test_crossings_render.py` | `render/bridge.rs` (la cámara de retransmisión no salta en el cruce), `render src/scene.rs`, `render/topdown.rs`, `render/world.rs` | Nada relevante. |
 | `test_display.py` | `app/window.rs` (mayor escala entera) | La declaración DPI: la hace `winit`. |
 | `test_docs_utf8.py` | `app/project.rs` | Nada. |
-| `test_drift.py` | `rules/kart.rs` y `rules/driving.rs` (entrada, fin en hierba, turbo, rearme), `parity/core.rs` (mismas trayectorias con y sin derrape) | La comparación contra una copia literal de `step_kart`: la sustituyen las trayectorias grabadas. El derrape al conducir: `app/conducir.rs` (`shift_drifts_in_both_views_and_the_autopilot_never_does`). |
-| `test_drive.py` | `app/conducir.rs` (`arrows_and_wasd_drive_and_opposite_keys_cancel`, `keys_switch_tracks_cameras_views_and_modes`, `restarting_goes_back_to_the_line_and_escape_leaves`, imágenes comparadas), `render/view.rs`, `render/hud.rs` | Nada relevante. |
+| `test_drift.py` | `rules/kart.rs` y `rules/driving.rs` (entrada, fin en hierba, turbo, rearme), `parity/core.rs` (mismas trayectorias con y sin derrape) | La comparación contra una copia literal de `step_kart`: la sustituyen las trayectorias grabadas. El derrape al conducir: `app/conducir.rs` (`shift_and_space_drift_in_both_views_and_the_autopilot_never_does`). |
+| `test_drive.py` | `app/conducir.rs` (`arrows_and_wasd_drive_and_opposite_keys_cancel`, `keys_switch_tracks_cameras_views_and_modes`, `restarting_goes_back_to_the_line_and_the_pause_leaves`, imágenes comparadas), `render/view.rs`, `render/hud.rs` | Nada relevante. |
 | `test_editor.py` | `app/editor/` (`editing`, `model`, `saving`, `command`, `pictures`) | Los tests de la validación en segundo plano: en Rust es inmediata. |
 | `test_editor_crossings.py` | `app/editor/crossings.rs`, `parity/files.rs` (`crossing_edits_give_the_same_designs`) | Nada relevante. |
 | `test_env.py` | `rules/environment.rs`, `parity/core.rs` (observaciones y recompensas) | `check_env` y el registro en Gymnasium: no hay Gymnasium. |
@@ -99,3 +99,6 @@ Las referencias se comparan píxel a píxel, sin margen, en Windows y en Linux. 
   - `topdown_harbor.png`, `topdown_eval7.png`, `topdown_eight.png` y `topdown_bridge.png`: solo cambian las chispas y la llama, que tienen los colores y los tamaños de los tres niveles.
   - `menu_options.png`: fila «Vibración de cámara» y filas un píxel más juntas.
   - `mundo-derrape.png` es nueva: cada nivel, el empujón y un derrape perdido, de día y de noche.
+- La pausa y los botones (24 de diciembre de 2026):
+  - `drive_help.png` y `drive_above_help.png`: las teclas nuevas. La ayuda para el juego, así que ahora se abre al final, después de los mismos 100 fotogramas.
+  - `drive_results.png`, `drive_results_3d.png` y `results.png`: botones en vez de la línea «Intro repetir, Esc salir».

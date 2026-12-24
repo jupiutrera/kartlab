@@ -27,7 +27,8 @@ use kart_render::visual::KartVisual;
 use kart_render::{CANVAS_H, CANVAS_W, font};
 use kart_train::run::RunPaths;
 
-use crate::app::{Activity, Context, Event, Input, Key, Stepper};
+use crate::app::{Activity, Context, Event, Input, Key, MouseButton, Stepper, Wish};
+use crate::panels::choices::{Choice, Choices};
 use crate::panels::overlays::{draw_help, help_plate, toggle_text};
 use crate::panels::racehud::{self, Results};
 use crate::paths::Paths;
@@ -37,8 +38,11 @@ use crate::play::duel::{Duel, Verdict};
 use crate::play::pilots;
 use crate::play::rival::{self, LapRecorder, Medal, RivalLaps};
 use crate::play::session::{BANNER_SECONDS, COUNTDOWN_FRAMES, Row, State, TrialSession};
+use crate::play::settings::Settings;
 use crate::screens::duel as duel_hud;
+use crate::screens::hands;
 use crate::screens::losses::LossesScreen;
+use crate::screens::menu::MenuScreen;
 use crate::sound::{self, Cue, Sound};
 
 const TITLE: &str = "KART LAB: conducción libre";
@@ -57,8 +61,11 @@ const RIVAL_RAMPS: [usize; 2] = [3, 4];
 const DUEL_RAMPS: [usize; 4] = [3, 4, 5, 2];
 /// The arms of the X where a beginner ended (m).
 const WRECK_REACH: f64 = 1.6;
-/// The keys that a duel has no use for: another circuit, the record, the other ghosts.
-const NOT_IN_A_DUEL: [&str; 6] = ["K", "F", "I", "1 2 3", "E", "N"];
+/// The keys to try things out, which do nothing with something at stake: most of them are next to
+/// the ones that drive.
+const NOT_AT_STAKE: [&str; 4] = ["Tab", "1 2 3", "E", "N"];
+/// Nor has a duel any use for these: the record, the other ghosts, starting again at once.
+const NOT_IN_A_DUEL: [&str; 4] = ["R", "K", "F", "I"];
 /// No tag on a ghost closer than this to the player (m).
 const LABEL_MIN_GAP: f64 = 5.0;
 /// The ghosts in the view from above: the record and the AI.
@@ -67,8 +74,10 @@ const GHOST_INKS: [u8; 2] = [47, 41];
 const MESSAGE_SECONDS: f64 = 4.0;
 /// Usual height of the big lettering in the view from above, below its panels.
 const SIGN_Y: i32 = 105;
-const HELP: [(&str, &str); 22] = [
+const HELP: [(&str, &str); 21] = [
     ("Flechas/WASD", "conducir"),
+    ("Mayús/Espacio", "derrapar"),
+    ("Esc o P", "pausa"),
     ("R", "reiniciar"),
     ("K", "contrarreloj"),
     ("F", "fantasma"),
@@ -77,8 +86,6 @@ const HELP: [(&str, &str); 22] = [
     ("V", "luz"),
     ("T", "vista cenital"),
     ("G", "rayos"),
-    ("P", "pausa"),
-    ("Mayús", "derrape y turbo"),
     ("Tab", "piloto automático"),
     ("1 2 3", "circuitos fijos"),
     ("E", "otra evaluación"),
@@ -89,7 +96,6 @@ const HELP: [(&str, &str); 22] = [
     ("F11", "pantalla completa"),
     ("F12", "captura"),
     ("H", "ayuda"),
-    ("Esc", "volver"),
 ];
 /// Rows of the left column of the help.
 const HELP_LEFT: usize = 11;
@@ -115,6 +121,8 @@ pub struct DriveOptions {
     pub tempo: f64,
     /// A blow shakes the camera.
     pub shakes: bool,
+    /// The menu opened this, and can open it again on another circuit.
+    pub from_menu: bool,
 }
 
 impl DriveOptions {
@@ -132,6 +140,7 @@ impl DriveOptions {
             rival: None,
             tempo: 1.0,
             shakes: true,
+            from_menu: false,
         }
     }
 }
@@ -142,15 +151,6 @@ pub fn wall_side(racer: &Racer) -> (f64, f64, f64) {
     let (sin, cos) = kart.heading.sin_cos();
     let side = 0.6 * racer.position.lateral.signum();
     (kart.x - sin * side, kart.y + cos * side, racer.level_z())
-}
-
-/// Steering and throttle from the arrows or WASD (steering above zero turns left).
-pub fn keyboard_controls(input: &Input) -> (f64, f64) {
-    let held = |arrow, letter| f64::from(u8::from(input.any_down(&[arrow, Key::Char(letter)])));
-    (
-        held(Key::Left, 'a') - held(Key::Right, 'd'),
-        held(Key::Up, 'w') - held(Key::Down, 's'),
-    )
 }
 
 /// The view from above, with a HUD of its own that only keeps track of the panels.
@@ -172,6 +172,8 @@ pub struct DriveScreen {
     options: DriveOptions,
     /// Where the runs of the AI are; `None` drives without it.
     paths: Option<Paths>,
+    /// Where the settings are; `None`: they are not changed from here.
+    home: Option<Paths>,
     store: RecordStore,
     /// The track being driven: the chosen one, with the line of its record.
     track: Arc<Track>,
@@ -192,7 +194,14 @@ pub struct DriveScreen {
     /// From above: follow the kart, or show the whole track.
     follow: bool,
     variant: Variant,
-    paused: bool,
+    /// The menu over the game while it is paused.
+    pause: Option<Choices>,
+    /// The buttons under the results.
+    ending: Option<Choices>,
+    /// The options open over the picture of the next frame.
+    opening_settings: bool,
+    /// The settings before the player went to change them.
+    settings_before: Option<Settings>,
     show_help: bool,
     show_rays: bool,
     show_ghost: bool,
@@ -264,6 +273,7 @@ impl DriveScreen {
         let store = RecordStore::new(pilots::duel_folder(paths, &options.track));
         let mut screen = Self::with_records(store, options);
         screen.duel = Some(duel);
+        screen.home = Some(paths.clone());
         screen.restart();
         screen
     }
@@ -274,6 +284,7 @@ impl DriveScreen {
         let autopilot = Autopilot::new(&track, &racer.params);
         let mut screen = Self {
             store,
+            home: paths.clone(),
             paths,
             start: options.start,
             racer,
@@ -290,7 +301,10 @@ impl DriveScreen {
             camera: options.camera,
             follow: true,
             variant: options.variant,
-            paused: false,
+            pause: None,
+            ending: None,
+            opening_settings: false,
+            settings_before: None,
             show_help: false,
             show_rays: false,
             show_ghost: true,
@@ -327,6 +341,11 @@ impl DriveScreen {
 
     pub fn options(&self) -> &DriveOptions {
         &self.options
+    }
+
+    pub fn set_autopilot(&mut self, on: bool) {
+        self.autopilot_on = on;
+        self.drift.reset();
     }
 
     pub fn set_rays(&mut self, on: bool) {
@@ -370,7 +389,16 @@ impl DriveScreen {
     }
 
     pub fn paused(&self) -> bool {
-        self.paused
+        self.pause.is_some()
+    }
+
+    pub fn help_open(&self) -> bool {
+        self.show_help
+    }
+
+    /// The buttons under the results, once they are up.
+    pub fn ending(&self) -> Option<&Choices> {
+        self.ending.as_ref()
     }
 
     pub fn from_above(&self) -> bool {
@@ -502,6 +530,7 @@ impl DriveScreen {
         self.recorder.begin(&self.racer);
         self.best = None;
         self.medal = None;
+        self.ending = None;
         self.wall = sound::Contact::default();
         self.drift.reset();
         self.session =
@@ -531,6 +560,7 @@ impl DriveScreen {
         self.ghost = Ghost::default();
         self.rival_ghost = Ghost::default();
         self.session = None;
+        self.help = None; // other keys
         if on {
             self.find_rival();
             self.restart();
@@ -790,8 +820,8 @@ impl DriveScreen {
             match session.advance() {
                 State::Countdown => {
                     self.controls = (0.0, 0.0);
-                    // A Shift held through the countdown starts no drift until it is released.
-                    self.drift.hold = input.shift();
+                    // A button held through the countdown starts no drift until it is released.
+                    self.drift.hold = hands::controls(input).drift;
                     self.drift.reset();
                     return;
                 }
@@ -806,8 +836,9 @@ impl DriveScreen {
             self.autopilot.act(&self.racer)
         } else {
             manual = true;
-            self.drift.hold = input.shift();
-            keyboard_controls(input)
+            let hands = hands::controls(input);
+            self.drift.hold = hands.drift;
+            (hands.steer, hands.throttle)
         };
         let (steer, throttle) = self.controls;
         if manual {
@@ -877,7 +908,7 @@ impl DriveScreen {
 
     /// The race format over a view: lap bar, countdown, banners and results. True once the
     /// results are up.
-    fn draw_session(&self, canvas: &mut Surface, hud: &mut Hud, sign_y: Option<i32>) -> bool {
+    fn draw_session(&mut self, canvas: &mut Surface, hud: &mut Hud, sign_y: Option<i32>) -> bool {
         let Some(session) = &self.session else {
             return false;
         };
@@ -944,13 +975,27 @@ impl DriveScreen {
             title: "Resultados",
             place: None,
             lines: &lines,
-            footer: if self.can_compare() {
-                "Intro repetir, M comparar, Esc salir"
-            } else {
-                "Intro repetir, Esc salir"
-            },
         };
-        racehud::results(canvas, hud, &what, session.results_age()).is_some()
+        let age = session.results_age();
+        let next = self.ending.take();
+        let mut next = next.unwrap_or_else(|| Choices::over(self.after_the_end()));
+        let card = racehud::results(canvas, hud, &what, &mut next, age);
+        self.ending = card.map(|_| next);
+        card.is_some()
+    }
+
+    /// What can be done once it is over.
+    fn after_the_end(&self) -> Vec<Choice> {
+        let mut next = vec![Choice::Repeat];
+        if self.can_compare() {
+            next.push(Choice::Compare);
+        }
+        if self.options.from_menu {
+            next.extend([Choice::NextTrack, Choice::Menu]);
+        } else {
+            next.push(Choice::Quit);
+        }
+        next
     }
 
     /// The rows of the results table with their colours.
@@ -997,21 +1042,40 @@ impl DriveScreen {
         self.rival.is_some() && self.best.is_some()
     }
 
-    fn draw_help(&mut self, canvas: &mut Surface) {
-        let duel = self.duel.is_some();
-        let plate = self.help.get_or_insert_with(|| {
-            let mut rows = HELP.to_vec();
-            if duel {
-                rows.retain(|(key, _)| !NOT_IN_A_DUEL.contains(key));
-            }
-            let left = if duel {
-                rows.len().div_ceil(2)
-            } else {
-                HELP_LEFT
-            };
-            help_plate(&rows, left)
-        });
-        draw_help(canvas, plate);
+    /// A record or the lives of a duel depend on what the player does.
+    fn at_stake(&self) -> bool {
+        self.trial.is_some() || self.duel.is_some()
+    }
+
+    /// Whether K changes between driving freely and against the clock.
+    fn may_change_mode(&self) -> bool {
+        !self.options.time_trial && self.duel.is_none()
+    }
+
+    /// The help or the menu over the game, if one is open.
+    fn draw_over(&mut self, canvas: &mut Surface) {
+        if self.show_help {
+            let plate = self.help.take().unwrap_or_else(|| {
+                let mut rows = HELP.to_vec();
+                rows.retain(|(key, _)| {
+                    !(self.at_stake() && NOT_AT_STAKE.contains(key)
+                        || self.duel.is_some() && NOT_IN_A_DUEL.contains(key)
+                        || *key == "K" && !self.may_change_mode())
+                });
+                let left = if rows.len() == HELP.len() {
+                    HELP_LEFT
+                } else {
+                    rows.len().div_ceil(2)
+                };
+                help_plate(&rows, left)
+            });
+            draw_help(canvas, &plate);
+            self.help = Some(plate);
+        } else if let Some(pause) = &mut self.pause
+            && !self.opening_settings
+        {
+            pause.draw_paused(canvas, &self.track.name);
+        }
     }
 
     fn draw_3d(&mut self, canvas: &mut Surface, ctx: &Context) {
@@ -1032,7 +1096,7 @@ impl DriveScreen {
         let Some(mut game) = self.game.take() else {
             return;
         };
-        let dt = if self.paused {
+        let dt = if self.stopped() {
             0.0
         } else {
             self.game_time(ctx)
@@ -1042,9 +1106,6 @@ impl DriveScreen {
         let mut extra = vec![self.track.name.clone()];
         if self.trial.is_some() {
             extra.push(toggle_text("Fantasma", self.show_ghost));
-        }
-        if self.paused {
-            extra.push("PAUSA".to_owned());
         }
         if !self.show_help {
             extra.push("H: ayuda".to_owned());
@@ -1064,13 +1125,12 @@ impl DriveScreen {
         if let Some(session) = &self.session {
             // The lap bar shows the laps; the mode panel only at first.
             info.lap_panel = self.duel.is_some() && session.state() == State::Racing;
-            info.label_panel = session.state() == State::Countdown || self.show_help || self.paused;
+            info.label_panel = session.state() == State::Countdown || self.stopped();
         }
+        info.label_panel &= self.pause.is_none(); // the menu goes there
         game.draw(canvas, &pose, &karts, Some(info), ctx.dt, ctx.now);
         self.draw_session(canvas, &mut game.hud, None);
-        if self.show_help {
-            self.draw_help(canvas);
-        }
+        self.draw_over(canvas);
         game.finish(canvas, ctx.fps, ctx.now);
         self.game = Some(game);
     }
@@ -1138,9 +1198,7 @@ impl DriveScreen {
         if !results_up {
             self.draw_message(canvas, ctx.now);
         }
-        if self.show_help {
-            self.draw_help(canvas);
-        }
+        self.draw_over(canvas);
         self.above = Some(above);
     }
 
@@ -1222,9 +1280,6 @@ impl DriveScreen {
         if let Some(fps) = fps.filter(|&fps| fps > 0.0) {
             state.push((format!("{fps:.0} fps"), ui::STONE_LIGHT));
         }
-        if self.paused {
-            state.push(("PAUSA".to_owned(), ui::ORANGE));
-        }
         if !self.show_help {
             state.push(("H: ayuda".to_owned(), ui::STONE_LIGHT));
         }
@@ -1264,34 +1319,121 @@ impl DriveScreen {
             .draw(canvas, CANVAS_W / 2, 161);
     }
 
-    fn key_down(&mut self, key: Key, ctx: &mut Context) {
-        let finished = self
-            .session
-            .as_ref()
-            .is_some_and(|session| session.state() == State::Finished);
-        if self.duel.is_some() && matches!(key, Key::Char('1'..='3' | 'e' | 'n' | 'k' | 'f' | 'i'))
-        {
-            return;
+    // -- pause, results and keys ------------------------------------------------------------
+
+    fn finished(&self) -> bool {
+        let session = self.session.as_ref();
+        session.is_some_and(|session| session.state() == State::Finished)
+    }
+
+    /// Nothing moves: the game is paused or the help is open.
+    fn stopped(&self) -> bool {
+        self.pause.is_some() || self.show_help
+    }
+
+    /// Stop the game and ask what to do. Once it is over there is nothing to stop.
+    fn pause_game(&mut self) {
+        if self.pause.is_none() && !self.finished() {
+            let settings = self.home.is_some();
+            self.pause = Some(Choices::paused(settings, self.options.from_menu));
         }
-        match key {
-            Key::Escape => {
-                ctx.sound.play(Cue::Back);
-                if let Some(title) = self.previous_title.take() {
-                    ctx.window.title = title;
-                }
-                ctx.close();
+    }
+
+    fn leave(&mut self, wish: Option<Wish>, ctx: &mut Context) {
+        if let Some(title) = self.previous_title.take() {
+            ctx.window.title = title;
+        }
+        match wish {
+            Some(wish) => ctx.close_for(wish),
+            None => ctx.close(),
+        }
+    }
+
+    fn choose(&mut self, choice: Choice, ctx: &mut Context) {
+        match choice {
+            Choice::Resume => self.pause = None,
+            Choice::Restart | Choice::Repeat => {
+                self.pause = None;
+                self.restart();
             }
+            Choice::Settings => self.opening_settings = true,
+            Choice::Compare => self.compare(ctx),
+            Choice::OtherTrack => self.leave(Some(Wish::OtherTrack), ctx),
+            Choice::NextTrack => self.leave(Some(Wish::NextTrack), ctx),
+            Choice::Rules => self.leave(Some(Wish::Rules), ctx),
+            Choice::Quit | Choice::Menu => self.leave(None, ctx),
+        }
+    }
+
+    /// The map of where the best lap wins and loses against the AI.
+    fn compare(&self, ctx: &mut Context) {
+        if let (Some(ai), Some(best)) = (&self.rival, &self.best) {
+            let losses = LossesScreen::new(&self.track, best, ai.best());
+            ctx.open(Box::new(losses));
+        }
+    }
+
+    /// The options, over the picture of the paused game.
+    fn open_settings(&mut self, picture: &Surface, ctx: &mut Context) {
+        if let Some(home) = &self.home {
+            self.settings_before = Some(Settings::load(&home.settings()));
+            let options = MenuScreen::options_over(home.clone(), picture.clone());
+            ctx.open(Box::new(options));
+        }
+    }
+
+    /// Take what the player has just changed in the options, and only that.
+    fn take_settings(&mut self) {
+        let (Some(before), Some(home)) = (self.settings_before.take(), &self.home) else {
+            return;
+        };
+        let now = Settings::load(&home.settings());
+        if now.light != before.light {
+            self.variant = now.light;
+        }
+        if now.camera != before.camera {
+            self.camera = now.camera_kind().unwrap_or(CameraKind::Chase);
+        }
+        if now.tempo != before.tempo {
+            self.options.tempo = now.tempo.factor();
+        }
+        if now.shake != before.shake {
+            self.options.shakes = now.shake;
+        }
+        if let Some(game) = &mut self.game {
+            game.world.set_variant(self.variant);
+            game.shakes = self.options.shakes;
+            if game.camera() != self.camera {
+                game.set_camera(self.camera);
+            }
+        }
+    }
+
+    fn key_down(&mut self, key: Key, ctx: &mut Context) {
+        let finished = self.finished();
+        let at_stake = self.at_stake();
+        let duel = self.duel.is_some();
+        match key {
+            Key::Escape if finished => {
+                ctx.sound.play(Cue::Back);
+                self.leave(None, ctx);
+            }
+            Key::Escape | Key::Char('p') if !finished => {
+                ctx.sound.play(Cue::Accept);
+                self.pause_game();
+            }
+            // Too close to the keys that drive to do anything with something at stake.
+            Key::Tab | Key::Char('1'..='3' | 'e' | 'n') if at_stake => {}
+            Key::Char('r' | 'f' | 'i') if duel => {}
+            Key::Char('k') if !self.may_change_mode() => {}
             Key::Char('r') => self.restart(),
             Key::Enter if finished => {
                 ctx.sound.play(Cue::Accept);
                 self.restart();
             }
-            Key::Char('m') if finished => {
-                if let (Some(ai), Some(best)) = (&self.rival, &self.best) {
-                    ctx.sound.play(Cue::Accept);
-                    let losses = LossesScreen::new(&self.track, best, ai.best());
-                    ctx.open(Box::new(losses));
-                }
+            Key::Char('m') if finished && self.can_compare() => {
+                ctx.sound.play(Cue::Accept);
+                self.compare(ctx);
             }
             Key::Char('1') => self.showcase("harbor"),
             Key::Char('2') => self.showcase("canyon"),
@@ -1346,12 +1488,8 @@ impl DriveScreen {
                     game.world.set_light_mode(light);
                 }
             }
-            Key::Tab => {
-                self.autopilot_on = !self.autopilot_on;
-                self.drift.reset();
-            }
-            Key::Char('p') => self.paused = !self.paused,
-            Key::Char('h') => self.show_help = !self.show_help,
+            Key::Tab => self.set_autopilot(!self.autopilot_on),
+            Key::Char('h') => self.show_help = true,
             _ => {}
         }
     }
@@ -1376,9 +1514,37 @@ impl Activity for DriveScreen {
         self.previous_title = Some(std::mem::replace(&mut ctx.window.title, TITLE.to_owned()));
     }
 
+    fn resumed(&mut self, _ctx: &mut Context) {
+        self.take_settings();
+    }
+
     fn event(&mut self, event: &Event, ctx: &mut Context) {
-        if let Event::KeyDown(key) = *event {
-            self.key_down(key, ctx);
+        if *event == Event::FocusLost {
+            return self.pause_game();
+        }
+        if self.show_help {
+            let closes = matches!(
+                event,
+                Event::KeyDown(Key::Escape | Key::Char('h'))
+                    | Event::MouseDown(_, MouseButton::Left)
+            );
+            self.show_help = !closes;
+            return;
+        }
+        let paused = self.pause.is_some();
+        if let Some(choices) = self.pause.as_mut().or(self.ending.as_mut())
+            && let Some(choice) = choices.event(event, &mut ctx.sound)
+        {
+            return self.choose(choice, ctx);
+        }
+        match *event {
+            Event::KeyDown(Key::Escape | Key::Char('p')) if paused => {
+                ctx.sound.play(Cue::Back);
+                self.pause = None;
+            }
+            Event::KeyDown(Key::Char('h')) if paused => self.show_help = true,
+            Event::KeyDown(key) if !paused => self.key_down(key, ctx),
+            _ => {}
         }
     }
 
@@ -1395,7 +1561,7 @@ impl Activity for DriveScreen {
         if !self.build_view(canvas, ctx) {
             return;
         }
-        if !self.paused {
+        if !self.stopped() {
             // Without a player a frame is exactly one step.
             let steps = if ctx.interactive {
                 let dt = if late { DT } else { self.game_time(ctx) };
@@ -1424,6 +1590,9 @@ impl Activity for DriveScreen {
             self.draw_above(canvas, ctx);
         } else {
             self.draw_3d(canvas, ctx);
+        }
+        if std::mem::take(&mut self.opening_settings) {
+            self.open_settings(canvas, ctx);
         }
     }
 

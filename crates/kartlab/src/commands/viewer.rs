@@ -162,8 +162,9 @@ pub fn run(options: &Options) -> Result<(), String> {
         tempo: settings.tempo.factor(),
         shakes: settings.shake,
         // A run asked for by name races on every circuit.
-        pilots: options.run.is_none().then_some(paths),
-        usual: None,
+        pilots: options.run.is_none().then(|| paths.clone()),
+        home: Some(paths),
+        from_menu: false,
     })?;
     show(Box::new(screen), &options.window)
 }
