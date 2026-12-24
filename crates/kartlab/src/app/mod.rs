@@ -81,6 +81,17 @@ impl Default for WindowState {
     }
 }
 
+/// What the player wants when a game closes. Whoever opened it sees to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wish {
+    /// The same game on a circuit still to be chosen.
+    OtherTrack,
+    /// The same game on the circuit that comes next.
+    NextTrack,
+    /// The same game with other options.
+    Rules,
+}
+
 enum Change {
     Open(Box<dyn Activity>),
     Close,
@@ -104,6 +115,7 @@ pub struct Context {
     pub sound: Sound,
     /// What the program itself says on top of any screen, and until when.
     message: Option<(String, f64)>,
+    wish: Option<Wish>,
     changes: Vec<Change>,
 }
 
@@ -118,6 +130,7 @@ impl Context {
             interactive,
             sound,
             message: None,
+            wish: None,
             changes: Vec::new(),
         }
     }
@@ -130,6 +143,18 @@ impl Context {
     /// Close the current activity, after the current frame.
     pub fn close(&mut self) {
         self.changes.push(Change::Close);
+    }
+
+    /// Close the current activity because the player wants something else of the one that opened
+    /// it.
+    pub fn close_for(&mut self, wish: Wish) {
+        self.wish = Some(wish);
+        self.close();
+    }
+
+    /// What the activity that has just closed asks for: for [`Activity::resumed`].
+    pub fn take_wish(&mut self) -> Option<Wish> {
+        self.wish.take()
     }
 
     /// Close everything without asking.
@@ -353,6 +378,7 @@ impl Stage {
                         if let Some(top) = self.stack.last_mut() {
                             top.resumed(&mut self.ctx);
                         }
+                        self.ctx.wish = None;
                     }
                     Change::Quit => self.stack.clear(),
                 }

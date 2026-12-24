@@ -17,7 +17,7 @@ use kart_render::palette::{KART_RAMPS, rgb};
 use kart_render::surface::Surface;
 use kart_train::policy::{Policy, SavedPolicy};
 use kart_train::run::RunPaths;
-use kartlab::app::{Activity, Context, Event, Key, MouseButton, Stage};
+use kartlab::app::{Activity, Context, Event, Key, MouseButton, Stage, Wish};
 use kartlab::paths::Paths;
 use kartlab::play::settings::Settings;
 use kartlab::play::training::hold_lock;
@@ -401,7 +401,7 @@ fn what_a_screen_on_top_saves_is_not_lost() {
     let mut settings = Settings::load(&folder.0.join("settings.json"));
     settings.race_laps = 5;
     settings.save(&folder.0.join("settings.json"));
-    menu.press(Key::Escape);
+    menu.keys(&LEAVE);
     open(&mut menu, "opciones");
     menu.keys(&[Key::Down, Key::Right]);
     let settings = Settings::load(&folder.0.join("settings.json"));
@@ -563,13 +563,25 @@ fn a_circuit_file_that_is_not_valid_shows_why() {
 
 // -- what the menu opens ------------------------------------------------------------------------
 
-/// The last Enter of a flow: a screen opens on top, and Esc comes back to the list.
-fn comes_back(menu: &mut Menu) {
+/// The last line of the menu of a paused game.
+const LEAVE: [Key; 3] = [Key::Escape, Key::Up, Key::Enter];
+
+/// The last Enter of a flow: a screen opens on top, and these keys come back to the list.
+fn comes_back_with(menu: &mut Menu, keys: &[Key]) {
     load(menu);
+    leaves(menu, keys);
+}
+
+/// The same, with the game already on top.
+fn leaves(menu: &mut Menu, keys: &[Key]) {
     assert_eq!((menu.depth(), menu.message()), (2, None));
-    menu.press(Key::Escape);
+    menu.keys(keys);
     assert_eq!((menu.depth(), menu.page()), (1, "menu"));
     assert_eq!(menu.ctx.window.title, "KART LAB");
+}
+
+fn comes_back(menu: &mut Menu) {
+    comes_back_with(menu, &LEAVE);
 }
 
 #[test]
@@ -588,8 +600,81 @@ fn every_game_opens_on_top_of_the_menu_and_comes_back_to_it() {
     for entry in ["ver", "carrera-versiones", "progresion"] {
         open(&mut menu, entry);
         menu.press(Key::Enter);
-        comes_back(&mut menu);
+        comes_back_with(&mut menu, &[Key::Escape]);
     }
+}
+
+/// The circuit that the game on top is being played on, as the menu remembers it.
+fn last_track(folder: &Folder) -> String {
+    Settings::load(&folder.0.join("settings.json")).last_track
+}
+
+#[test]
+fn a_paused_game_leads_to_another_circuit() {
+    let folder = Folder::new("another");
+    let mut menu = menu(&folder);
+    open(&mut menu, "contrarreloj");
+    menu.keys(&[Key::Enter, Key::Enter]);
+    load(&mut menu);
+    assert_eq!(menu.depth(), 2);
+    // Seguir, Reiniciar, Opciones, Otro circuito, Salir.
+    menu.keys(&[Key::Escape, Key::Up, Key::Up, Key::Enter]);
+    assert_eq!((menu.depth(), menu.page()), (1, "track"));
+    menu.keys(&[Key::Right, Key::Enter]);
+    load(&mut menu);
+    assert_eq!(last_track(&folder), "canyon");
+    leaves(&mut menu, &LEAVE);
+}
+
+#[test]
+fn after_a_race_comes_the_next_circuit_or_the_options_of_the_race() {
+    let folder = Folder::new("next");
+    tiny_run(&folder, "2026-01-01_0000_ai");
+    let mut menu = menu(&folder);
+    open(&mut menu, "carrera");
+    menu.keys(&[Key::Enter, Key::Enter, Key::Enter]);
+    load(&mut menu);
+    // What the buttons under the results ask for.
+    let ask = |menu: &mut Menu, wish: Wish| {
+        assert_eq!((menu.depth(), menu.message()), (2, None));
+        menu.ctx.close_for(wish);
+        menu.frames(1);
+        assert_eq!(menu.depth(), 1);
+    };
+    for next in ["canyon", "plateau", "harbor"] {
+        ask(&mut menu, Wish::NextTrack);
+        load(&mut menu);
+        assert_eq!(last_track(&folder), next, "round the ones with a name");
+    }
+    ask(&mut menu, Wish::Rules);
+    assert_eq!(menu.page(), "race");
+    menu.press(Key::Enter);
+    comes_back(&mut menu);
+    assert_eq!(menu.page(), "menu");
+}
+
+#[test]
+fn the_options_open_over_a_paused_game_and_it_takes_them() {
+    let folder = Folder::new("paused-options");
+    let mut menu = menu(&folder);
+    open(&mut menu, "conduccion");
+    menu.keys(&[Key::Enter, Key::Enter]);
+    load(&mut menu);
+    menu.frames(30);
+    let title = menu.ctx.window.title.clone();
+    let day = menu.canvas.pixels.clone();
+    menu.keys(&[Key::Escape, Key::Down, Key::Down, Key::Enter]);
+    menu.frames(1);
+    assert_eq!((menu.depth(), &menu.ctx.window.title), (3, &title));
+    // The third row is the light: one step is sunset.
+    menu.keys(&[Key::Down, Key::Down, Key::Right, Key::Escape]);
+    menu.frames(1);
+    assert_eq!(menu.depth(), 2, "back to the pause");
+    menu.press(Key::Escape);
+    menu.frames(1);
+    let same = day.iter().zip(&menu.canvas.pixels).filter(|(a, b)| a == b);
+    assert!(same.count() < day.len() / 2, "the light has changed");
+    leaves(&mut menu, &LEAVE);
 }
 
 #[test]
@@ -610,7 +695,7 @@ fn a_duel_starts_a_trainer_of_its_own_and_takes_it_away_when_it_closes() {
         assert_eq!(menu.message(), None);
     }
     assert_eq!(learning(), 1);
-    menu.press(Key::Escape);
+    menu.keys(&LEAVE);
     assert_eq!((menu.depth(), menu.page(), learning()), (1, "menu", 0));
     assert!(!folder.0.join("runs").exists() && !folder.0.join("logs").exists());
 
@@ -881,7 +966,7 @@ fn fullscreen_toggled_from_outside_is_remembered_and_the_scale_stays() {
     menu.keys(&[Key::Enter, Key::Enter, Key::Enter]);
     load(&mut menu);
     menu.press(Key::F(11));
-    menu.press(Key::Escape);
+    leaves(&mut menu, &LEAVE);
     assert!(!menu.ctx.window.fullscreen);
     assert!(
         folder

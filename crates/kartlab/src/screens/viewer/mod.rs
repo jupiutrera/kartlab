@@ -39,18 +39,22 @@ pub use race::Race;
 pub use versus::Versus;
 pub use watch::{Watch, bar};
 
-use crate::app::{Activity, Context, Event, Key, MouseButton, Stepper};
+use crate::app::{Activity, Context, Event, Key, MouseButton, Stepper, Wish};
 use crate::panels::brain::{BrainPanel, Side};
 use crate::panels::chart::{MetricsReader, RewardChart};
+use crate::panels::choices::{Choice, Choices};
 use crate::panels::overlays::{dim, draw_help, ease_in_out, toggle_text};
 use crate::panels::title::{MenuEntry, TitleScreen};
 use crate::paths::Paths;
 use crate::play::drivers::format_steps;
 use crate::play::rival;
 use crate::play::runs::env_config;
+use crate::play::settings::Settings;
 use crate::play::standings::{Controls, RaceOptions};
 use crate::play::swarm::pick_versions;
 use crate::play::versions::{Pick, VersionLibrary};
+use crate::screens::hands;
+use crate::screens::menu::MenuScreen;
 use crate::screens::swarm::SwarmScreen;
 use crate::sound::Cue;
 use scene::{Scene, Shared, Shot};
@@ -122,12 +126,14 @@ pub struct ViewerOptions {
     pub rays: bool,
     pub brain: bool,
     pub diagnostics: bool,
-    /// Where the specialists are. With this, the race against the AI takes the rival of each
-    /// circuit as [`rival::opponent`] says; without it, `run` races on all of them.
+    /// Where the specialists are. With this, the race against the AI takes the rival of the
+    /// circuit as [`rival::opponent`] says; without it, `run` races.
     pub pilots: Option<Paths>,
-    /// The rival of the first circuit has been chosen already: it is `run`. This is the usual
-    /// one for the others.
-    pub usual: Option<RunPaths>,
+    /// Where the settings are; `None`: they are not changed from here.
+    pub home: Option<Paths>,
+    /// The menu opened the race against the AI, and can open it again on another circuit or with
+    /// other options.
+    pub from_menu: bool,
     /// How many times faster than the clock on the wall everything goes, for a player.
     pub tempo: f64,
     /// A blow shakes the camera.
@@ -151,7 +157,8 @@ impl ViewerOptions {
             brain: false,
             diagnostics: false,
             pilots: None,
-            usual: None,
+            home: None,
+            from_menu: false,
             tempo: 1.0,
             shakes: true,
         }
@@ -237,6 +244,13 @@ pub struct ViewerScreen {
     /// The last frame held the game up: its time is not to be caught up.
     stalled: bool,
     paused: bool,
+    /// The menu over the race against the AI while it is paused.
+    pause: Option<Choices>,
+    home: Option<Paths>,
+    /// The options open over the picture of the next frame.
+    opening_settings: bool,
+    /// The settings before the player went to change them.
+    settings_before: Option<Settings>,
     tempo: f64,
     speed: usize,
     help_open: bool,
@@ -246,8 +260,6 @@ pub struct ViewerScreen {
     /// Part of a notch of the wheel not yet used.
     wheel: f64,
     eval_index: Option<usize>,
-    /// Who the rival of each circuit is chosen from: the specialists and the usual one.
-    rivals: Option<(Paths, RunPaths)>,
     rng: Rng,
     /// Whether the run has been asked to close.
     closed: bool,
@@ -256,13 +268,12 @@ pub struct ViewerScreen {
 impl ViewerScreen {
     /// An error is a run or a track that cannot be shown, in words for the player.
     pub fn new(options: ViewerOptions) -> Result<Self, String> {
-        let chosen = options.mode != Some(Mode::Versus) || options.usual.is_some();
         let (run, notice) = match &options.pilots {
-            Some(paths) if !chosen => rival::opponent(paths, &options.track, options.run.clone()),
-            _ => (options.run.clone(), None),
+            Some(paths) if options.mode == Some(Mode::Versus) => {
+                rival::opponent(paths, &options.track, options.run)
+            }
+            _ => (options.run, None),
         };
-        let usual = options.usual.unwrap_or(options.run);
-        let rivals = options.pilots.map(|paths| (paths, usual));
         let library = VersionLibrary::new(run.clone());
         if library.steps().is_empty() {
             return Err("Esta IA aún no tiene versiones guardadas.".to_owned());
@@ -297,6 +308,7 @@ impl ViewerScreen {
             versus: options.versus,
             controls: Controls::default(),
             interrupted: false,
+            from_menu: options.from_menu,
             brain: options.brain,
             cues: Vec::new(),
         };
@@ -316,15 +328,18 @@ impl ViewerScreen {
             loading: None,
             stalled: false,
             paused: false,
+            pause: None,
+            home: options.home,
+            opening_settings: false,
+            settings_before: None,
             tempo: options.tempo,
             speed: 0,
             help_open: false,
-            help: help::plate(),
+            help: help::plate(options.mode == Some(Mode::Versus)),
             fade: None,
             stepper: Stepper::default(),
             wheel: 0.0,
             eval_index: None,
-            rivals,
             rng: Rng::new(0),
             closed: false,
         };
@@ -387,7 +402,7 @@ impl ViewerScreen {
     }
 
     pub fn paused(&self) -> bool {
-        self.paused
+        self.paused || self.pause.is_some()
     }
 
     /// How fast time goes: 1, 0.5 or 0.25.
@@ -411,6 +426,7 @@ impl ViewerScreen {
                 extra.push(format!("Cámara lenta: {}", speed_label(self.speed())));
             }
             extra.push("H: ayuda".to_owned());
+            shot.info.label_panel &= self.pause.is_none(); // the menu goes there
         }
         Some(shot)
     }
@@ -520,33 +536,10 @@ impl ViewerScreen {
         game.diagnostics = self.shared.game.diagnostics;
         self.shared.game = game;
         self.shared.track = track;
-        let notice = self.choose_rival();
         self.show.scene().restart(&mut self.shared);
         self.place_camera();
         let name = self.shared.track.name.clone();
-        self.shared.notify(notice.unwrap_or(name));
-    }
-
-    /// In the race against the AI, the rival may be another one on this track. What there is
-    /// to say about it.
-    fn choose_rival(&mut self) -> Option<String> {
-        let (paths, usual) = self.rivals.as_ref()?;
-        if !matches!(self.show, Show::Versus(_)) {
-            return None;
-        }
-        let (run, notice) = rival::opponent(paths, &self.shared.track, usual.clone());
-        if run != self.shared.library.run {
-            match env_config(&run) {
-                Ok(config) => {
-                    self.brain_panels = brain_panels(&config);
-                    self.shared.config = config;
-                    self.shared.metrics = MetricsReader::new(run.metrics());
-                    self.shared.library = VersionLibrary::new(run);
-                }
-                Err(error) => return Some(error),
-            }
-        }
-        notice.map(str::to_owned)
+        self.shared.notify(name);
     }
 
     // -- input ---------------------------------------------------------------------------------
@@ -588,10 +581,97 @@ impl ViewerScreen {
         }
     }
 
+    /// The keys of the race against the AI that are not as in the other modes. True if this is one
+    /// of them.
+    fn race_key(&mut self, key: Key, ctx: &mut Context) -> bool {
+        let Show::Versus(race) = &self.show else {
+            return false;
+        };
+        match key {
+            Key::Escape if race.is_over() => {
+                ctx.sound.play(Cue::Back);
+                self.close(ctx);
+            }
+            Key::Escape | Key::Char('p') => {
+                if !race.is_over() {
+                    ctx.sound.play(Cue::Accept);
+                    self.pause_race();
+                }
+            }
+            // The last one drifts; the others are too close to the keys that drive.
+            Key::Char('r' | 'e' | 'n' | '1'..='3') | Key::Space => {}
+            _ => return false,
+        }
+        true
+    }
+
+    /// Stop the race against the AI and ask what to do. The other modes only stand still when
+    /// they are told to, and once the race is over there is nothing to stop.
+    fn pause_race(&mut self) {
+        if let Show::Versus(race) = &self.show
+            && !race.is_over()
+            && self.pause.is_none()
+        {
+            let settings = self.home.is_some();
+            self.pause = Some(Choices::paused(settings, self.shared.from_menu));
+        }
+    }
+
+    fn choose(&mut self, choice: Choice, ctx: &mut Context) {
+        match choice {
+            Choice::Resume => self.pause = None,
+            Choice::Restart | Choice::Repeat => {
+                self.pause = None;
+                self.show.scene().restart(&mut self.shared);
+                self.shared.game.reset_cameras();
+            }
+            Choice::Settings => self.opening_settings = true,
+            Choice::OtherTrack => self.close_for(Wish::OtherTrack, ctx),
+            Choice::NextTrack => self.close_for(Wish::NextTrack, ctx),
+            Choice::Rules => self.close_for(Wish::Rules, ctx),
+            Choice::Quit | Choice::Menu => self.close(ctx),
+            Choice::Compare => {} // there are no laps of the AI to compare with
+        }
+    }
+
+    /// The options, over the picture of the paused race.
+    fn open_settings(&mut self, picture: &Surface, ctx: &mut Context) {
+        if let Some(home) = &self.home {
+            self.settings_before = Some(Settings::load(&home.settings()));
+            let options = MenuScreen::options_over(home.clone(), picture.clone());
+            ctx.open(Box::new(options));
+        }
+    }
+
+    /// Take what the player has just changed in the options, and only that.
+    fn take_settings(&mut self) {
+        let (Some(before), Some(home)) = (self.settings_before.take(), &self.home) else {
+            return;
+        };
+        let now = Settings::load(&home.settings());
+        if now.light != before.light {
+            self.variant = now.light;
+            self.shared.game.world.set_variant(now.light);
+        }
+        if now.camera != before.camera {
+            self.camera_choice = now.camera_kind();
+            self.place_camera();
+        }
+        if now.tempo != before.tempo {
+            self.tempo = now.tempo.factor();
+        }
+        if now.shake != before.shake {
+            self.shared.game.shakes = now.shake;
+        }
+    }
+
     fn scene_key(&mut self, key: Key, ctx: &mut Context) {
+        if self.race_key(key, ctx) {
+            return;
+        }
         if key == Key::Escape {
-            // Out of the race against the AI, and back to whoever opened the viewer.
-            if self.embedded || matches!(self.show, Show::Versus(_)) {
+            // Back to whoever opened the viewer.
+            if self.embedded {
                 self.close(ctx);
             } else {
                 self.fade_to(Then::Title);
@@ -703,6 +783,11 @@ impl ViewerScreen {
         ctx.close();
     }
 
+    fn close_for(&mut self, wish: Wish, ctx: &mut Context) {
+        self.closed = true;
+        ctx.close_for(wish);
+    }
+
     // -- the frame -----------------------------------------------------------------------------
 
     /// Look for new versions and metrics, and change the light behind the title.
@@ -795,6 +880,10 @@ impl ViewerScreen {
         }
         if self.help_open {
             draw_help(canvas, &self.help);
+        } else if let Some(pause) = &mut self.pause
+            && !self.opening_settings
+        {
+            pause.draw_paused(canvas, &self.shared.track.name);
         }
         dim(canvas, black);
         self.shared.game.finish(canvas, fps, now);
@@ -846,20 +935,37 @@ fn speed_label(speed: f64) -> String {
     format!("{speed}×").replace('.', ",")
 }
 
-/// Steering, throttle and drift from the arrows or WASD and Shift.
-fn controls(ctx: &Context) -> Controls {
-    let held = |keys: [Key; 2]| f64::from(u8::from(ctx.input.any_down(&keys)));
-    Controls {
-        steer: held([Key::Left, Key::Char('a')]) - held([Key::Right, Key::Char('d')]),
-        throttle: held([Key::Up, Key::Char('w')]) - held([Key::Down, Key::Char('s')]),
-        drift: ctx.input.shift(),
-    }
-}
-
 impl Activity for ViewerScreen {
+    fn resumed(&mut self, _ctx: &mut Context) {
+        self.take_settings();
+    }
+
     fn event(&mut self, event: &Event, ctx: &mut Context) {
         if self.closed {
             return;
+        }
+        if *event == Event::FocusLost {
+            return self.pause_race();
+        }
+        if !self.help_open {
+            let paused = self.pause.is_some();
+            let ending = self.show.scene().ending();
+            if let Some(choices) = self.pause.as_mut().or(ending)
+                && let Some(choice) = choices.event(event, &mut ctx.sound)
+            {
+                return self.choose(choice, ctx);
+            }
+            if paused {
+                match *event {
+                    Event::KeyDown(Key::Escape | Key::Char('p')) => {
+                        ctx.sound.play(Cue::Back);
+                        self.pause = None;
+                    }
+                    Event::KeyDown(Key::Char('h')) => self.help_open = true,
+                    _ => {}
+                }
+                return;
+            }
         }
         let in_scene = !matches!(self.show, Show::Title(_));
         match *event {
@@ -897,15 +1003,15 @@ impl Activity for ViewerScreen {
         self.shared.now += dt;
         let black = self.advance_fade(dt);
         self.housekeeping(dt, ctx.interactive);
-        self.shared.controls = controls(ctx);
-        self.shared.interrupted = self.paused || self.help_open;
+        self.shared.controls = hands::controls(&ctx.input);
+        self.shared.interrupted = self.paused() || self.help_open;
         self.shared.brain = self.brain;
         if self.show.scene().update(&mut self.shared) {
             self.fade_to(Then::Scene);
         }
         self.follow_brain();
         let in_scene = !matches!(self.show, Show::Title(_));
-        let stopped = self.paused && in_scene;
+        let stopped = in_scene && self.shared.interrupted;
         let sim_dt = if stopped {
             0.0
         } else if in_scene {
@@ -934,6 +1040,9 @@ impl Activity for ViewerScreen {
         self.draw(canvas, dt, sim_dt, black, ctx.fps);
         if let Some(loading) = &mut self.loading {
             loading.shown = true;
+        }
+        if std::mem::take(&mut self.opening_settings) {
+            self.open_settings(canvas, ctx);
         }
     }
 

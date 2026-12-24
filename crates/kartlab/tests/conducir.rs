@@ -26,6 +26,7 @@ use kart_render::sparks::level_ink;
 use kart_render::surface::Surface;
 use kart_train::run::RunPaths;
 use kartlab::app::{Activity, Context, Event, Key, Stage};
+use kartlab::panels::choices::Choice;
 use kartlab::play::session::{COUNTDOWN_FRAMES, State};
 use kartlab::screens::drive::{DriveOptions, DriveScreen};
 use kartlab::screens::live::{LiveOptions, LiveScreen, place_label};
@@ -110,6 +111,7 @@ impl<T: Activity + 'static> Session<T> {
             Key::Up,
             Key::Down,
             Key::Shift,
+            Key::Space,
             Key::Char('a'),
             Key::Char('d'),
             Key::Char('w'),
@@ -184,7 +186,7 @@ impl Session<DriveScreen> {
 
 // -- pictures of driving ------------------------------------------------------------------------
 
-/// What `drive_shot` of the generator does: the autopilot, some keys and some frames.
+/// What `drive_shot` of the generator does: the autopilot, some frames and some keys at the end.
 fn drive_shot(
     name: &str,
     frames: usize,
@@ -196,10 +198,13 @@ fn drive_shot(
         options.autopilot = true;
         change(options);
     });
+    s.frames(frames);
     for &key in keys {
         s.tap(key);
     }
-    s.frames(frames);
+    if !keys.is_empty() {
+        s.frames(1);
+    }
     assert_picture(&s.stage.canvas, &format!("{name}.png"), 0);
 }
 
@@ -208,9 +213,10 @@ fn free_driving_looks_as_in_python() {
     let empty = Folder::new();
     drive_shot("drive_free", 200, &empty, &[], |_| {});
     drive_shot("drive_above", 500, &empty, &[], |o| o.from_above = true);
-    let help = [Key::Char('h'), Key::Char('g')];
+    // The help stops the game and takes the keys, so it is the last thing.
+    let help = [Key::Char('g'), Key::Char('h')];
     drive_shot("drive_help", 100, &empty, &help, |_| {});
-    let whole = [Key::Char('h'), Key::Char('c')];
+    let whole = [Key::Char('c'), Key::Char('h')];
     drive_shot("drive_above_help", 100, &empty, &whole, |o| {
         o.from_above = true;
     });
@@ -331,7 +337,92 @@ fn keys_switch_tracks_cameras_views_and_modes() {
     assert!(s.get().paused());
     s.tap(Key::Tab);
     s.frames(30);
+    assert!(!s.get().autopilot_on(), "paused, no key plays");
     assert_eq!(s.get().racer().time, 0.0, "nothing moves while paused");
+}
+
+#[test]
+fn escape_p_and_losing_the_keyboard_pause_and_the_menu_says_what_next() {
+    let folder = Folder::new();
+    for trial in [false, true] {
+        let mut s = harbor_drive(&folder, |o| {
+            o.autopilot = true;
+            o.time_trial = trial;
+        });
+        s.frames(COUNTDOWN_FRAMES as usize + 60);
+        let time = |s: &Session<DriveScreen>| s.get().racer().time;
+        for pause in [Key::Escape, Key::Char('p')] {
+            let before = time(&s);
+            s.tap(pause);
+            assert!(s.get().paused() && !s.stage.is_over());
+            s.frames(20);
+            assert_eq!(time(&s), before);
+            // The same key goes on.
+            s.tap(pause);
+            s.frames(20);
+            assert!(!s.get().paused() && time(&s) > before);
+        }
+        s.stage.focus(false);
+        s.frames(5);
+        assert!(s.get().paused(), "the kart does not go on without anybody");
+        s.stage.focus(true);
+        assert!(s.get().paused(), "nor before the player says so");
+        s.tap(Key::Enter);
+        assert!(!s.get().paused(), "the first line goes on");
+        s.tap(Key::Escape);
+        s.tap(Key::Down);
+        s.tap(Key::Enter);
+        assert!(!s.get().paused() && time(&s) == 0.0, "the second restarts");
+        s.tap(Key::Escape);
+        s.tap(Key::Up);
+        s.tap(Key::Enter);
+        assert!(s.stage.is_over(), "the last one leaves");
+    }
+}
+
+#[test]
+fn the_help_stops_the_game_and_escape_only_closes_it() {
+    let folder = Folder::new();
+    let mut s = harbor_drive(&folder, |o| o.autopilot = true);
+    s.frames(60);
+    let time = s.get().racer().time;
+    s.tap(Key::Char('h'));
+    s.frames(30);
+    assert!(s.get().help_open() && s.get().racer().time == time);
+    s.tap(Key::Escape);
+    s.frames(30);
+    assert!(!s.get().help_open() && !s.get().paused() && !s.stage.is_over());
+    assert!(s.get().racer().time > time);
+    // Over the pause it goes back to the pause.
+    s.tap(Key::Escape);
+    s.tap(Key::Char('h'));
+    s.tap(Key::Char('h'));
+    assert!(!s.get().help_open() && s.get().paused());
+}
+
+#[test]
+fn with_a_record_at_stake_the_keys_beside_the_wheel_do_nothing() {
+    let folder = Folder::new();
+    let mut s = harbor_drive(&folder, |o| o.time_trial = true);
+    s.hold(&[Key::Up]);
+    s.frames(COUNTDOWN_FRAMES as usize + 60);
+    let time = s.get().racer().time;
+    for key in [
+        Key::Tab,
+        Key::Char('e'),
+        Key::Char('n'),
+        Key::Char('k'),
+        Key::Char('1'),
+        Key::Char('2'),
+        Key::Char('3'),
+    ] {
+        s.tap(key);
+    }
+    s.frames(1);
+    let screen = s.get();
+    assert_eq!(screen.track().name, "Puerto");
+    assert!(!screen.autopilot_on() && screen.trial().is_some());
+    assert!(screen.racer().time > time);
 }
 
 #[test]
@@ -351,7 +442,7 @@ fn with_a_player_the_3d_view_says_it_is_loading_and_nothing_moves_meanwhile() {
 }
 
 #[test]
-fn restarting_goes_back_to_the_line_and_escape_leaves() {
+fn restarting_goes_back_to_the_line_and_the_pause_leaves() {
     let folder = Folder::new();
     let mut s = harbor_drive(&folder, |o| o.autopilot = true);
     s.frames(60);
@@ -361,19 +452,21 @@ fn restarting_goes_back_to_the_line_and_escape_leaves() {
     assert_eq!(s.get().racer().progress.distance, 0.0);
     assert!(s.get().racer().position.s.abs() < 1e-6);
     s.tap(Key::Escape);
+    s.tap(Key::Up); // round to the last line
+    s.tap(Key::Enter);
     assert!(s.stage.is_over());
     assert_eq!(s.stage.ctx.window.title, "KART LAB");
 }
 
 #[test]
-fn shift_drifts_in_both_views_and_the_autopilot_never_does() {
-    for from_above in [false, true] {
+fn shift_and_space_drift_in_both_views_and_the_autopilot_never_does() {
+    for (from_above, button) in [(false, Key::Shift), (true, Key::Shift), (false, Key::Space)] {
         let folder = Folder::new();
         let mut s = harbor_drive(&folder, |o| o.from_above = from_above);
         s.hold(&[Key::Up]);
         s.frames(150);
         assert!(s.get().racer().speed() > 12.0 && !s.get().drift().active);
-        s.hold(&[Key::Up, Key::Left, Key::Shift]);
+        s.hold(&[Key::Up, Key::Left, button]);
         s.frames(60);
         assert!(s.get().drift().active && s.get().drift().charge() > 0.15);
         s.hold(&[Key::Up]);
@@ -492,13 +585,12 @@ fn laps_by_hand_set_the_record_and_say_so() {
     assert!(message.starts_with("Nuevo récord 0:"), "{message}");
     assert!(message.contains("(−"), "{message}");
     // A lap the autopilot drove part of does not count.
-    s.tap(Key::Tab);
+    s.screen.borrow_mut().set_autopilot(true);
     s.drive_by_keys(|screen| screen.racer().laps() >= 3);
     let message = s.get().message().unwrap().to_owned();
     assert!(message.ends_with("(no cuenta)"), "{message}");
-    // The record is announced when the track comes back.
-    s.tap(Key::Char('2'));
-    s.tap(Key::Char('1'));
+    // The record is announced the next time.
+    let s = harbor_drive(&folder, |o| o.time_trial = true);
     assert!(s.get().message().unwrap().starts_with("Récord 0:"));
 }
 
@@ -519,8 +611,16 @@ fn three_laps_end_with_results_and_enter_repeats() {
         assert!(screen.trial().unwrap().record.is_some());
     }
     let laps = s.get().racer().laps();
+    assert!(s.get().ending().is_none(), "the banner first");
     s.frames(60 * 4);
     assert!(s.get().session().unwrap().results_age() > 0.0);
+    let next = s.get().ending().unwrap().items().to_vec();
+    assert_eq!(next, [Choice::Repeat, Choice::Quit], "without a menu");
+    // Space may still be the drift; there is nothing left to pause either.
+    s.tap(Key::Space);
+    s.tap(Key::Char('p'));
+    s.stage.focus(false);
+    assert!(s.get().session().unwrap().state() == State::Finished && !s.get().paused());
     assert_eq!(s.get().controls(), (0.0, 0.0), "frozen at the end");
     assert_eq!(s.get().racer().laps(), laps);
     s.tap(Key::Enter);
@@ -562,10 +662,15 @@ fn restarting_another_track_and_the_autopilot_start_or_spoil_the_lap() {
     assert_eq!(s.get().message(), Some("Fantasma: No"));
     s.tap(Key::Char('r'));
     assert_eq!(s.get().session().unwrap().frame, 0);
+    // From driving freely, on the circuit there is then.
+    let mut s = harbor_drive(&records, |_| {});
     s.tap(Key::Char('2'));
+    s.tap(Key::Char('k'));
     assert!(s.get().trial().unwrap().record.is_none());
     assert_eq!(s.get().track().name, "Cañón");
+    s.tap(Key::Char('k'));
     s.tap(Key::Char('1'));
+    s.tap(Key::Char('k'));
     assert!(s.get().trial().unwrap().record.is_some());
 }
 
@@ -600,8 +705,10 @@ fn a_record_of_the_first_version_loads_and_stays_as_it_was_if_not_beaten() {
     assert_ne!(s.get().track().points[0], track("harbor").points[0]);
     s.frames(COUNTDOWN_FRAMES as usize + 300);
     // And after changing tracks too.
+    let mut s = harbor_drive(&records, |_| {});
     s.tap(Key::Char('3'));
     s.tap(Key::Char('1'));
+    s.tap(Key::Char('k'));
     assert!(s.get().trial().unwrap().record.is_some());
     s.frames(5);
     assert_eq!(std::fs::read(&file).unwrap(), before);

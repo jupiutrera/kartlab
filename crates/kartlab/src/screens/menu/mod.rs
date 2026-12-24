@@ -30,7 +30,7 @@ use kart_render::surface::Surface;
 use kart_render::ui::{self, rgb};
 use kart_train::run::RunPaths;
 
-use crate::app::{Activity, Context, Event, Key, MouseButton};
+use crate::app::{Activity, Context, Event, Key, MouseButton, Wish};
 use crate::paths::Paths;
 use crate::play::settings::Settings;
 use crate::play::training::TrainingJob;
@@ -105,6 +105,14 @@ fn open_folder(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// A part of the menu on top of another screen. It closes instead of going to the list.
+enum Overlay {
+    /// The options of a race, and then the race.
+    Race,
+    /// The options of the program, over the picture of a paused game.
+    Options(Surface),
+}
+
 pub struct MenuScreen {
     hub: Hub,
     list: list::List,
@@ -113,8 +121,9 @@ pub struct MenuScreen {
     backdrop: Option<Backdrop>,
     want_backdrop: bool,
     open: Option<(String, Option<String>)>,
-    /// Only the options of a race, on top of the screen that offers it.
-    only_race: bool,
+    overlay: Option<Overlay>,
+    /// The game on top of the menu, or the last one there was.
+    played: Option<Flow>,
     frames: u64,
 }
 
@@ -131,7 +140,8 @@ impl MenuScreen {
             backdrop: None,
             want_backdrop,
             open,
-            only_race: false,
+            overlay: None,
+            played: None,
             frames: 0,
         }
     }
@@ -140,12 +150,24 @@ impl MenuScreen {
     /// after the race, or with Esc.
     pub fn race_against(paths: Paths, run: RunPaths, track: Arc<Track>) -> Self {
         let mut menu = Self::new(paths, MenuOptions::default());
-        menu.only_race = true;
+        menu.overlay = Some(Overlay::Race);
         menu.hub.flow = Some(Flow {
             kart: menu.hub.settings.kart_ramp,
             against: Some((run, track)),
             ..Flow::new(&AGAINST)
         });
+        menu
+    }
+
+    /// Only the options of the program, over the picture of a paused game.
+    pub fn options_over(paths: Paths, picture: Surface) -> Self {
+        let options = MenuOptions {
+            backdrop: false,
+            ..MenuOptions::default()
+        };
+        let mut menu = Self::new(paths, options);
+        menu.overlay = Some(Overlay::Options(picture));
+        menu.page = Some(Box::new(options::OptionsPage::new()));
         menu
     }
 
@@ -194,7 +216,7 @@ impl MenuScreen {
 
     /// Back to the list, or out if there is none.
     fn go_menu(&mut self, ctx: &mut Context) {
-        if self.only_race {
+        if self.overlay.is_some() {
             return ctx.close();
         }
         self.hub.flow = None;
@@ -223,6 +245,24 @@ impl MenuScreen {
         };
         page.enter(hub);
         self.page = Some(page);
+    }
+
+    /// The game that has just closed again, as the player wants it now.
+    fn play_again(&mut self, mut flow: Flow, wish: Wish, ctx: &mut Context) {
+        let steps = flow.entry.steps;
+        let step = |wanted: &[Step]| steps.iter().position(|step| wanted.contains(step));
+        let page = match wish {
+            Wish::OtherTrack => step(&[Step::Track, Step::LearnTrack]),
+            Wish::Rules => step(&[Step::Race]),
+            Wish::NextTrack => {
+                flow.track = tracks::following(&mut self.hub, &flow);
+                None
+            }
+        };
+        // Without a page to stop at, straight to the game.
+        flow.index = page.unwrap_or(steps.len());
+        self.hub.flow = Some(flow);
+        self.show_step(ctx);
     }
 
     /// The first page of the flow again.
@@ -420,12 +460,16 @@ fn draw_loading(canvas: &mut Surface, t: f64) {
 
 impl Activity for MenuScreen {
     fn opened(&mut self, ctx: &mut Context) {
-        ctx.window.title = TITLE.to_owned();
         self.hub.sound = ctx.sound.is_on();
-        if self.only_race {
+        if let Some(overlay) = &self.overlay {
             (self.hub.scale, self.hub.fullscreen) = (ctx.window.scale, ctx.window.fullscreen);
-            return self.show_step(ctx);
+            if let Overlay::Race = overlay {
+                ctx.window.title = TITLE.to_owned();
+                self.show_step(ctx);
+            }
+            return;
         }
+        ctx.window.title = TITLE.to_owned();
         self.apply_window(ctx);
         // A trainer launched by an earlier session and still running is ours again.
         self.hub.job = TrainingJob::adopt(&self.hub.folders(), SystemTime::now());
@@ -441,7 +485,7 @@ impl Activity for MenuScreen {
     }
 
     fn resumed(&mut self, ctx: &mut Context) {
-        if self.only_race {
+        if self.overlay.is_some() {
             return ctx.close(); // the race is over
         }
         ctx.window.title = TITLE.to_owned();
@@ -449,6 +493,9 @@ impl Activity for MenuScreen {
         // What was on top may have saved others: the options of a race against the specialist.
         self.hub.settings = Settings::load(&self.hub.paths.settings());
         self.hub.invalidate();
+        if let (Some(wish), Some(flow)) = (ctx.take_wish(), self.played.take()) {
+            return self.play_again(flow, wish, ctx);
+        }
         // The page comes in again, as when it was opened.
         match &mut self.page {
             Some(page) => page.enter(&self.hub),
@@ -524,6 +571,8 @@ impl Activity for MenuScreen {
         let hidden = self.page_mut().hides_backdrop_kart();
         if let Some(backdrop) = &mut self.backdrop {
             backdrop.draw(canvas, &self.hub.settings, hidden, ctx.dt, self.hub.t);
+        } else if let Some(Overlay::Options(picture)) = &self.overlay {
+            canvas.blit(picture, 0, 0);
         } else {
             canvas.fill(rgb(ui::NIGHT));
         }
@@ -545,7 +594,7 @@ impl Activity for MenuScreen {
 
 impl Drop for MenuScreen {
     fn drop(&mut self) {
-        if !self.only_race && self.hub.training_alive() {
+        if self.overlay.is_none() && self.hub.training_alive() {
             eprintln!("{STILL_TRAINING}");
         }
     }

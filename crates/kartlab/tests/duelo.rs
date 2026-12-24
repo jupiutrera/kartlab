@@ -293,16 +293,24 @@ fn what_a_duel_has_no_use_for_does_nothing() {
         "no record is at stake"
     );
     let track = race.screen.borrow().racer().track.name.clone();
-    for key in ['1', '2', '3', 'e', 'n', 'k', 'f', 'i'] {
+    for key in ['1', '2', '3', 'e', 'n', 'k', 'f', 'i', 'r'] {
         race.stage.press(Key::Char(key));
         race.stage.frames(1);
         let screen = race.screen.borrow();
         assert_eq!(screen.racer().track.name, track, "{key}");
         assert!(screen.trial().is_none() && screen.duel().is_some(), "{key}");
     }
+    race.stage.press(Key::Tab);
+    assert!(!race.screen.borrow().autopilot_on());
+    let steps = race.screen.borrow().session().unwrap().frame;
+    assert!(steps > 9, "R does not start again");
     race.stage.press(Key::Char('h'));
     race.stage.frames(1);
     race.keep("duel_help");
+    race.stage.press(Key::Escape);
+    race.stage.press(Key::Escape);
+    race.keep("duel_pause");
+    assert!(race.screen.borrow().paused());
 }
 
 #[test]

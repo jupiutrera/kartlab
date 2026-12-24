@@ -8,6 +8,7 @@ use std::fs;
 use std::path::Path;
 
 use kart_core::io::write_atomic;
+use kart_render::camera::CameraKind;
 use kart_render::palette::Variant;
 use serde_json::{Map, Value};
 
@@ -231,6 +232,16 @@ impl Settings {
             })
             .collect();
         format!("{{\n{}\n}}\n", lines.join(",\n"))
+    }
+
+    /// The camera chosen; `None` leaves it to each mode.
+    pub fn camera_kind(&self) -> Option<CameraKind> {
+        match self.camera.as_str() {
+            "chase" => Some(CameraKind::Chase),
+            "broadcast" => Some(CameraKind::Broadcast),
+            "top" => Some(CameraKind::Top),
+            _ => None,
+        }
     }
 
     /// Write atomically; `false` if the disk refuses (the menu keeps working).
