@@ -18,9 +18,26 @@ cargo run --release
 
 The first time it takes a minute or two to compile. On Windows you can also open `Jugar.bat`.
 
-Driving and editing tracks work right away. To watch the AI or race against it, train it first: in the menu, «Entrenar a la IA» and `random-tracks`. It takes about three minutes.
+The duel, driving and editing tracks work right away. For the other modes with the AI, train it first: in the menu, «Entrenar a la IA» and `random-tracks`. It takes about three minutes.
 
-### A ten-minute tour
+## Duel: the AI learns while you race
+
+![The duel: on the first lap, the karts that cannot drive yet leave the road at the corner](docs/img/duelo.png)
+
+```sh
+cargo run --release -- drive --duel --track harbor
+```
+
+The AI starts to learn the track from scratch when you start to race. Nothing is recorded: it is a real training that runs in the background for about twenty seconds.
+
+- **First lap.** You race among karts with minutes of practice. They leave the road at the corners and an X marks the spot. Finishing the lap is enough to beat them.
+- **The next ones.** On each lap a faster generation is waiting, with its time and how much it has practised: the first one that completes a lap of Puerto has been at the wheel for 2.8 hours. Beat it and the next one comes.
+- **Three lives.** Each lap lost costs one, and the same generation comes again. A tie is yours.
+- **The last one** is the best AI you have for that track, if you have trained any.
+
+On the same track the generations are always the same, so your mark, how many you have beaten, can be compared. It is kept in `pilots/`. Tracks with crossings and the evaluation ones are not allowed.
+
+## A ten-minute tour
 
 1. **Teach it a track.** «Entrenar a la IA» → «Aprender un circuito». The map shows how far each attempt gets, until it completes the lap, with its drifts in orange. It takes a little over a minute.
 2. **Race against its ghost.** «Contrarreloj» on that same track: its best lap sets the gold medal.
