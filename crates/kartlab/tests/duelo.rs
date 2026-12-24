@@ -377,6 +377,38 @@ fn the_ai_learns_for_real_and_the_best_there_was_comes_last() {
 }
 
 #[test]
+fn with_a_window_the_race_goes_on_while_it_learns() {
+    let folder = Folder::new("window");
+    let duel = Duel::start(&folder.paths(), &folder.options(250_000)).unwrap();
+    let mut race = Race::new(&folder, duel, |options| options.autopilot = true);
+    race.stage = Stage::new(Box::new(Shared(race.screen.clone())), true);
+    let learned = |race: &Race| {
+        let screen = race.screen.borrow();
+        let duel = screen.duel().unwrap();
+        (duel.learned, duel.learning())
+    };
+    // What the panel says of it goes up while the kart moves.
+    let mut seen = Vec::new();
+    let start = std::time::Instant::now();
+    while learned(&race).1 {
+        race.stage.frames(1);
+        let (steps, learning) = learned(&race);
+        if learning && steps > 0 && seen.last() != Some(&steps) {
+            seen.push(steps);
+            race.keep("duel_learning");
+        }
+        assert!(start.elapsed().as_secs() < 100, "it never ends: {seen:?}");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(seen.len() >= 3 && seen.is_sorted(), "{seen:?}");
+    let screen = race.screen.borrow();
+    assert!(screen.racer().progress.distance > 20.0);
+    let duel = screen.duel().unwrap();
+    assert!(duel.ladder.complete && duel.problem.is_none());
+    assert!(!duel.ladder.beginners.is_empty());
+}
+
+#[test]
 fn leaving_ends_the_training_at_once() {
     let folder = Folder::new("leave");
     let duel = Duel::start(&folder.paths(), &folder.options(50_000_000)).unwrap();
