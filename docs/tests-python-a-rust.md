@@ -120,3 +120,4 @@ Las referencias se comparan píxel a píxel, sin margen, en Windows y en Linux. 
 - El turbo de salida (24 de diciembre de 2026): `drive_launch_3d.png` y `drive_launch_above.png` son nuevas. Desde arriba, la cuenta atrás va más alta para no tapar el kart.
 - La música (24 de diciembre de 2026): `menu_options.png`, fila «Música», y «Efectos» en vez de «Volumen».
 - Entrenar un tramo (24 de diciembre de 2026): `losses.png`, `drive_practice_start.png`, `drive_practice_done.png` y `drive_practice_above.png` son nuevas.
+- Los objetivos (24 de diciembre de 2026): `menu_track.png`, `menu_known.png` y `menu_loading.png`, por los cuadros de las tarjetas y los nombres en la franja. En `menu_known.png`, además, dos circuitos con objetivos hechos.

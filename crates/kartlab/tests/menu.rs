@@ -13,7 +13,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use kart_core::rng::Rng;
-use kart_core::timetrial::{Record, RecordStore, Sample, Signature};
+use kart_core::timetrial::{Record, RecordStore, Sample, Signature, record_filename};
 use kart_core::tracksets::showcase_track;
 use kart_render::palette::{KART_RAMPS, rgb};
 use kart_render::surface::Surface;
@@ -714,6 +714,16 @@ fn a_circuit_shows_the_record_its_medal_and_the_lap_of_the_ai() {
         let record = Record::from_samples(lap, &samples, Signature::of(&track));
         store.save(&track, &record).unwrap();
         assert!(store.load(&track).unwrap().is_some());
+    }
+    // The one of the game drifts, so the turbos are a goal although the rival does not.
+    with_the_ai_of_the_game(&folder);
+    // And what else has been done: a lap without grass on both, and the turbos on one.
+    for (key, done) in [
+        ("harbor", r#"{"clean":true,"turbos":true}"#),
+        ("canyon", r#"{"clean":true}"#),
+    ] {
+        let name = record_filename(&showcase_track(key).unwrap());
+        folder.write(&format!("records/objetivos/{name}"), done);
     }
     let mut menu = menu(&folder);
     open(&mut menu, "contrarreloj");

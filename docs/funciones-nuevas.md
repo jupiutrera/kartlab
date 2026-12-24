@@ -448,6 +448,22 @@ Si gusta: solo se ha medido, nadie la ha escuchado. Los tests dejan `musica-menu
 
 ---
 
+## F18. Tres objetivos por circuito
+
+**Qué es:** algo más que hacer en cada circuito que bajar el tiempo. Solo en contrarreloj.
+
+- **Oro:** el de siempre. Sale del récord y de la vuelta de la IA, así que no se guarda dos veces.
+- **Sin hierba:** una vuelta entera, conducida a mano, sin salir del asfalto.
+- **3 turbos:** tres turbos de derrape amarillos o magenta en la misma vuelta. Los cian no cuentan: con toques cortos en una recta salen treinta por vuelta. Tampoco el de salida ni los del piloto automático. Se consigue en el momento, sin esperar a la meta.
+- **Solo se ofrece lo que se puede hacer.** Sin una IA que sepa el circuito no hay oro. Los tres turbos se ofrecen si la IA los hace en alguna de sus vueltas; si la tuya no derrapa, se mira la de serie. Lo que ya está hecho se ve siempre.
+- **Se ven** en los resultados, en la tarjeta (un cuadro por objetivo) y con su nombre en la franja del circuito elegido. En carrera, un aviso lleva la cuenta de los turbos mientras falten.
+- **Se guardan** en `records/objetivos/`, un fichero por circuito (`play/goals.rs`).
+
+### Medido
+La IA de serie hace entre 3 y 10 turbos amarillos o magenta por vuelta en los tres circuitos del juego, los de `tracks/`, los 20 de evaluación y 12 al azar.
+
+---
+
 ## Rechazadas
 
 - **Tu clon:** sin el usuario no se puede comprobar que se parezca a él; el teclado promediado y el derrape (que la IA no tiene) lo dejan en un mal conductor.

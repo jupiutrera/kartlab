@@ -261,6 +261,7 @@ impl Scene for Versus {
                 title: "Resultados",
                 place: Some(race.final_place),
                 lines: &lines,
+                goals: &[],
             };
             let mut next = self.ending.take().unwrap_or_else(|| {
                 Choices::over(if shared.from_menu {
