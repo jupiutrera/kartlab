@@ -7,14 +7,14 @@ use kart_core::tracksets::sample_train_seed;
 use kart_train::run::RunPaths;
 
 use super::dialog::{Act, Dialog};
-use super::entries::{Entry, Flow};
+use super::entries::{Entry, Flow, Launch};
 use super::launch::{Deferred, Pending};
 use super::{MenuOptions, Opener};
 use crate::paths::Paths;
 use crate::play::runs::checkpoints;
 use crate::play::settings::Settings;
 use crate::play::training::{Folders, TrainingJob, live_run};
-use crate::play::versions::best_generalist_run;
+use crate::play::{pilots, rival};
 
 /// How long what was read from `runs/` is trusted (s).
 const CACHE_SECONDS: f64 = 2.0;
@@ -86,6 +86,8 @@ pub struct Hub {
     runs: Cached<Vec<RunPaths>>,
     live: Cached<Option<RunPaths>>,
     latest: Cached<Option<RunPaths>>,
+    /// Whether the AI has learned any circuit.
+    pilots: Cached<bool>,
 }
 
 impl Hub {
@@ -116,6 +118,7 @@ impl Hub {
             runs: Cached(None),
             live: Cached(None),
             latest: Cached(None),
+            pilots: Cached(None),
         }
     }
 
@@ -140,6 +143,7 @@ impl Hub {
         self.runs = Cached(None);
         self.live = Cached(None);
         self.latest = Cached(None);
+        self.pilots = Cached(None);
         self.status = None;
     }
 
@@ -182,14 +186,23 @@ impl Hub {
         self.chosen_run().or_else(|| self.runs().first().cloned())
     }
 
-    /// The run that races against the player: the chosen one, else the best over all circuits.
+    /// The run that races against the player: the chosen one, else the usual one.
     pub fn opponent(&mut self) -> Option<RunPaths> {
-        self.chosen_run()
-            .or_else(|| best_generalist_run(&self.paths.runs()))
+        self.chosen_run().or_else(|| rival::usual(&self.paths))
     }
 
     pub fn disabled_reason(&mut self, entry: &Entry) -> Option<&'static str> {
-        (entry.needs_run && self.current_run().is_none()).then_some(NO_RUN_REASON)
+        if !entry.needs_run || self.current_run().is_some() {
+            return None;
+        }
+        // One that has only learned a circuit can race too.
+        let races = entry.launch == Some(Launch::Versus) && self.has_pilot();
+        (!races).then_some(NO_RUN_REASON)
+    }
+
+    fn has_pilot(&mut self) -> bool {
+        let paths = &self.paths;
+        *self.pilots.get(self.t, || pilots::newest(paths).is_some())
     }
 
     /// A run being written right now, by a training of this menu or of anyone else.

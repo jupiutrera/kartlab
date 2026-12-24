@@ -19,6 +19,7 @@ use kart_train::policy::{Policy, SavedPolicy};
 use kart_train::run::RunPaths;
 use kartlab::app::{Activity, Context, Event, Key, MouseButton, Stage};
 use kartlab::paths::Paths;
+use kartlab::play::settings::Settings;
 use kartlab::play::training::hold_lock;
 use kartlab::screens::menu::{MenuOptions, MenuScreen};
 use kartlab::sound::{Cue, Sound};
@@ -367,6 +368,44 @@ fn an_entry_of_the_ai_without_a_run_says_to_train_first() {
         menu.press(Key::Char('x'));
         assert!(menu.message().is_none());
     }
+}
+
+#[test]
+fn an_ai_that_only_learned_a_circuit_can_race() {
+    let folder = Folder::new("pilot");
+    let run = tiny_run(&folder, "2026-01-01_0000_aprende");
+    let model = fs::read(run.checkpoint(0)).unwrap();
+    let pilot = folder.0.join("pilots/plateau");
+    fs::create_dir_all(&pilot).unwrap();
+    let learned = pilot.join("2026-01-01_0000_aprende");
+    fs::rename(&run.root, &learned).unwrap();
+    fs::write(RunPaths { root: learned }.best_model(), model).unwrap();
+    let mut menu = menu(&folder);
+    // There is still nothing to see of an AI for every circuit.
+    open(&mut menu, "ver");
+    assert_eq!(menu.message().unwrap().1, "Entrena una IA primero.");
+    menu.press(Key::Enter);
+    open(&mut menu, "carrera");
+    menu.keys(&[Key::Enter, Key::Enter, Key::Enter]);
+    comes_back(&mut menu);
+}
+
+#[test]
+fn what_a_screen_on_top_saves_is_not_lost() {
+    let folder = Folder::new("saved-on-top");
+    let mut menu = menu(&folder);
+    open(&mut menu, "conduccion");
+    menu.keys(&[Key::Enter, Key::Enter]);
+    load(&mut menu);
+    assert_eq!(menu.depth(), 2);
+    let mut settings = Settings::load(&folder.0.join("settings.json"));
+    settings.race_laps = 5;
+    settings.save(&folder.0.join("settings.json"));
+    menu.press(Key::Escape);
+    open(&mut menu, "opciones");
+    menu.keys(&[Key::Down, Key::Right]);
+    let settings = Settings::load(&folder.0.join("settings.json"));
+    assert_eq!((settings.race_laps, settings.fullscreen), (5, true));
 }
 
 // -- the pickers -------------------------------------------------------------------------------
@@ -889,11 +928,23 @@ fn the_first_thing_to_train_is_a_circuit_and_those_it_cannot_learn_say_why() {
     open(&mut menu, "entrenar");
     menu.press(Key::Enter);
     assert_eq!(menu.page(), "track");
-    // No evaluation circuit among them: the AI is not trained on those.
     let offered = cards(&mut menu);
     let files = ["file:tracks/ejemplo.json", "file:tracks/ocho.json"];
-    let expected = ["harbor", "canyon", "plateau", files[0], files[1], "random"];
-    assert_eq!(offered, expected);
+    let ours = ["harbor", "canyon", "plateau"];
+    assert_eq!(offered[..3], ours);
+    assert_eq!(offered[3..], [files[0], files[1], "random", "eval:1"]);
+    // The AI is not trained on any of the evaluation ones.
+    while menu.screen.0.borrow().chosen() != Some("eval:1") {
+        menu.press(Key::Right);
+    }
+    for chosen in ["eval:1", "eval:2", "eval:3"] {
+        assert_eq!(menu.screen.0.borrow().chosen(), Some(chosen));
+        menu.press(Key::Enter);
+        let (title, text) = menu.message().unwrap();
+        assert_eq!(title, "No disponible");
+        assert_eq!(text, "La IA no se entrena en los de evaluación.");
+        menu.keys(&[Key::Enter, Key::PageUp]);
+    }
     while menu.screen.0.borrow().chosen() != Some(files[1]) {
         menu.press(Key::Right);
     }

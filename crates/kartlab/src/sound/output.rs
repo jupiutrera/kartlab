@@ -1,25 +1,28 @@
 //! The loudspeaker: hands the samples of the [`Synth`] to the sound card.
 
-use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError, channel, sync_channel};
+use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
 
 use super::synth::{Cue, Ride, Synth};
 
-/// Orders that fit in the queue. If the sound card stops asking for samples the rest is lost,
+/// Effects that fit in the queue. If the sound card stops asking for samples the rest is lost,
 /// which is better than making the game wait.
-const QUEUE: usize = 256;
+const QUEUE: usize = 64;
+/// An effect later than this no longer goes with what is on screen: it is not played.
+const LATE: Duration = Duration::from_millis(300);
 /// Without a working sound card, look for one again this often.
 const RETRY: Duration = Duration::from_secs(3);
 
-#[derive(Clone, Copy, Debug)]
-pub(super) enum Order {
-    Ride(Ride),
-    Play(Cue),
-    Volume(f32),
+/// How things are now. It is not a queue, so the last word is never lost, however long the sound
+/// card has been away.
+#[derive(Clone, Copy, Debug, Default)]
+struct State {
+    ride: Ride,
+    volume: f32,
 }
 
 enum Signal {
@@ -29,21 +32,20 @@ enum Signal {
 
 /// The way to talk to the sound card. Dropping it closes the sound.
 pub(super) struct Speaker {
-    orders: SyncSender<Order>,
+    cues: SyncSender<(Instant, Cue)>,
+    state: Arc<Mutex<State>>,
     signals: Sender<Signal>,
 }
 
 impl Speaker {
     /// Opening the sound card can take a while, so a thread does it and keeps it.
     pub fn open() -> Self {
-        let (orders, inbox) = sync_channel(QUEUE);
+        let (cues, player) = Player::new();
+        let state = player.state.clone();
         let (signals, wake) = channel();
         let broken = signals.clone();
         std::thread::spawn(move || {
-            let player = Arc::new(Mutex::new(Player {
-                synth: Synth::new(48_000.0),
-                inbox,
-            }));
+            let player = Arc::new(Mutex::new(player));
             loop {
                 let stream = start(&player, &broken);
                 let signal = match stream {
@@ -56,35 +58,67 @@ impl Speaker {
                 drop(stream);
             }
         });
-        Self { orders, signals }
+        Self {
+            cues,
+            state,
+            signals,
+        }
     }
 
-    pub fn send(&self, order: Order) {
+    pub fn play(&self, cue: Cue) {
         // Full, or closed: the game goes on without that sound.
-        let _ = self.orders.try_send(order);
+        let _ = self.cues.try_send((Instant::now(), cue));
+    }
+
+    pub fn set_ride(&self, ride: Ride) {
+        self.set(|state| state.ride = ride);
+    }
+
+    pub fn set_volume(&self, volume: f32) {
+        self.set(|state| state.volume = volume);
+    }
+
+    fn set(&self, change: impl FnOnce(&mut State)) {
+        if let Ok(mut state) = self.state.lock() {
+            change(&mut state);
+        }
     }
 }
 
 impl Drop for Speaker {
     fn drop(&mut self) {
+        self.set_volume(0.0);
         let _ = self.signals.send(Signal::Close);
     }
 }
 
 struct Player {
     synth: Synth,
-    inbox: Receiver<Order>,
+    cues: Receiver<(Instant, Cue)>,
+    state: Arc<Mutex<State>>,
 }
 
 impl Player {
+    /// The player, and where the effects are sent to it.
+    fn new() -> (SyncSender<(Instant, Cue)>, Self) {
+        let (sender, cues) = sync_channel(QUEUE);
+        let player = Self {
+            synth: Synth::new(48_000.0),
+            cues,
+            state: Arc::default(),
+        };
+        (sender, player)
+    }
+
     fn follow_orders(&mut self) {
-        loop {
-            match self.inbox.try_recv() {
-                Ok(Order::Ride(ride)) => self.synth.set_ride(ride),
-                Ok(Order::Play(cue)) => self.synth.play(cue),
-                Ok(Order::Volume(volume)) => self.synth.set_volume(volume),
-                Err(TryRecvError::Empty) => return,
-                Err(TryRecvError::Disconnected) => return self.synth.set_volume(0.0),
+        // If the game is writing it right now, it is read the next time: this never waits.
+        if let Ok(state) = self.state.try_lock() {
+            self.synth.set_ride(state.ride);
+            self.synth.set_volume(state.volume);
+        }
+        for (when, cue) in self.cues.try_iter() {
+            if when.elapsed() < LATE {
+                self.synth.play(cue);
             }
         }
     }
@@ -137,4 +171,61 @@ fn stream<T: SizedSample + FromSample<f32>>(
         }
     };
     device.build_output_stream(config, fill, failed, None).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn peak(player: &mut Player) -> f32 {
+        player.follow_orders();
+        (0..24_000).fold(0.0, |top, _| player.synth.sample().abs().max(top))
+    }
+
+    /// A speaker whose sound card has not started.
+    fn speaker() -> (Speaker, Player) {
+        let (cues, player) = Player::new();
+        let speaker = Speaker {
+            cues,
+            state: player.state.clone(),
+            signals: channel().0,
+        };
+        (speaker, player)
+    }
+
+    #[test]
+    fn a_sound_card_that_comes_back_finds_things_as_they_are_now() {
+        let (speaker, mut player) = speaker();
+        let engine = Ride {
+            engine: true,
+            speed: 1.0,
+            throttle: 1.0,
+            ..Ride::default()
+        };
+        speaker.set_volume(1.0);
+        speaker.set_ride(engine);
+        for _ in 0..2 * QUEUE {
+            speaker.play(Cue::Lap); // more than fit
+        }
+        speaker.set_ride(Ride::default());
+        speaker.set_volume(0.0);
+        assert_eq!(peak(&mut player), 0.0);
+        speaker.set_volume(1.0);
+        assert_eq!(peak(&mut player), 0.0, "neither the engine nor old effects");
+        speaker.set_ride(engine);
+        assert!(peak(&mut player) > 0.01);
+    }
+
+    #[test]
+    fn an_effect_is_heard_at_once_or_not_at_all() {
+        let (speaker, mut player) = speaker();
+        speaker.set_volume(1.0);
+        speaker.play(Cue::Lap);
+        assert!(peak(&mut player) > 0.01);
+        let (speaker, mut player) = self::speaker();
+        speaker.set_volume(1.0);
+        let long_ago = Instant::now().checked_sub(2 * LATE).unwrap();
+        speaker.cues.try_send((long_ago, Cue::Lap)).unwrap();
+        assert_eq!(peak(&mut player), 0.0);
+    }
 }

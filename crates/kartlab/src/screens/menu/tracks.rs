@@ -68,6 +68,18 @@ impl Card {
             badge: "NO VÁLIDO",
         }
     }
+
+    /// Mark a circuit that the AI cannot learn.
+    fn refuse(&mut self) {
+        if let Some(why) = self.track.as_deref().and_then(pilots::refusal) {
+            self.error = Some(format!("{why}."));
+            self.badge = if why == pilots::CROSSING_REFUSAL {
+                "CON CRUCES"
+            } else {
+                "EVALUACIÓN"
+            };
+        }
+    }
 }
 
 /// The centerline in small: dark edges, a light road and a chequered start.
@@ -227,9 +239,7 @@ impl TrackPage {
             let mut cards: Vec<Card> = showcase_cards().collect();
             cards.extend(file_cards(&hub.paths, false));
             cards.push(random_card(hub.random_seed));
-            if purpose == Purpose::Play {
-                cards.push(eval_card(hub.eval));
-            }
+            cards.push(eval_card(hub.eval));
             cards
         };
         if hub
@@ -244,20 +254,12 @@ impl TrackPage {
             });
         }
         if purpose == Purpose::Learn {
-            for card in &mut cards {
-                if let Some(why) = card.track.as_deref().and_then(pilots::refusal) {
-                    card.error = Some(format!("{why}."));
-                    card.badge = if why == pilots::CROSSING_REFUSAL {
-                        "CON CRUCES"
-                    } else {
-                        "EVALUACIÓN"
-                    };
-                }
-            }
+            cards.iter_mut().for_each(Card::refuse);
         }
+        let learning = purpose == Purpose::Learn;
         let selected = cards
             .iter()
-            .position(|card| !editing && card.key == last)
+            .position(|card| !editing && card.key == last && !(learning && card.error.is_some()))
             .unwrap_or(0);
         Self {
             purpose,
@@ -327,6 +329,9 @@ impl TrackPage {
         } else if card.key.starts_with("eval:") {
             hub.eval = wrapped(hub.eval, delta, EVAL_TRACKS);
             *card = eval_card(hub.eval);
+            if self.purpose == Purpose::Learn {
+                card.refuse();
+            }
         }
     }
 
@@ -438,7 +443,12 @@ impl TrackPage {
         ui::text(canvas, &title, rect.x + 5, rect.y + 3, ui::YELLOW);
         let (note, ink) = match &card.track {
             _ if card.error.is_some() && !self.editing() => {
-                ("INTRO MUESTRA EL ERROR".to_owned(), ui::RED)
+                let note = if card.track.is_some() {
+                    "INTRO DICE POR QUÉ"
+                } else {
+                    "INTRO MUESTRA EL ERROR"
+                };
+                (note.to_owned(), ui::RED)
             }
             Some(track) => (metres(track), ui::TEXT),
             None => return,

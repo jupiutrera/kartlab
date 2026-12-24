@@ -214,6 +214,20 @@ pub fn specialist(paths: &Paths, track: &Arc<Track>) -> Option<RunPaths> {
         .find(|run| drives(run, track))
 }
 
+/// The newest specialist of any circuit.
+pub fn newest(paths: &Paths) -> Option<RunPaths> {
+    fs::read_dir(paths.pilots())
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter_map(|folder| {
+            runs(&folder)
+                .into_iter()
+                .find(|run| run.best_model().exists())
+        })
+        .max_by(|a, b| a.root.file_name().cmp(&b.root.file_name()))
+}
+
 /// The attempts a run was asked to save.
 pub fn planned_attempts(run: &RunPaths) -> Result<Vec<u64>, String> {
     let config = TrainConfig::load(&run.config())?;

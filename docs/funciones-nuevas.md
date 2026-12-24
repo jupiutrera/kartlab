@@ -145,7 +145,7 @@ Sectores, circuito del día, pantalla de medallas, medallas guardadas, medallas 
 
 - Cada tecla conmuta y se combinan. Cerrar el panel, salir del modo o cambiar de circuito lo quita todo.
 - Ojo: el ángulo positivo es la izquierda, así que los índices 0-4 son la **derecha** y 6-10 la izquierda. Test con esto.
-- Una línea en el pie del panel: `4 5 6 7 sabotear   0 quitar`.
+- Una línea en el pie del panel: `4 5 6 7 sabotear`. El `0 quitar` va solo en el cartel de arriba: el panel mide 100 píxeles de ancho y le quedan 3 hasta el borde de abajo, así que no caben ni la línea entera ni una segunda.
 - El abanico muestra lo que la red **recibe**; los rayos tapados se pintan en gris.
 - Con el kart fuera o atascado se aplica el reinicio de siempre del visor.
 

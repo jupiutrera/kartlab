@@ -446,6 +446,8 @@ impl Activity for MenuScreen {
         }
         ctx.window.title = TITLE.to_owned();
         self.apply_window(ctx);
+        // What was on top may have saved others: the options of a race against the specialist.
+        self.hub.settings = Settings::load(&self.hub.paths.settings());
         self.hub.invalidate();
         // The page comes in again, as when it was opened.
         match &mut self.page {

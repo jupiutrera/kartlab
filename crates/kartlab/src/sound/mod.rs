@@ -7,7 +7,7 @@
 mod output;
 pub mod synth;
 
-use output::{Order, Speaker};
+use output::Speaker;
 pub use synth::{Cue, Ride};
 
 use kart_core::drift::DriftState;
@@ -64,14 +64,16 @@ impl Sound {
         } else {
             0.0
         };
-        self.order(Order::Volume(volume));
+        if let Some(speaker) = &self.speaker {
+            speaker.set_volume(volume);
+        }
     }
 
     pub fn play(&mut self, cue: Cue) {
-        if self.speaker.is_none() {
-            self.heard.push(cue);
+        match &self.speaker {
+            Some(speaker) => speaker.play(cue),
+            None => self.heard.push(cue),
         }
-        self.order(Order::Play(cue));
     }
 
     /// How the followed kart goes in this frame.
@@ -81,22 +83,15 @@ impl Sound {
 
     /// After every frame: pass on what the screen said, or silence if it said nothing.
     pub fn end_frame(&mut self) {
-        let ride = std::mem::take(&mut self.next_ride);
-        if ride != self.ride {
-            self.ride = ride;
-            self.order(Order::Ride(ride));
+        self.ride = std::mem::take(&mut self.next_ride);
+        if let Some(speaker) = &self.speaker {
+            speaker.set_ride(self.ride);
         }
     }
 
     /// The ride of the last frame.
     pub fn current_ride(&self) -> Ride {
         self.ride
-    }
-
-    fn order(&self, order: Order) {
-        if let Some(speaker) = &self.speaker {
-            speaker.send(order);
-        }
     }
 }
 

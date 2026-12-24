@@ -15,6 +15,7 @@ mod watch;
 use std::sync::Arc;
 use std::time::Instant;
 
+use kart_core::env::EnvConfig;
 use kart_core::kart::{DT, KartState};
 use kart_core::rng::Rng;
 use kart_core::track::{Track, TrackParams};
@@ -42,7 +43,9 @@ use crate::panels::brain::{BrainPanel, Side};
 use crate::panels::chart::{MetricsReader, RewardChart};
 use crate::panels::overlays::{dim, draw_help, ease_in_out, toggle_text};
 use crate::panels::title::{MenuEntry, TitleScreen};
+use crate::paths::Paths;
 use crate::play::drivers::format_steps;
+use crate::play::rival;
 use crate::play::runs::env_config;
 use crate::play::standings::{Controls, RaceOptions};
 use crate::play::swarm::pick_versions;
@@ -118,8 +121,9 @@ pub struct ViewerOptions {
     pub rays: bool,
     pub brain: bool,
     pub diagnostics: bool,
-    /// Something to say as soon as it opens.
-    pub notice: Option<String>,
+    /// Where the specialists are. With this, the race against the AI takes the rival of each
+    /// circuit as [`rival::opponent`] says; without it, `run` races on all of them.
+    pub pilots: Option<Paths>,
 }
 
 impl ViewerOptions {
@@ -138,7 +142,7 @@ impl ViewerOptions {
             rays: false,
             brain: false,
             diagnostics: false,
-            notice: None,
+            pilots: None,
         }
     }
 }
@@ -183,6 +187,12 @@ enum Then {
     Scene,
 }
 
+/// The panel, and the one of [`Mode::Watch`], for what this AI sees.
+fn brain_panels(config: &EnvConfig) -> [BrainPanel; 2] {
+    let panel = || BrainPanel::new(config.ray_count, config.ray_fov_deg, config.ray_range);
+    [panel(), panel().with_sabotage_keys()]
+}
+
 struct Loading {
     track: Arc<Track>,
     /// The notice has been painted: the next frame may stop to build.
@@ -224,6 +234,8 @@ pub struct ViewerScreen {
     /// Part of a notch of the wheel not yet used.
     wheel: f64,
     eval_index: Option<usize>,
+    /// Who the rival of each circuit is chosen from: the specialists and the usual one.
+    rivals: Option<(Paths, RunPaths)>,
     rng: Rng,
     /// Whether the run has been asked to close.
     closed: bool,
@@ -232,18 +244,24 @@ pub struct ViewerScreen {
 impl ViewerScreen {
     /// An error is a run or a track that cannot be shown, in words for the player.
     pub fn new(options: ViewerOptions) -> Result<Self, String> {
-        let library = VersionLibrary::new(options.run.clone());
+        let rivals = options.pilots.map(|paths| (paths, options.run.clone()));
+        let (run, notice) = match &rivals {
+            Some((paths, usual)) if options.mode == Some(Mode::Versus) => {
+                rival::opponent(paths, &options.track, usual.clone())
+            }
+            _ => (options.run, None),
+        };
+        let library = VersionLibrary::new(run.clone());
         if library.steps().is_empty() {
             return Err("Esta IA aún no tiene versiones guardadas.".to_owned());
         }
         if options.mode == Some(Mode::Versus) && options.track.flat_crossings() > 0 {
             return Err("La carrera no admite circuitos con cruces a nivel.".to_owned());
         }
-        let config = env_config(&options.run)?;
-        let mut metrics = MetricsReader::new(options.run.metrics());
+        let config = env_config(&run)?;
+        let mut metrics = MetricsReader::new(run.metrics());
         metrics.refresh();
-        let panel = || BrainPanel::new(config.ray_count, config.ray_fov_deg, config.ray_range);
-        let brain_panels = [panel(), panel().with_sabotage_keys()];
+        let brain_panels = brain_panels(&config);
         let mut game = GameView::new(
             options.track.clone(),
             options.camera.unwrap_or(CameraKind::Broadcast),
@@ -292,6 +310,7 @@ impl ViewerScreen {
             stepper: Stepper::default(),
             wheel: 0.0,
             eval_index: None,
+            rivals,
             rng: Rng::new(0),
             closed: false,
         };
@@ -305,10 +324,15 @@ impl ViewerScreen {
             }
             None => screen.enter_title(),
         }
-        if let Some(notice) = options.notice {
+        if let Some(notice) = notice {
             screen.shared.notify(notice);
         }
         Ok(screen)
+    }
+
+    /// The run that is shown, or that races against the player on this track.
+    pub fn run(&self) -> &RunPaths {
+        &self.shared.library.run
     }
 
     /// The mode on screen, with its karts.
@@ -482,9 +506,33 @@ impl ViewerScreen {
         game.diagnostics = self.shared.game.diagnostics;
         self.shared.game = game;
         self.shared.track = track;
+        let notice = self.choose_rival();
         self.show.scene().restart(&mut self.shared);
         self.place_camera();
-        self.shared.notify(self.shared.track.name.clone());
+        let name = self.shared.track.name.clone();
+        self.shared.notify(notice.unwrap_or(name));
+    }
+
+    /// In the race against the AI, the rival may be another one on this track. What there is
+    /// to say about it.
+    fn choose_rival(&mut self) -> Option<String> {
+        let (paths, usual) = self.rivals.as_ref()?;
+        if !matches!(self.show, Show::Versus(_)) {
+            return None;
+        }
+        let (run, notice) = rival::opponent(paths, &self.shared.track, usual.clone());
+        if run != self.shared.library.run {
+            match env_config(&run) {
+                Ok(config) => {
+                    self.brain_panels = brain_panels(&config);
+                    self.shared.config = config;
+                    self.shared.metrics = MetricsReader::new(run.metrics());
+                    self.shared.library = VersionLibrary::new(run);
+                }
+                Err(error) => return Some(error),
+            }
+        }
+        notice.map(str::to_owned)
     }
 
     // -- input ---------------------------------------------------------------------------------

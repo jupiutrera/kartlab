@@ -115,16 +115,20 @@ pub fn rival_among<'a>(
         .min_by(|(_, a), (_, b)| a.lap_time.total_cmp(&b.lap_time))
 }
 
+/// The AI that races when none has been chosen: the best that knows circuits in general or, if
+/// there is none, the last that learned one circuit.
+pub fn usual(paths: &Paths) -> Option<RunPaths> {
+    best_generalist_run(&paths.runs()).or_else(|| pilots::newest(paths))
+}
+
 /// The AI to beat on `track`: the faster of the one that learned this circuit and `usual`, the
-/// one of the races (or, without it, the best that knows circuits in general).
+/// one of the races.
 pub fn find(
     paths: &Paths,
     track: &Arc<Track>,
-    usual: Option<&RunPaths>,
+    chosen: Option<&RunPaths>,
 ) -> Option<(RunPaths, Record)> {
-    let usual = usual
-        .cloned()
-        .or_else(|| best_generalist_run(&paths.runs()));
+    let usual = chosen.cloned().or_else(|| usual(paths));
     let learned = pilots::specialist(paths, track);
     let (run, lap) = rival_among(usual.iter().chain(&learned), track)?;
     Some((run.clone(), lap))
