@@ -53,6 +53,7 @@ Sin ventana (CI, capturas): `--frames N --screenshot f.png` en cualquier orden c
 - Circuitos en fichero: `load_track_file` y `resolve_track` validan siempre; la IA nunca recibe un circuito sin validar. `tests/rules/pins.rs` fija los circuitos de evaluación, 10 semillas de entrenamiento y los escaparates: no cambies los valores para que un cambio pase.
 - Cruces y puentes (`crossings` y `start`, formato 2): `Track.crossings` está vacío en todo circuito procedural. Con cruces, una vuelta exige pasar por todo el trazado, y nada que se mueva se localiza sin decir dónde estaba. No se entrena ni se evalúa con ellos.
 - El derrape (`drift.rs`) es el mismo para el jugador y para la IA. El entorno solo lo usa con `drift: true`: la acción gana un botón y la observación cuatro números. Sin esa opción, todo es idéntico a la versión en Python, y los modelos sin botón siguen valiendo.
+- En las carreras, la dificultad de una IA que derrapa es `Racer.pace` (su kart va a cámara lenta), no un limitador: limitada se sale. Nada más usa `pace`.
 - `turbo_value` adelanta al agente lo que vale un turbo, pero al final no suma nada: no lo cambies por un premio que se quede.
 - Si cambias cómo se mueve el kart o el conteo de vueltas, sube `PHYSICS_VERSION` en `timetrial.rs`: invalida los récords guardados. `physics_fingerprint` (`tests/rules/time_trial.rs`) falla si lo olvidas.
 - Cualquier cambio de la recompensa (`env.rs`) necesita su test en `tests/rules/environment.rs`: ir y volver sobre la meta y dar vueltas en círculo nunca deben sumar.
@@ -101,6 +102,7 @@ Sin ventana (CI, capturas): `--frames N --screenshot f.png` en cualquier orden c
 - Preguntar al usuario antes de lanzar cualquier entrenamiento de más de 30 minutos, y antes de cambiar hiperparámetros, la física o la recompensa.
 - Configuración en YAML y semillas fijas. Commit antes de un entrenamiento largo, para que el run quede ligado a un commit.
 - Anotar cada entrenamiento relevante en `docs/experimentos.md`: commit, qué se probó, resultados y conclusiones.
+- Derrapar o no depende de la semilla: compara recetas con al menos cuatro y mira el porcentaje de derrape de `evaluate`, no solo el éxito. En un solo circuito no lo descubre: necesita `practice` en otros.
 - Si el agente no aprende, diagnosticar (recompensa, observaciones, escalas) antes de tocar hiperparámetros.
 
 ## Código

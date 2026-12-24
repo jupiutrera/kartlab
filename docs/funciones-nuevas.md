@@ -59,7 +59,7 @@ Se construyen **después** del port completo (fases 3 y 4 de `docs/plan-rust.md`
   - `Pasos 128k de 1,0M`
   - `Intento 8 de 14`
   - `Llega al 63 %`, o `Vuelta 1:11,20` cuando completa una
-  - `Antes: se sale al 13 %` (el modelo de referencia; si completa, `Antes: vuelta 1:10,40`; sin modelo, la línea no sale)
+  - `Antes: se sale al 13 %` (el modelo de referencia; si completa, `Antes: vuelta 1:10,40`; sin modelo, la línea no sale). Al final compara la mejor de tres vueltas de cada uno
 - Cada checkpoint es un **intento**: se simula (determinista, desde la meta, hasta salirse, atascarse o dar 1 vuelta) y su trazada se dibuja animada en 1,2 s. Los intentos se encolan: la animación dura lo mismo aunque el entrenador ya haya acabado. Una X donde se sale.
 - Colores por orden: rojo, naranja, amarillo, verde y blanco (5 tramos); las trazadas viejas en un tono apagado.
 - Pie: `Intro saltar   Esc salir`.
@@ -79,7 +79,7 @@ Se construyen **después** del port completo (fases 3 y 4 de `docs/plan-rust.md`
 
 ### Técnica
 - Proceso aparte: el propio ejecutable con `train pilots/<clave>/aprende.yaml --runs-dir pilots/<clave> --stop-file <ruta>`, hilos por defecto y prioridad baja.
-- `aprende.yaml` (escrito con serde, no a mano por las rutas de Windows) sale de `recipe()`, en `play/pilots.rs`. Con derrape desde el 24 de diciembre de 2026: la mayor parte de los intentos son en circuitos al azar (`practice`), porque quien solo ve uno no aprende a derrapar (ver `experimentos.md`). Los que se dibujan son siempre en el elegido.
+- `aprende.yaml` (escrito con serde, no a mano por las rutas de Windows) sale de `recipe()`, en `play/pilots.rs`. Con derrape desde el 24 de diciembre de 2026: hasta los 2M pasos practica en circuitos al azar (`practice`), porque quien solo ve uno no aprende a derrapar, y después se concentra en el suyo (`curriculum`). Las semillas con las que empieza están comprobadas (ver `experimentos.md`). Los que se dibujan son siempre en el elegido.
 - No usa `logs/current-training.json`. **El proceso hijo muere** al parar, al salir de la pantalla y al cerrar el juego (no se adopta: dura segundos).
 - Si ya hay un entrenamiento del menú en marcha: `Ya hay un entrenamiento en marcha` y no arranca.
 - Si el proceso falla: cuadro `No se pudo aprender` con las últimas líneas del registro.
@@ -161,15 +161,17 @@ Filtro entre la observación y la red, en el conductor del visor. No toca el ent
 - Cada sabotaje, en Meseta y `eval:1-3` con semilla fija, baja el avance medio de 30 s. Se anota la tabla. **El que no lo baje se quita.**
 - Red construida a mano que solo depende del rayo k: se resalta k.
 
-Medido el 24 de diciembre de 2026 con el modelo de referencia (`cargo run --release --example sabotage_table -- runs/<run>`): metros avanzados en 30 s y veces que hubo que devolverlo a la meta. Los cuatro bajan el avance en los cuatro circuitos, así que se quedan todos.
+Medido el 24 de diciembre de 2026 con el modelo de la configuración `random-tracks` (`cargo run --release --example sabotage_table -- runs/<run>`): metros avanzados en 30 s y veces que hubo que devolverlo a la meta. Los cuatro bajan el avance medio, así que se quedan todos.
 
 | | Meseta | eval:1 | eval:2 | eval:3 | Reinicios |
 |---|---|---|---|---|---|
-| Nada | 698 | 695 | 680 | 694 | 0 |
-| `CIEGO IZQUIERDA` | 77 | 30 | 30 | 28 | 14 |
-| `CIEGO DERECHA` | 346 | 80 | 77 | 153 | 4 |
-| `RUIDO` | 678 | 672 | 666 | 677 | 0 |
-| `REFLEJOS LENTOS` | 634 | 454 | 487 | 472 | 4 |
+| Nada | 730 | 721 | 712 | 711 | 0 |
+| `CIEGO IZQUIERDA` | 3 | 2 | 2 | 2 | 31 |
+| `CIEGO DERECHA` | 2 | 3 | 3 | 3 | 31 |
+| `RUIDO` | 731 | 711 | 628 | 711 | 0 |
+| `REFLEJOS LENTOS` | 444 | 348 | 360 | 286 | 8 |
+
+Es la IA que derrapa. Ciega de un lado no se atreve a arrancar, y si ya iba en marcha frena.
 
 - Captura con `CIEGO IZQUIERDA`.
 

@@ -88,4 +88,4 @@ Las referencias se comparan píxel a píxel, sin margen, en Windows y en Linux. 
   - `live_3d.png`, `live_3d_brain.png` y `live_above_brain.png`: ayuda con la H, la gráfica separada del panel, el rayo que más mira la IA, y el cerebro sin el minimapa asomando por debajo.
   - `drive_countdown.png`: el aviso del récord ya no se pone encima de la cuenta atrás.
   - `brain.png`: las flechas de LAT y RUE no tocan la etiqueta.
-- `chart.png` (24 de diciembre de 2026, al alargar los entrenamientos): la última etiqueta de pasos ya no pisa el borde del panel ni se corta.
+- `chart.png` (24 de diciembre de 2026, al alargar los entrenamientos): las etiquetas de pasos ya no pisan el borde del panel, ni se cortan ni se tocan («1M» en vez de «1,0M»).

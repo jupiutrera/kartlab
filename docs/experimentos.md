@@ -16,6 +16,74 @@ Registro de los entrenamientos relevantes, el más reciente arriba. Cada entrada
 
 Los entrenamientos de noviembre de 2026 se hicieron con la versión en Python. Los scripts que nombran están en la etiqueta `python-final`.
 
+## 2026-12-24 · la IA aprende a derrapar (unas 100 pruebas)
+
+- **Commit:** `d7eb2a9`
+- **Run:** `runs/2026-12-24_1242_random-tracks/`. Los de prueba no se guardan.
+- **Configuración:** `configs/random_tracks.yaml`. Respecto al anterior:
+  - tercer número en la acción, el botón de derrape, y cuatro más en la observación (botón, lado, turbo ganado y turbo que queda): 22 en total;
+  - 12M pasos, 32 entornos, tandas de 256 pasos, lotes de 2.048 y tasa de aprendizaje de 10⁻³ que baja a 0;
+  - circuitos de 700-1.400 m, 8-15 m de ancho y curvatura entre 0,2 y 1;
+  - la recompensa cambia (abajo).
+- **Qué se probó:** que la IA use el derrape y el turbo como un buen jugador. La física no se toca. La IA de antes iba a fondo (24,0 m/s de media) y no podía ir más deprisa: solo el turbo puede mejorarla. Encadenar derrapes en una recta da como mucho 25,8 m/s, un 7 % más.
+- **Lo que no funcionó:** con el botón y nada más, aprende a no pulsarlo nunca.
+  - Un derrape corto no da nada, así que lo abandona antes de descubrir los largos.
+  - Un buen derrape gana 2 o 3 metros. Salirse cuesta lo que se deja de ganar, unos 260. Mientras explora, no le compensa.
+  - Tampoco bastan una red de 128 × 128, ver la curvatura de lo que viene ni un instructor que lleve el botón en parte de los intentos.
+- **Lo que funcionó:**
+
+  | Cambio | Por qué |
+  | --- | --- |
+  | `par_speed: 14` | Solo se premia lo que se avanza por encima de 14 m/s. La velocidad pesa más frente al riesgo |
+  | `log_std_end: -2.3` | El temblor de la exploración baja durante el entrenamiento. Temblando no se conduce al límite |
+  | `off_track_penalty: 10` | Con 20 solo derrapan 2 de 5 semillas; con 10, las ocho probadas |
+  | `stuck_penalty: 10` | Con `par_speed`, quedarse quieto salía más barato que arriesgarse: 3 de 8 no aprendían a moverse |
+  | `start_drifting: 0.4` | Un 40 % de las salidas son en pleno derrape: aprende pronto a llevarlo y a soltarlo |
+  | `turbo_value: 10` | El turbo se apunta mientras se gana y se descuenta al gastarlo. Al final no suma nada, así que no hay truco que lo explote |
+  | `mirror: true` | La mitad de los intentos se ven en un espejo. Sin esto no derrapaba en las curvas a la derecha |
+  | `lap_bonus: 0` | El premio por vuelta era ruido para el crítico |
+  | `track_curviness` hasta 1 | Sin horquillas cerradas al entrenar se salía en Puerto y en Cañón |
+
+- **Recetas comparadas** en 44 circuitos que no se usan para entrenar ni para la evaluación final (los tres de exhibición, 40 al azar y uno propio). Cada fila va de la peor semilla a la mejor:
+
+  | Receta | Semillas | Circuitos | Velocidad media | Derrapando |
+  | --- | --- | --- | --- | --- |
+  | La de antes (referencia de noviembre) | 1 | 43 | 24,0 m/s | 0 % |
+  | Salidas derrapando, turbo y espejo | 6 | 42-44 | 24,0-24,8 | 0-54 % |
+  | Más `par_speed` y menos ruido, castigo 5, 4M | 4 | 33-41 | 24,9-25,4 | 57-93 % |
+  | Castigo 20, 12M | 4 | 42-44 | 24,2-25,1 | 16-93 % |
+  | Castigo 5 y desde la mitad 20, 8M | 4 | 41-43 | 25,2-25,5 | 89-92 % |
+  | Castigo 10, 8M | 4 | 43-44 | 25,0-25,3 | 83-93 % |
+  | **La definitiva:** castigo 10, 12M y el mejor modelo elegido en 33 circuitos | 4 | 43-44 | 25,2-25,4 | 85-90 % |
+
+- **Resultados:** 12M pasos en 2 min 43 s (4 hilos). La semilla 0, la de la configuración, pasa los 44 circuitos, y no hizo falta elegir otra.
+  - En los 20 de evaluación: 100 %, con el 90 % del tiempo derrapando. Las otras tres semillas: 100, 100 y 95 %.
+  - Vuelta media en ellos: 36,2 s. La referencia de noviembre, 37,9 s.
+  - Puerto 39,2 s, Cañón 43,3, Meseta 52,6 y el propio 65,6. Antes: 41,5, 46,1, 55,0 y no lo terminaba.
+  - El derrape aparece entre los 300k pasos (9 % del tiempo) y el millón (73 %).
+- **Conclusiones:**
+  - No era cuestión de entrenar más, sino de que compensara arriesgarse: importa cuánto cuesta un error frente a lo que gana un acierto.
+  - Derrapar o no es cosa de dos estados: o se queda en un 5-25 % o sube al 80-90 %. Hay que probar cada receta con varias semillas; con una sola se saca la conclusión equivocada.
+  - La última versión puede ser peor que la mejor. Al acabar, la mejor se guarda entre las demás, y es la primera que enseña el visor.
+- **Dificultad en las carreras:** el limitador de velocidad sacaba a esta IA de lo que sabe hacer. En Fácil se salía hasta 20 veces por carrera en un circuito difícil. Ahora su kart va a cámara lenta (73, 80 y 89 % del ritmo) y no se sale en ningún nivel.
+
+### «Aprender un circuito» con derrape
+
+- **Commit:** `34c2d75`. La receta está en `play/pilots.rs`, y es también la de `fixed_track.yaml` y `demo_live.yaml`.
+- **Qué se probó:** que el especialista también derrape y gane a la IA general en su circuito. Con un solo circuito no aprende (1-28 % en todas las variantes).
+
+  | Receta, 5M pasos | Derrapando | Resultado |
+  | --- | --- | --- |
+  | 80 % de práctica en otros circuitos, siempre | 60-91 % | No llega a afinar el suyo: más lento que la general |
+  | Práctica, y a los 2-3M se concentra | 22-64 % | Limpio y constante, pero si aún no derrapaba ya no aprende |
+  | Lo mismo, con todo práctica hasta los 2M | 11-87 % | Depende de la semilla |
+  | Lo mismo, sin bajar el ruido hasta los 2M | 17-84 % | Lo descubren 9 de 12 semillas antes de los 2M |
+  | **La definitiva:** además, empieza por esas nueve semillas | 87-92 % | Gana a la general |
+
+- **Resultados:** 68 s de entrenamiento. Mejor vuelta lanzada: 64,9 s en el circuito propio (la general, 65,6; el especialista de antes, unos 69) y 50,0 en Bahía del Faro (50,9; antes 52,4).
+- **Conclusiones:** mientras solo practica, el entrenamiento es idéntico para cualquier circuito, así que una semilla comprobada vale para todos. En otro procesador los decimales pueden cambiar y con ellos el resultado; entonces queda la probabilidad de siempre, tres de cada cuatro, y «Repetir» prueba otra semilla.
+- **Siguiente paso:** que lo descubra con cualquier semilla.
+
 ## 2026-12-24 · «Aprender un circuito» (9 circuitos, 3 semillas)
 
 - **Commit:** `dcb92c7`.
