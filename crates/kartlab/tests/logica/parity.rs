@@ -249,12 +249,22 @@ fn standings_results_labels_and_settings_read_as_in_python() {
             case[1].as_str().unwrap()
         );
     }
-    // The file of the Python version, and the four settings it does not have.
+    // The file of the Python version, and the settings it does not have.
     let settings_file = |name: &str| {
         let theirs = expected[name].as_str().unwrap();
         let body = theirs.strip_suffix("\n}\n").unwrap();
-        let ours =
-            "\"sound\": true,\n  \"sound_volume\": 5,\n  \"tempo\": \"fast\",\n  \"shake\": true";
+        let ours = r#""sound": true,
+  "sound_volume": 5,
+  "tempo": "fast",
+  "shake": true,
+  "keys": {
+    "accelerate": "w",
+    "brake": "s",
+    "drift": "shift",
+    "left": "a",
+    "right": "d"
+  },
+  "last_game": null"#;
         format!("{body},\n  {ours}\n}}\n")
     };
     let mut settings = Settings::default();

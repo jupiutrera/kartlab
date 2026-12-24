@@ -3,8 +3,10 @@
 use std::fs;
 
 use kart_render::palette::Variant;
+use kartlab::app::Key;
 use kartlab::play::choices::{KART_COLOR_NAMES, existing_run, kart_color, parse_kart_color, track};
-use kartlab::play::settings::{Settings, Tempo};
+use kartlab::play::keys::{Action, FIXED, Keys, TAKEN, UNFIT};
+use kartlab::play::settings::{Game, Settings, Tempo};
 use kartlab::play::standings::{DIFFICULTIES, difficulty_of};
 
 use super::Folder;
@@ -14,6 +16,9 @@ fn what_is_saved_loads_again() {
     let folder = Folder::new("settings");
     let path = folder.0.join("settings.json");
     assert_eq!(Settings::load(&path), Settings::default(), "no file");
+    let mut keys = Keys::default();
+    keys.assign(Action::Drift, Key::Ctrl).unwrap();
+    keys.assign(Action::Left, Key::Char('q')).unwrap();
     let saved = Settings {
         scale: Some(3),
         fullscreen: true,
@@ -30,6 +35,11 @@ fn what_is_saved_loads_again() {
         sound_volume: 0,
         tempo: Tempo::Fastest,
         shake: false,
+        keys,
+        last_game: Some(Game {
+            mode: "duelo".into(),
+            track: "random:12".into(),
+        }),
         unknown: Default::default(),
     };
     assert!(saved.save(&path));
@@ -103,6 +113,51 @@ fn keys_of_other_versions_are_kept_when_saving() {
     assert_eq!(data["volume"], 0.5);
     assert_eq!(data["pads"]["a"][1], 2);
     assert_eq!(data["scale"], 4);
+}
+
+#[test]
+fn a_key_does_one_thing_and_the_ones_of_the_game_are_not_taken() {
+    let mut keys = Keys::default();
+    assert_eq!(
+        (keys.steering(), keys.drifting()),
+        ("Flechas/WASD".to_owned(), "Mayús/Espacio".to_owned())
+    );
+    // A French keyboard.
+    keys.assign(Action::Accelerate, Key::Char('z')).unwrap();
+    keys.assign(Action::Left, Key::Char('q')).unwrap();
+    assert_eq!(keys.steering(), "Flechas/ZQSD");
+    // The key of another action: they swap.
+    keys.assign(Action::Drift, Key::Char('z')).unwrap();
+    assert_eq!(keys.of(Action::Accelerate), Key::Shift);
+    assert_eq!(keys.steering(), "Flechas");
+    let before = keys;
+    for (key, why) in [
+        (Key::Left, FIXED),
+        (Key::Space, FIXED),
+        (Key::Char('p'), TAKEN),
+        (Key::Char('1'), TAKEN),
+        (Key::F(9), TAKEN),
+        (Key::Alt, UNFIT),
+        (Key::Other, UNFIT),
+    ] {
+        assert_eq!(keys.assign(Action::Brake, key), Err(why), "{key:?}");
+    }
+    assert_eq!(keys, before);
+}
+
+#[test]
+fn keys_that_cannot_be_used_are_the_usual_ones() {
+    let folder = Folder::new("bad-keys");
+    let load = |keys: &str| {
+        let path = folder.write("settings.json", &format!(r#"{{"keys": {keys}}}"#));
+        Settings::load(&path).keys
+    };
+    for bad in ["7", "[]", r#"{"left": "p", "drift": "alt", "brake": 3}"#] {
+        assert_eq!(load(bad), Keys::default(), "{bad}");
+    }
+    // The same one twice: nobody is left without a key.
+    let twice = load(r#"{"left": "x", "right": "x"}"#);
+    assert_ne!(twice.of(Action::Left), twice.of(Action::Right));
 }
 
 #[test]

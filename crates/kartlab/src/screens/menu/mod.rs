@@ -4,8 +4,8 @@
 //! canvas, over a 3D backdrop; a game is another activity that the menu opens on top of itself,
 //! and when that one closes the menu is where it was.
 //!
-//! A line of the menu is an [`Entry`](entries::Entry): the pages the player goes through before
-//! it starts and what it starts.
+//! What the list opens is an [`Entry`](entries::Entry): the pages the player goes through before
+//! it starts and what it starts. Some of them are in a submenu.
 
 mod backdrop;
 mod dialog;
@@ -131,11 +131,9 @@ impl MenuScreen {
     pub fn new(paths: Paths, options: MenuOptions) -> Self {
         let open = options.open.clone().map(|key| (key, options.track.clone()));
         let want_backdrop = options.backdrop;
-        let mut hub = Hub::new(paths, options);
-        let list = list::List::new(&mut hub);
         Self {
-            hub,
-            list,
+            hub: Hub::new(paths, options),
+            list: list::List::new(),
             page: None,
             backdrop: None,
             want_backdrop,
@@ -152,7 +150,6 @@ impl MenuScreen {
         let mut menu = Self::new(paths, MenuOptions::default());
         menu.overlay = Some(Overlay::Race);
         menu.hub.flow = Some(Flow {
-            kart: menu.hub.settings.kart_ramp,
             against: Some((run, track)),
             ..Flow::new(&AGAINST)
         });
@@ -167,7 +164,7 @@ impl MenuScreen {
         };
         let mut menu = Self::new(paths, options);
         menu.overlay = Some(Overlay::Options(picture));
-        menu.page = Some(Box::new(options::OptionsPage::new()));
+        menu.page = Some(Box::new(options::OptionsPage::new(true)));
         menu
     }
 
@@ -181,9 +178,9 @@ impl MenuScreen {
         self.page.as_ref().and_then(|page| page.chosen())
     }
 
-    /// The key of the entry chosen in the main list.
+    /// The key of the line chosen in the list: that of its entry, `seguir`, `jugar` or `ia`.
     pub fn selected_entry(&self) -> &'static str {
-        ENTRIES[self.list.selected].key
+        self.list.key_name()
     }
 
     /// The title and the text of the message on screen.
@@ -222,6 +219,7 @@ impl MenuScreen {
         self.hub.flow = None;
         self.page = None;
         self.hub.invalidate();
+        self.list.refresh(&mut self.hub);
         self.list.enter(&self.hub);
     }
 
@@ -240,7 +238,7 @@ impl MenuScreen {
             Step::EditTrack => Box::new(tracks::TrackPage::new(hub, Purpose::Edit)),
             Step::LearnTrack => Box::new(tracks::TrackPage::new(hub, Purpose::Learn)),
             Step::Race => Box::new(raceoptions::RacePage::new()),
-            Step::Options => Box::new(options::OptionsPage::new()),
+            Step::Options => Box::new(options::OptionsPage::new(false)),
             Step::Train => Box::new(train::TrainPage::new(hub)),
         };
         page.enter(hub);
@@ -291,7 +289,7 @@ impl MenuScreen {
         while let Some(nav) = self.hub.nav.take() {
             heard = match nav {
                 Nav::Back => Some(Cue::Back),
-                Nav::Advance | Nav::Open(_) => Some(Cue::Accept),
+                Nav::Advance | Nav::Open(_) | Nav::Into(_) | Nav::Resume => Some(Cue::Accept),
                 Nav::Leave | Nav::Quit => None,
             };
             match nav {
@@ -300,6 +298,8 @@ impl MenuScreen {
                         flow.index -= 1;
                         self.show_step(ctx);
                     }
+                    // From a submenu to the main list.
+                    None if self.page.is_none() => self.list.show(None, &mut self.hub),
                     _ => self.go_menu(ctx),
                 },
                 Nav::Advance => {
@@ -309,6 +309,13 @@ impl MenuScreen {
                     }
                 }
                 Nav::Open(index) => self.open_entry(index, ctx),
+                Nav::Into(group) => self.list.show(Some(group), &mut self.hub),
+                Nav::Resume => {
+                    if let Some((flow, _)) = &self.hub.last_game {
+                        self.hub.flow = Some(flow.clone());
+                        self.show_step(ctx);
+                    }
+                }
                 Nav::Leave => self.request_exit(ctx),
                 Nav::Quit => ctx.quit(),
             }
@@ -328,11 +335,13 @@ impl MenuScreen {
     /// `--open`: take what was chosen last time in the pickers, and stop at the first page that
     /// is a place to be in (options, training).
     fn open_direct(&mut self, key: &str, track: Option<String>, ctx: &mut Context) {
-        let Some(entry) = ENTRIES.iter().find(|entry| entry.key == key) else {
+        let Some(index) = ENTRIES.iter().position(|entry| entry.key == key) else {
             return self
                 .hub
                 .say(TITLE, format!("No existe la entrada «{key}»."));
         };
+        let entry = &ENTRIES[index];
+        self.list.point_at(index, &mut self.hub);
         if let Some(reason) = self.hub.disabled_reason(entry) {
             return self.hub.say(entry.label, format!("{reason}."));
         }
@@ -340,15 +349,17 @@ impl MenuScreen {
         while let Some(&step) = entry.steps.get(flow.index) {
             let settings = &self.hub.settings;
             match step {
-                Step::Kart => flow.kart = settings.kart_ramp,
                 Step::Track => {
                     flow.track = track.clone().unwrap_or_else(|| settings.last_track.clone());
+                    if flow.track == "random" {
+                        flow.track = format!("random:{}", self.hub.random_seed);
+                    }
                 }
                 Step::EditTrack => {
                     flow.track = track.clone().unwrap_or_else(|| tracks::NEW.to_owned());
                 }
                 Step::Race => {}
-                Step::Options | Step::Train | Step::LearnTrack => break,
+                Step::Kart | Step::Options | Step::Train | Step::LearnTrack => break,
             }
             flow.index += 1;
         }
@@ -461,6 +472,7 @@ fn draw_loading(canvas: &mut Surface, t: f64) {
 impl Activity for MenuScreen {
     fn opened(&mut self, ctx: &mut Context) {
         self.hub.sound = ctx.sound.is_on();
+        self.hub.waits = !ctx.interactive;
         if let Some(overlay) = &self.overlay {
             (self.hub.scale, self.hub.fullscreen) = (ctx.window.scale, ctx.window.fullscreen);
             if let Overlay::Race = overlay {
@@ -474,8 +486,9 @@ impl Activity for MenuScreen {
         // A trainer launched by an earlier session and still running is ours again.
         self.hub.job = TrainingJob::adopt(&self.hub.folders(), SystemTime::now());
         self.hub.invalidate();
+        self.hub.find_last_game();
+        self.list.show(None, &mut self.hub);
         self.list.enter(&self.hub);
-        self.list.select_first_open(&mut self.hub);
         if self.want_backdrop && !ctx.interactive {
             self.backdrop = Some(Backdrop::new(&self.hub.settings, 1.0));
         }
@@ -493,6 +506,7 @@ impl Activity for MenuScreen {
         // What was on top may have saved others: the options of a race against the specialist.
         self.hub.settings = Settings::load(&self.hub.paths.settings());
         self.hub.invalidate();
+        self.list.refresh(&mut self.hub);
         if let (Some(wish), Some(flow)) = (ctx.take_wish(), self.played.take()) {
             return self.play_again(flow, wish, ctx);
         }

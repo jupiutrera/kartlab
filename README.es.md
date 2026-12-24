@@ -18,7 +18,9 @@ cargo run --release
 
 La primera vez tarda uno o dos minutos en compilar. En Windows también vale con abrir `Jugar.bat`.
 
-El duelo, conducir y editar circuitos funcionan desde el principio. Para los demás modos con la IA hay que entrenarla antes: en el menú, «Entrenar a la IA» y `random-tracks`. Tarda unos tres minutos.
+El duelo, conducir y editar circuitos funcionan desde el principio. Para los demás modos con la IA hay que entrenarla antes: en el menú, «La IA» → «Entrenar a la IA» → «Aprender todos los circuitos». Tarda unos tres minutos.
+
+El menú tiene pocas líneas. «Jugar» y «La IA» abren un submenú; «Circuitos» es el editor. Desde la segunda vez, la primera línea es «Seguir», que repite tu última partida con un Intro.
 
 ## Duelo: la IA aprende mientras corres
 
@@ -39,10 +41,10 @@ En un mismo circuito las generaciones son siempre las mismas, así que tu marca,
 
 ## Diez minutos de visita
 
-1. **Enséñale un circuito.** «Entrenar a la IA» → «Aprender un circuito». Verás en el mapa hasta dónde llega cada intento, hasta que da la vuelta entera; en naranja, donde derrapa. Tarda algo más de un minuto.
-2. **Corre contra su fantasma.** «Contrarreloj» en ese mismo circuito: su mejor vuelta marca el oro.
-3. **Estropéale los sentidos.** «Ver a la IA», abre el panel cerebro con B y pulsa 4: deja de ver por la izquierda.
-4. **Suelta el enjambre.** «Progresión» y J: 200 karts de cuatro versiones salen a la vez.
+1. **Enséñale un circuito.** «La IA» → «Entrenar a la IA» → «Aprender un circuito». Verás en el mapa hasta dónde llega cada intento, hasta que da la vuelta entera; en naranja, donde derrapa. Tarda algo más de un minuto.
+2. **Corre contra su fantasma.** «Jugar» → «Contrarreloj» en ese mismo circuito: su mejor vuelta marca el oro.
+3. **Estropéale los sentidos.** «La IA» → «Ver a la IA», abre el panel cerebro con B y pulsa 4: deja de ver por la izquierda.
+4. **Suelta el enjambre.** «La IA» → «Progresión» y J: 200 karts de cuatro versiones salen a la vez.
 
 ## Principios
 
@@ -62,8 +64,8 @@ cargo run --release -- drive --time-trial --track-file tracks/ejemplo.json
 
 | Tecla | Acción |
 | --- | --- |
-| Flechas o WASD | Girar, acelerar y frenar (con el kart parado, marcha atrás) |
-| Mayús o Espacio | Derrape: mantener con el volante girado |
+| Flechas o WASD* | Girar, acelerar y frenar (con el kart parado, marcha atrás) |
+| Espacio o Mayús* | Derrape: mantener con el volante girado |
 | Esc o P | Pausa: seguir, reiniciar, opciones, otro circuito o salir |
 | R | Volver a la línea de salida |
 | K | Activar o desactivar la contrarreloj |
@@ -77,11 +79,13 @@ cargo run --release -- drive --time-trial --track-file tracks/ejemplo.json
 | F3, F9, F11, F12 | Diagnóstico; sonido; pantalla completa; captura en `capturas/` |
 | H | Ayuda, que también para el juego |
 
+\* WASD y Mayús se cambian en **Opciones** → «Teclas». Las flechas y Espacio valen siempre.
+
 En contrarreloj, duelo y carrera, las teclas de probar cosas (Tab, 1, 2, 3, E y N) no hacen nada: están pegadas a las de conducir. Si la ventana pierde el foco, el juego se pausa solo. Al acabar, los botones de los resultados repiten, pasan al siguiente circuito o vuelven al menú.
 
 ![El menú de pausa en una carrera](docs/img/pausa.png)
 
-En **Opciones**, «Velocidad» decide a qué ritmo va todo: Normal, Rápida (la de fábrica, un 25 % más) o Muy rápida (un 50 % más). Son más pasos de la misma simulación por segundo, así que el cronómetro del juego corre igual de deprisa que los karts, y los récords y la IA valen en las tres. «Vibración de cámara» quita la sacudida de los golpes.
+Las **Opciones** van por secciones: juego, pantalla, sonido, teclas e IA. «Velocidad» decide a qué ritmo va todo: Normal, Rápida (la de fábrica, un 25 % más) o Muy rápida (un 50 % más). Son más pasos de la misma simulación por segundo, así que el cronómetro del juego corre igual de deprisa que los karts, y los récords y la IA valen en las tres. «Vibración de cámara» quita la sacudida de los golpes.
 
 ### Contrarreloj y medallas
 
@@ -90,6 +94,10 @@ En **Opciones**, «Velocidad» decide a qué ritmo va todo: Normal, Rápida (la 
 Tres vueltas con cuenta atrás. Tu mejor vuelta en cada circuito se guarda en `records/` y reaparece como un fantasma azul, con la diferencia en vivo bajo el cronómetro. Solo cuentan las vueltas completas y conducidas a mano. Si cambia el circuito o la física del kart, el récord se ignora con un aviso.
 
 Si la IA sabe el circuito, su fantasma corre a tu lado, vuelta contra vuelta: en la primera sale parada, como tú, y en las otras dos da las mejores que sabe. La más rápida marca el **oro**. La plata está a un 5 % y el bronce a un 12 %. Al acabar, «Comparar» (o la M) abre un mapa con los tramos donde ganas y donde pierdes.
+
+![Elegir circuito: tu récord, la medalla y el tiempo de la IA](docs/img/circuitos.png)
+
+Al elegir circuito se ve lo que ya tienes en cada uno: tu récord, la medalla y si la IA lo sabe, con su mejor vuelta.
 
 ### Derrape y turbo
 

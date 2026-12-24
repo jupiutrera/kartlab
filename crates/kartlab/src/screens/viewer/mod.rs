@@ -47,6 +47,7 @@ use crate::panels::overlays::{dim, draw_help, ease_in_out, toggle_text};
 use crate::panels::title::{MenuEntry, TitleScreen};
 use crate::paths::Paths;
 use crate::play::drivers::format_steps;
+use crate::play::keys::Keys;
 use crate::play::rival;
 use crate::play::runs::env_config;
 use crate::play::settings::Settings;
@@ -138,6 +139,8 @@ pub struct ViewerOptions {
     pub tempo: f64,
     /// A blow shakes the camera.
     pub shakes: bool,
+    /// What the player drives with, besides the arrows and Space.
+    pub keys: Keys,
 }
 
 impl ViewerOptions {
@@ -161,6 +164,7 @@ impl ViewerOptions {
             from_menu: false,
             tempo: 1.0,
             shakes: true,
+            keys: Keys::default(),
         }
     }
 }
@@ -254,7 +258,9 @@ pub struct ViewerScreen {
     tempo: f64,
     speed: usize,
     help_open: bool,
-    help: Surface,
+    /// The plate with the keys, once the help has been opened in this mode.
+    help: Option<Surface>,
+    keys: Keys,
     fade: Option<Fade>,
     stepper: Stepper,
     /// Part of a notch of the wheel not yet used.
@@ -335,7 +341,8 @@ impl ViewerScreen {
             tempo: options.tempo,
             speed: 0,
             help_open: false,
-            help: help::plate(options.mode == Some(Mode::Versus)),
+            help: None,
+            keys: options.keys,
             fade: None,
             stepper: Stepper::default(),
             wheel: 0.0,
@@ -552,7 +559,7 @@ impl ViewerScreen {
                 self.help_open = false;
             }
         } else if key == Key::Char('h') {
-            self.help_open = true;
+            (self.help_open, self.help) = (true, None);
         } else if matches!(self.show, Show::Title(_)) {
             self.title_key(key, ctx);
         } else {
@@ -662,6 +669,9 @@ impl ViewerScreen {
         }
         if now.shake != before.shake {
             self.shared.game.shakes = now.shake;
+        }
+        if now.keys != before.keys {
+            self.keys = now.keys;
         }
     }
 
@@ -879,7 +889,10 @@ impl ViewerScreen {
             draw_loading(canvas, &loading.track.name, now);
         }
         if self.help_open {
-            draw_help(canvas, &self.help);
+            let race = matches!(self.show, Show::Versus(_));
+            let keys = &self.keys;
+            let plate = self.help.get_or_insert_with(|| help::plate(race, keys));
+            draw_help(canvas, plate);
         } else if let Some(pause) = &mut self.pause
             && !self.opening_settings
         {
@@ -961,7 +974,7 @@ impl Activity for ViewerScreen {
                         ctx.sound.play(Cue::Back);
                         self.pause = None;
                     }
-                    Event::KeyDown(Key::Char('h')) => self.help_open = true,
+                    Event::KeyDown(Key::Char('h')) => (self.help_open, self.help) = (true, None),
                     _ => {}
                 }
                 return;
@@ -1003,7 +1016,7 @@ impl Activity for ViewerScreen {
         self.shared.now += dt;
         let black = self.advance_fade(dt);
         self.housekeeping(dt, ctx.interactive);
-        self.shared.controls = hands::controls(&ctx.input);
+        self.shared.controls = hands::controls(&ctx.input, &self.keys);
         self.shared.interrupted = self.paused() || self.help_open;
         self.shared.brain = self.brain;
         if self.show.scene().update(&mut self.shared) {

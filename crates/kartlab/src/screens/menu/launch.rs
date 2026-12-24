@@ -18,6 +18,7 @@ use crate::editor::{EditorApp, EditorOptions, new_track};
 use crate::paths::Paths;
 use crate::play::duel::{Duel, DuelOptions};
 use crate::play::pilots::Circuit;
+use crate::play::settings::Settings;
 use crate::play::standings::{RaceOptions, difficulty_of};
 use crate::screens::drive::{DriveOptions, DriveScreen};
 use crate::screens::learn::{LearnOptions, LearnScreen};
@@ -52,6 +53,9 @@ pub fn start(menu: &mut MenuScreen, what: Pending, ctx: &mut Context) {
             if let Some(launch) = flow.entry.launch {
                 run(menu, launch, &flow, ctx);
             }
+            if menu.hub.dialog.is_none() {
+                menu.hub.remember(&flow);
+            }
             menu.played = Some(flow);
         }
         // The live view goes back to the training page.
@@ -84,13 +88,14 @@ fn track(hub: &mut Hub, choice: &str) -> Result<Arc<Track>, Refusal> {
 fn drive_options(hub: &mut Hub, flow: &Flow, time_trial: bool) -> Result<DriveOptions, Refusal> {
     let track = track(hub, &flow.track)?;
     Ok(DriveOptions {
-        kart_ramp: flow.kart,
+        kart_ramp: hub.settings.kart_ramp,
         time_trial,
         camera: hub.settings.camera_kind().unwrap_or(CameraKind::Chase),
         variant: hub.settings.light,
         rival: hub.opponent(),
         tempo: hub.settings.tempo.factor(),
         shakes: hub.settings.shake,
+        keys: hub.settings.keys,
         from_menu: true,
         ..DriveOptions::new(track)
     })
@@ -135,17 +140,14 @@ fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOption
             rivals: settings.race_rivals,
             difficulty,
             collisions: settings.race_collisions,
-            kart_ramp: if versus {
-                flow.kart
-            } else {
-                settings.kart_ramp
-            },
+            kart_ramp: settings.kart_ramp,
         },
         pilots: (!against).then(|| hub.paths.clone()),
         home: Some(hub.paths.clone()),
         from_menu: !against,
         tempo: settings.tempo.factor(),
         shakes: settings.shake,
+        keys: settings.keys,
         ..ViewerOptions::new(run, track)
     })
 }
@@ -189,11 +191,12 @@ fn duel(hub: &mut Hub, flow: &Flow, ctx: &mut Context) {
         Err(error) => return hub.say("Circuito no válido", error),
     };
     let options = DriveOptions {
-        kart_ramp: flow.kart,
+        kart_ramp: hub.settings.kart_ramp,
         camera: hub.settings.camera_kind().unwrap_or(CameraKind::Chase),
         variant: hub.settings.light,
         tempo: hub.settings.tempo.factor(),
         shakes: hub.settings.shake,
+        keys: hub.settings.keys,
         from_menu: true,
         ..DriveOptions::new(Arc::clone(&circuit.track))
     };
@@ -246,7 +249,13 @@ pub fn editor_options(paths: &Paths, trainer: &Path) -> EditorOptions {
         new: false,
         root: paths.root.clone(),
         try_out: Some(Box::new(move |_, track| {
-            Box::new(DriveScreen::new(&drive, DriveOptions::new(track)))
+            let settings = Settings::load(&drive.settings());
+            let options = DriveOptions {
+                kart_ramp: settings.kart_ramp,
+                keys: settings.keys,
+                ..DriveOptions::new(track)
+            };
+            Box::new(DriveScreen::new(&drive, options))
         })),
         learn: Some(Box::new(move |spec, track| {
             let options = LearnOptions {
@@ -272,7 +281,6 @@ mod tests {
     fn flow(key: &str, track: &str) -> Flow {
         let entry = ENTRIES.iter().find(|entry| entry.key == key).unwrap();
         Flow {
-            kart: 4,
             track: track.to_owned(),
             ..Flow::new(entry)
         }
@@ -283,6 +291,7 @@ mod tests {
         let mut hub = hub();
         hub.settings.camera = "auto".to_owned();
         hub.settings.shake = false;
+        hub.settings.kart_ramp = 4;
         let free = drive_options(&mut hub, &flow("conduccion", "canyon"), false).unwrap();
         assert_eq!((free.kart_ramp, free.time_trial), (4, false));
         assert!(!free.shakes);
@@ -347,6 +356,7 @@ mod tests {
         hub.settings.race_difficulty = "dificil".to_owned();
         (hub.settings.race_rivals, hub.settings.race_laps) = (3, 5);
         hub.settings.race_collisions = false;
+        hub.settings.kart_ramp = 4;
         let race = viewer_options(&mut hub, &flow("carrera", "harbor"), Mode::Versus).unwrap();
         assert!(race.embedded && race.mode == Some(Mode::Versus) && race.run.root == run);
         let versus = race.versus;

@@ -18,6 +18,7 @@ use kart_train::run::RunPaths;
 use kartlab::app::{Activity, Context, Event, Key, Stage};
 use kartlab::paths::Paths;
 use kartlab::play::drivers::PolicyDriver;
+use kartlab::play::keys::{Action, Keys};
 use kartlab::play::pilots;
 use kartlab::play::sabotage::Trick;
 use kartlab::play::standings::{DIFFICULTIES, HumanRace, RaceOptions};
@@ -612,8 +613,14 @@ fn panels_keep_clear_of_each_other_and_notices_of_them_all() {
 
 #[test]
 fn the_help_fits_the_canvas() {
-    for race in [false, true] {
-        let plate = help::plate(race);
+    let mut worst = Keys::default();
+    worst.assign(Action::Left, Key::Char('ñ')).unwrap();
+    for (race, keys) in [
+        (false, Keys::default()),
+        (true, Keys::default()),
+        (true, worst),
+    ] {
+        let plate = help::plate(race, &keys);
         assert!(plate.width() <= 320 && plate.height() <= 180);
     }
 }

@@ -3,6 +3,7 @@
 use kart_render::surface::Surface;
 
 use crate::panels::overlays::help_plate;
+use crate::play::keys::Keys;
 
 /// Keys and actions of the modes that show the AI, in two columns: the first [`LEFT`] rows go on
 /// the left.
@@ -37,7 +38,7 @@ pub const ROWS: [(&str, &str); 27] = [
 ];
 pub const LEFT: usize = 14;
 
-/// The same for the race against the AI.
+/// The same for the race against the AI. The first two are the keys of the player.
 pub const RACE_ROWS: [(&str, &str); 13] = [
     ("Flechas/WASD", "conducir"),
     ("Mayús/Espacio", "derrapar"),
@@ -56,9 +57,12 @@ pub const RACE_ROWS: [(&str, &str); 13] = [
 pub const RACE_LEFT: usize = 7;
 
 /// The plate with every key: those of the race against the AI, or those of the other modes.
-pub fn plate(race: bool) -> Surface {
+pub fn plate(race: bool, keys: &Keys) -> Surface {
     if race {
-        help_plate(&RACE_ROWS, RACE_LEFT)
+        let (steering, drifting) = (keys.steering(), keys.drifting());
+        let mut rows: [(&str, &str); RACE_ROWS.len()] = RACE_ROWS;
+        (rows[0].0, rows[1].0) = (&steering, &drifting);
+        help_plate(&rows, RACE_LEFT)
     } else {
         help_plate(&ROWS, LEFT)
     }

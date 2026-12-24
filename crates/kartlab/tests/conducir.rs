@@ -27,6 +27,7 @@ use kart_render::surface::Surface;
 use kart_train::run::RunPaths;
 use kartlab::app::{Activity, Context, Event, Key, Stage};
 use kartlab::panels::choices::Choice;
+use kartlab::play::keys::{Action, Keys};
 use kartlab::play::session::{COUNTDOWN_FRAMES, State};
 use kartlab::screens::drive::{DriveOptions, DriveScreen};
 use kartlab::screens::live::{LiveOptions, LiveScreen, place_label};
@@ -105,6 +106,7 @@ impl<T: Activity + 'static> Session<T> {
     }
 
     fn hold(&mut self, keys: &[Key]) {
+        let letters = "adwszq".chars().map(Key::Char);
         for key in [
             Key::Left,
             Key::Right,
@@ -112,11 +114,11 @@ impl<T: Activity + 'static> Session<T> {
             Key::Down,
             Key::Shift,
             Key::Space,
-            Key::Char('a'),
-            Key::Char('d'),
-            Key::Char('w'),
-            Key::Char('s'),
-        ] {
+            Key::Ctrl,
+        ]
+        .into_iter()
+        .chain(letters)
+        {
             let down = self.stage.ctx.input.is_down(key);
             match (keys.contains(&key), down) {
                 (true, false) => self.stage.event(&Event::KeyDown(key)),
@@ -288,6 +290,43 @@ fn arrows_and_wasd_drive_and_opposite_keys_cancel() {
         s.hold(keys);
         s.frames(1);
         assert_eq!(s.get().controls(), controls, "{keys:?}");
+    }
+}
+
+#[test]
+fn the_keys_of_the_player_drive_and_the_arrows_and_space_always_do() {
+    let folder = Folder::new();
+    let mut s = harbor_drive(&folder, |options| {
+        let mut keys = Keys::default();
+        for (action, key) in [
+            (Action::Accelerate, Key::Char('z')),
+            (Action::Left, Key::Char('q')),
+            (Action::Drift, Key::Ctrl),
+        ] {
+            keys.assign(action, key).unwrap();
+        }
+        options.keys = keys;
+    });
+    let cases: [(&[Key], (f64, f64), bool); 5] = [
+        (&[Key::Char('q'), Key::Char('z')], (1.0, 1.0), false),
+        (
+            &[Key::Char('a'), Key::Char('w'), Key::Shift],
+            (0.0, 0.0),
+            false,
+        ),
+        (&[Key::Left, Key::Up, Key::Space], (1.0, 1.0), true),
+        (
+            &[Key::Char('d'), Key::Char('s'), Key::Ctrl],
+            (-1.0, -1.0),
+            true,
+        ),
+        (&[], (0.0, 0.0), false),
+    ];
+    for (keys, controls, drifts) in cases {
+        s.hold(keys);
+        s.frames(1);
+        let now = (s.get().controls(), s.get().drift().hold);
+        assert_eq!(now, (controls, drifts), "{keys:?}");
     }
 }
 

@@ -26,7 +26,7 @@ De F10 en adelante salen de un repaso de todo el juego como diseño, también de
 - **Hay que crear la opción de arrancar desde una política (`--init`)?** No hace falta: `kartlab train` no la tiene y F1 entrena desde cero. `env.track` admite una ruta `*.json` (`resolve_track`).
 - **`runs/`:** el peligro es real. `current_run` (hub.py) y `latest_run_with_checkpoints` cogen el run más reciente. Nada de lo nuevo escribe en `runs/`.
 - **Muestras del clon:** 3 vueltas son 2.500-3.000, no 600.
-- **Menú:** ya tiene 10 entradas. No se añade ninguna.
+- **Menú:** ya tiene 10 entradas. No se añade ninguna. (Rehecho después: ver F12.)
 - **Modelos:** los 6 runs del usuario ya tienen sus `.json` junto a los `.zip`; el juego en Rust puede usarlos.
 - **Que ninguna de las dos vio:** CLAUDE.md prohíbe entrenar con las semillas de evaluación. F1 excluye `eval:1-20` además de los circuitos con cruce (cualquier cruce, también con puente).
 - Las cifras "la referencia hace un 13 % de `nuevo-circuito.json`" y "desde cero da 3 vueltas a los 200k" son medidas del crítico (scratchpad/crit). No las he repetido; los criterios de F1 las vuelven a medir.
@@ -331,6 +331,24 @@ Los momentos en que cambia el color y la fuerza de la sacudida solo se pueden ju
 ### Aceptación
 - Esc nunca sale de una carrera sin preguntar. Con los resultados en pantalla sí sale: ya no hay nada que perder.
 - Lo que el menú no puede hacer no se ofrece: sin menú debajo (línea de comandos, editor) no están «Otro circuito» ni «Siguiente».
+
+## F12. Menú corto, circuitos con su récord y teclas
+
+**Qué es:** el menú ponía 11 entradas al mismo nivel. Ahora son como mucho 6, y dos tienen un submenú.
+
+- **Lista** (`screens/menu/list.rs`): Seguir, Jugar, La IA, Circuitos, Opciones y Salir, en una columna. Jugar: duelo, carrera, contrarreloj, conducción libre y kart. La IA: ver, carrera de versiones, progresión y entrenar. → solo entra en un submenú: nunca abre nada. Las claves de `--open` son las de siempre, más `kart`.
+- **Seguir** abre la última partida (modo y circuito) sin pasar por ninguna página. Sale solo si se puede: si se ha borrado el circuito o falta la IA, no está. Clave `last_game` en `settings.json`.
+- **Kart:** se elige en Jugar o en Opciones y se recuerda. Ya no se pregunta en cada partida, así que una contrarreloj son dos Intros menos.
+- **Circuitos:** la tarjeta enseña tu récord en vez de los metros, la medalla y «IA» si la IA lo sabe. Debajo, el récord con el nombre de la medalla, la mejor vuelta de la IA y, en los de evaluación, «La IA nunca lo ha practicado». La vuelta de la IA se calcula en otro hilo (`play/aitimes.rs`) y se recuerda durante la sesión: abrir la página no espera.
+- **Opciones** en secciones: Juego, Pantalla, Sonido, Teclas e IA, y una frase que explica cada línea. Sobre una partida en pausa no salen el kart ni la IA, porque solo cambian la siguiente.
+- **Teclas** (`play/keys.rs`): girar, acelerar, frenar y derrapar se cambian por otra letra, Mayús o Ctrl. Si la tecla era de otra acción, se intercambian. Las que ya hacen algo en el juego no se pueden usar, y lo dice. Las flechas y Espacio valen siempre, así que nadie se queda sin conducir. La ayuda enseña las elegidas. Clave `keys` en `settings.json`.
+- **Entrenar:** dos cosas con nombre llano, «Aprender un circuito» y «Aprender todos los circuitos», con lo que tardan y una barra de progreso. Las configuraciones, los pasos y el registro están en «Avanzado».
+
+### Aceptación
+- → no abre una partida ni sale del juego desde ninguna línea.
+- Dos acciones nunca comparten tecla, tampoco con un `settings.json` escrito a mano.
+- Las claves de `settings.json` que no se conocen se conservan.
+- Abrir la página de circuitos con 9 tarjetas y la IA de 12M pasos: 18 ms, medido en un test con la ventana simulada.
 
 ---
 

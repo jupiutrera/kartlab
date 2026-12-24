@@ -102,3 +102,10 @@ Las referencias se comparan píxel a píxel, sin margen, en Windows y en Linux. 
 - La pausa y los botones (24 de diciembre de 2026):
   - `drive_help.png` y `drive_above_help.png`: las teclas nuevas. La ayuda para el juego, así que ahora se abre al final, después de los mismos 100 fotogramas.
   - `drive_results.png`, `drive_results_3d.png` y `results.png`: botones en vez de la línea «Intro repetir, Esc salir».
+- El menú corto (24 de diciembre de 2026). En `menu.json`, todos los recorridos parten de la lista nueva; `menu_known.png` es nueva y su recorrido está en el test:
+  - `menu_main.png` y `menu_run.png`: una columna de cinco o seis filas de 13 píxeles y sus submenús.
+  - `menu_options.png`: secciones, la página de teclas y la frase que explica cada línea.
+  - `menu_track.png`, `menu_live.png` y `menu_loading.png`: franja de dos líneas con el récord y la IA, y el pie de las tarjetas un píxel más arriba para no tocar el marco. `menu_editor.png`, solo la franja y el pie.
+  - `menu_train.png`, `menu_train_empty.png` y `menu_job.png`: las tres filas para el jugador, la página «Avanzado» y la barra de progreso.
+  - `menu_known.png`: récord con medalla, récord sin ella, circuito sin récord y la vuelta de la IA.
+  - `sheet::assert_strip` graba también una captura nueva o con otro número de fotogramas, solo con `KARTLAB_RECORD=1`.
