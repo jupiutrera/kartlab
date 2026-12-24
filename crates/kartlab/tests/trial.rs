@@ -161,8 +161,19 @@ fn the_ai_sets_the_medals_and_its_ghost_races_beside_the_record() {
         .borrow()
         .rival()
         .expect("it knows harbor")
+        .best()
         .lap_time;
     assert!((ai - 79.0).abs() < 0.01, "{ai}");
+    trial.drive_until(|screen| screen.racer().lap_time() > 1.0);
+    {
+        // It starts from standstill too: a second after the start it is still beside the player.
+        let screen = trial.screen.borrow();
+        let ghost = screen.rival_ghost().expect("the AI is on the road").kart;
+        let mine = screen.racer().kart;
+        let gap = (ghost.x - mine.x).hypot(ghost.y - mine.y);
+        assert!((1.0..5.0).contains(&gap), "{gap}");
+    }
+    trial.keep("trial_start");
     trial.drive_until(|screen| screen.racer().lap_time() > 6.0);
     {
         let screen = trial.screen.borrow();

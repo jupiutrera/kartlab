@@ -7,7 +7,9 @@ use kart_core::timetrial::{Record, RecordStore, Sample, Signature, TimeTrial};
 use kart_train::policy::SavedPolicy;
 use kart_train::run::RunPaths;
 use kartlab::play::drivers::{PolicyDriver, Version};
-use kartlab::play::rival::{LapRecorder, Medal, clean_lap, compare, losses, rival_among};
+use kartlab::play::rival::{
+    LapRecorder, Medal, RivalLaps, best_laps, compare, losses, rival_among,
+};
 
 use super::{Folder, careful_policy, fixed, fixed_policy, harbor};
 
@@ -16,28 +18,47 @@ fn able() -> Version {
 }
 
 #[test]
-fn only_an_ai_that_knows_the_track_has_a_lap() {
+fn only_an_ai_that_knows_the_track_has_laps() {
     let config = EnvConfig::default();
-    let lap = clean_lap(&able(), &harbor(), &config).expect("this policy laps harbor");
-    assert_eq!(Some(&lap), clean_lap(&able(), &harbor(), &config).as_ref());
-    // The best of the laps after the first one, which starts from standstill.
-    let mut driver = PolicyDriver::new(able(), harbor(), &config).unwrap();
-    while driver.racer().laps() < 3 {
-        assert_eq!(driver.restarts, 0);
-        driver.step();
-    }
-    let times = &driver.racer().lap_times;
-    assert!((lap.lap_time - times[1].min(times[2])).abs() < 1e-5);
-    assert!(lap.lap_time < times[0]);
+    let of = |version: &Version| best_laps(version, &harbor(), &config);
+    let laps = of(&able()).expect("this policy laps harbor");
+    assert_eq!(Some(&laps), of(&able()).as_ref());
+    assert!(of(&fixed(0.3, 1.0)).is_none(), "it leaves the road");
+    assert!(of(&fixed(0.0, 0.0)).is_none(), "it does not move");
+}
 
-    assert!(
-        clean_lap(&fixed(0.3, 1.0), &harbor(), &config).is_none(),
-        "it leaves the road"
-    );
-    assert!(
-        clean_lap(&fixed(0.0, 0.0), &harbor(), &config).is_none(),
-        "it does not move"
-    );
+#[test]
+fn the_first_lap_of_the_ai_starts_from_standstill_beside_the_player() {
+    let track = harbor();
+    let laps = best_laps(&able(), &track, &EnvConfig::default()).unwrap();
+    let speed = |done: u32, t: f64| {
+        let lap = laps.after(done);
+        let ((x0, y0, _), (x1, y1, _)) = (lap.pose_at(t), lap.pose_at(t + 0.1));
+        (x1 - x0).hypot(y1 - y0) / 0.1
+    };
+    assert!(speed(0, 0.0) < 1.5, "{}", speed(0, 0.0));
+    assert!(speed(1, 0.0) > 8.0 && speed(2, 0.0) > 8.0);
+    // On the line, level with the player and not on top of them.
+    let (x, y, _) = laps.after(0).pose_at(0.0);
+    let start = track.locate(x, y);
+    assert!(start.s < 0.1 || start.s > track.length - 0.1);
+    assert!((start.lateral - 2.0).abs() < 0.05, "{}", start.lateral);
+}
+
+#[test]
+fn the_three_laps_of_the_ai_are_the_first_and_its_two_best() {
+    let drive = |times: &[f64]| {
+        let laps = times.iter().map(|time| lap(1000.0, [time / 4.0; 4]));
+        RivalLaps::choose(laps.collect())
+    };
+    let laps = drive(&[45.0, 41.0, 39.5, 43.0, 40.0]).unwrap();
+    let times: Vec<f64> = (0..5).map(|done| laps.after(done).lap_time).collect();
+    assert_eq!(times, [45.0, 40.0, 39.5, 39.5, 39.5]);
+    assert_eq!(laps.best().lap_time, 39.5);
+    assert_eq!(laps.total(), 124.5);
+    // The first one is never compared with the others, however fast it is.
+    assert_eq!(drive(&[30.0, 41.0, 40.0]).unwrap().best().lap_time, 40.0);
+    assert!(drive(&[45.0, 41.0]).is_none());
 }
 
 #[test]
@@ -57,8 +78,9 @@ fn the_fastest_run_that_knows_the_track_is_the_rival() {
     let broken = run("broken", careful_policy(2.4));
     folder.write("broken/best_model.json", "{");
     let track = harbor();
-    let (chosen, lap) = rival_among([&broken, &lost, &slow, &fast], &track).unwrap();
+    let (chosen, laps) = rival_among([&broken, &lost, &slow, &fast], &track).unwrap();
     assert_eq!(chosen.root, fast.root);
+    let lap = laps.best();
     assert!((lap.lap_time - 66.67).abs() < 0.01, "{}", lap.lap_time);
     let (chosen, _) = rival_among([&slow, &lost], &track).unwrap();
     assert_eq!(chosen.root, slow.root);

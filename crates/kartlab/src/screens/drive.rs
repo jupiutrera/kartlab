@@ -32,7 +32,7 @@ use crate::panels::racehud::{self, Results};
 use crate::paths::Paths;
 use crate::play::Banner;
 use crate::play::choices::kart_color;
-use crate::play::rival::{self, LapRecorder, Medal};
+use crate::play::rival::{self, LapRecorder, Medal, RivalLaps};
 use crate::play::session::{BANNER_SECONDS, COUNTDOWN_FRAMES, Row, State, TrialSession};
 use crate::screens::losses::LossesScreen;
 use crate::sound::{self, Cue, Sound};
@@ -182,8 +182,8 @@ pub struct DriveScreen {
     steps: u64,
     ghost: Ghost,
     rival_ghost: Ghost,
-    /// The lap of the AI on this track, if it can drive it.
-    rival: Option<Record>,
+    /// The laps of the AI on this track, if it can drive it.
+    rival: Option<RivalLaps>,
     /// The laps of this session, and the best of them.
     recorder: LapRecorder,
     best: Option<Record>,
@@ -349,8 +349,8 @@ impl DriveScreen {
         self.rival_ghost.visual.as_ref()
     }
 
-    /// The lap of the AI to beat, if it can drive this track.
-    pub fn rival(&self) -> Option<&Record> {
+    /// The laps of the AI to beat, if it can drive this track.
+    pub fn rival(&self) -> Option<&RivalLaps> {
         self.rival.as_ref()
     }
 
@@ -398,7 +398,7 @@ impl DriveScreen {
             && let Some(paths) = &self.paths
         {
             let found = rival::find(paths, &self.track, self.options.rival.as_ref());
-            self.rival = found.map(|(_, lap)| lap);
+            self.rival = found.map(|(_, laps)| laps);
         }
     }
 
@@ -494,7 +494,7 @@ impl DriveScreen {
 
     /// The medal of a lap time on this track.
     fn medal_of(&self, lap: Option<f64>) -> Option<Medal> {
-        Medal::of(lap?, self.rival.as_ref()?.lap_time)
+        Medal::of(lap?, self.rival.as_ref()?.best().lap_time)
     }
 
     fn on_lap(&mut self, event: LapEvent, sound: &mut Sound) {
@@ -582,10 +582,12 @@ impl DriveScreen {
         let ghost = std::mem::take(&mut self.ghost);
         let ghost = self.follow_lap(record, "Fantasma", ramp, ghost);
         let ramp = RIVAL_RAMPS[usize::from(mine == RIVAL_RAMPS[0])];
+        // Lap against lap: its first one starts from standstill too.
         let lap = self
             .rival
             .as_ref()
-            .filter(|_| self.trial.is_some() && self.show_rival);
+            .filter(|_| self.trial.is_some() && self.show_rival)
+            .map(|laps| laps.after(self.racer.laps()));
         let rival_ghost = std::mem::take(&mut self.rival_ghost);
         self.rival_ghost = self.follow_lap(lap, "IA", ramp, rival_ghost);
         self.ghost = ghost;
@@ -594,7 +596,8 @@ impl DriveScreen {
     fn trial_hud(&self) -> Option<TrialHud> {
         let trial = self.trial.as_ref()?;
         let record = trial.record.as_ref().map(|record| record.lap_time);
-        let goal = self.rival.as_ref().map(|ai| {
+        let goal = self.rival.as_ref().map(|laps| {
+            let ai = laps.best();
             let next = Medal::next(record, ai.lap_time);
             next.map_or(
                 Goal {
@@ -795,8 +798,15 @@ impl DriveScreen {
             .collect();
         if let Some(ai) = &self.rival {
             // With the other times, before what is said about them.
-            let time = fmt_clock(Some(ai.lap_time));
-            rows.insert(rows.len() - 1, (format!("IA  {time}"), ui::TEXT));
+            let times = [("Total IA", ai.total()), ("Mejor IA", ai.best().lap_time)];
+            let at = rows.len() - 1;
+            rows.splice(
+                at..at,
+                times.map(|(name, time)| {
+                    let time = fmt_clock(Some(time));
+                    (format!("{name}  {time}"), ui::TEXT)
+                }),
+            );
             rows.push(match self.medal_of(record) {
                 Some(medal) => (format!("Medalla: {}", medal.name()), medal_ink(medal)),
                 None => ("Sin medalla".to_owned(), ui::STONE_LIGHT),
@@ -1071,7 +1081,8 @@ impl DriveScreen {
             Key::Char('m') if finished => {
                 if let (Some(ai), Some(best)) = (&self.rival, &self.best) {
                     ctx.sound.play(Cue::Accept);
-                    ctx.open(Box::new(LossesScreen::new(&self.track, best, ai)));
+                    let losses = LossesScreen::new(&self.track, best, ai.best());
+                    ctx.open(Box::new(losses));
                 }
             }
             Key::Char('1') => self.showcase("harbor"),
