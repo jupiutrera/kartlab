@@ -8,16 +8,21 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use kart_core::kart::DT;
+use kart_core::rng::Rng;
 use kart_core::track::Track;
 use kart_core::tracksets::{resolve_track, showcase_track};
 use kart_render::palette::Variant;
 use kart_render::surface::Surface;
-use kart_train::policy::SavedPolicy;
+use kart_train::policy::{Policy, SavedPolicy};
 use kart_train::run::RunPaths;
 use kartlab::app::{Activity, Context, Event, Key, Stage};
+use kartlab::paths::Paths;
 use kartlab::play::drivers::PolicyDriver;
+use kartlab::play::pilots;
+use kartlab::play::sabotage::Trick;
 use kartlab::play::standings::{DIFFICULTIES, HumanRace, RaceOptions};
-use kartlab::screens::viewer::{BAR, Mode, Show, ViewerOptions, ViewerScreen, help};
+use kartlab::screens::viewer::{Mode, Show, ViewerOptions, ViewerScreen, bar, help};
+use kartlab::sound::Cue;
 
 const VERSIONS: [u64; 4] = [0, 10_000, 30_000, 100_000];
 
@@ -63,24 +68,8 @@ fn run(name: &str) -> Run {
 
 fn options(run: &Run, mode: Option<Mode>) -> ViewerOptions {
     ViewerOptions {
-        run: run.paths.clone(),
-        track: showcase_track("harbor").unwrap(),
         mode,
-        embedded: false,
-        camera: None,
-        variant: Variant::Day,
-        version: None,
-        laps: 2,
-        versus: RaceOptions {
-            laps: 3,
-            rivals: 2,
-            difficulty: DIFFICULTIES[1],
-            collisions: true,
-            kart_ramp: 0,
-        },
-        rays: false,
-        brain: false,
-        diagnostics: false,
+        ..ViewerOptions::new(run.paths.clone(), showcase_track("harbor").unwrap())
     }
 }
 
@@ -310,11 +299,16 @@ fn the_versions_are_changed_with_the_keys_the_wheel_and_the_bar() {
     assert_eq!(viewer.chosen(), 0);
     viewer.press(Key::PageDown);
     assert_eq!(viewer.chosen(), 3);
-    for (step, x) in [(0, BAR.x), (3, BAR.right() - 1), (1, BAR.x + BAR.w / 3)] {
-        viewer.stage.click((x, BAR.y + BAR.h / 2));
-        assert_eq!(viewer.chosen(), step);
+    // The bar is narrower beside the brain panel.
+    for brain in [true, false] {
+        viewer.press(Key::Char('b'));
+        let bar = bar(brain);
+        for (step, x) in [(0, bar.x), (3, bar.right() - 1), (1, bar.x + bar.w / 3)] {
+            viewer.stage.click((x, bar.y + bar.h / 2));
+            assert_eq!(viewer.chosen(), step);
+        }
     }
-    viewer.stage.click((BAR.x + 5, BAR.y - 20));
+    viewer.stage.click((bar(false).x + 5, bar(false).y - 20));
     assert_eq!(viewer.chosen(), 1, "a click elsewhere chooses nothing");
 }
 
@@ -602,6 +596,177 @@ fn the_help_fits_the_canvas() {
     let plate = help::plate();
     assert!(plate.width() <= 320 && plate.height() <= 180);
     assert!(help::LEFT <= help::ROWS.len());
+}
+
+// -- what the Python version did not have ----------------------------------------------------------
+
+fn tricks(viewer: &Viewer) -> Vec<Trick> {
+    viewer.with_driver(|driver| driver.sabotage.active().collect())
+}
+
+#[test]
+fn the_senses_of_the_ai_are_spoilt_only_with_the_brain_panel_open() {
+    let run = run("sabotage");
+    let mut viewer = Viewer::open(options(&run, Some(Mode::Watch)));
+    viewer.frames(5).press(Key::Char('4'));
+    assert_eq!(tricks(&viewer), []);
+    assert_eq!(
+        viewer.notice().as_deref(),
+        Some("Pulsa B para sabotear a la IA")
+    );
+    viewer.press(Key::Char('b')).frames(30);
+    viewer.press(Key::Char('4')).press(Key::Char('7'));
+    let both = [Trick::BlindLeft, Trick::SlowReflexes];
+    assert_eq!(tricks(&viewer), both);
+    viewer.frames(20).press(Key::Char('7'));
+    assert_eq!(tricks(&viewer), [Trick::BlindLeft]);
+
+    // Another version drives with the same trouble, and so does this one from the start.
+    viewer.press(Key::Char('7')).press(Key::Left).frames(60);
+    assert_eq!(viewer.shown(), 30_000);
+    assert_eq!(tricks(&viewer), both);
+    viewer.press(Key::Char('r'));
+    assert_eq!(tricks(&viewer), both);
+    viewer.press(Key::Char('0'));
+    assert_eq!(tricks(&viewer), []);
+
+    // Closing the panel, another circuit and another mode give everything back.
+    for leave in ['b', '2', 'm'] {
+        if !viewer.with_driver(PolicyDriver::tracking) {
+            viewer.press(Key::Char('b'));
+        }
+        viewer.press(Key::Char('5'));
+        assert_eq!(tricks(&viewer), [Trick::BlindRight], "{leave}");
+        viewer.press(Key::Char(leave)).frames(60);
+        assert_eq!(tricks(&viewer), [], "{leave}");
+    }
+    assert_eq!(viewer.mode(), Some(Mode::Race));
+    viewer.press(Key::Char('4'));
+    assert_eq!(tricks(&viewer), []);
+}
+
+#[test]
+fn every_circuit_has_its_rival() {
+    let usual = run("rivals");
+    let untrained = SavedPolicy {
+        steps: 0,
+        policy: Policy::new(18, &[], 0.0, &mut Rng::new(0)),
+        reward_scale: None,
+    };
+    untrained.save(&usual.paths.best_model()).unwrap();
+    let plateau = showcase_track("plateau").unwrap();
+    let paths = Paths::new(&usual.home);
+    let learned = RunPaths {
+        root: pilots::folder(&paths, &plateau).join("2026-01-01_0000_aprende"),
+    };
+    fs::create_dir_all(learned.checkpoints()).unwrap();
+    fs::write(learned.config(), "name: aprende\n").unwrap();
+    policy().save(&learned.checkpoint(8_000)).unwrap();
+    policy().save(&learned.best_model()).unwrap();
+
+    let race = |pilots: Option<Paths>| {
+        Viewer::open(ViewerOptions {
+            track: plateau.clone(),
+            pilots,
+            ..options(&usual, Some(Mode::Versus))
+        })
+    };
+    let specialist = Some("Rival: especialista de este circuito");
+    let mut viewer = race(Some(paths));
+    viewer.frames(5);
+    assert_eq!(viewer.get().run(), &learned);
+    assert_eq!(viewer.notice().as_deref(), specialist);
+    viewer.press(Key::Char('1')).frames(5);
+    assert_eq!(viewer.get().run(), &usual.paths);
+    let notice = viewer.notice().unwrap();
+    assert!(
+        notice.starts_with("La IA no sabe este circuito"),
+        "{notice}"
+    );
+    viewer.press(Key::Char('3')).frames(5);
+    assert_eq!(viewer.get().run(), &learned);
+    assert_eq!(viewer.notice().as_deref(), specialist);
+
+    // One asked for by name races everywhere.
+    let mut viewer = race(None);
+    viewer.press(Key::Char('2')).frames(5);
+    assert_eq!(viewer.get().run(), &usual.paths);
+    assert_eq!(viewer.notice().as_deref(), Some("Cañón"));
+}
+
+#[test]
+fn j_lets_the_swarm_loose_over_the_progression() {
+    let run = run("swarm");
+    let mut viewer = Viewer::open(options(&run, Some(Mode::Progression)));
+    viewer.frames(30).press(Key::Right).frames(30);
+    assert_eq!(viewer.shown(), 10_000);
+    let time = viewer.time();
+    viewer.press(Key::Char('j'));
+    assert_eq!(viewer.stage.depth(), 2);
+    viewer.frames(60).press(Key::Char('j'));
+    assert_eq!(viewer.stage.depth(), 1);
+    assert_eq!(viewer.shown(), 10_000);
+    assert!(viewer.time() - time < 1.5 * DT, "it stood still meanwhile");
+    viewer.press(Key::Char('m')).frames(60);
+    viewer.press(Key::Char('j'));
+    assert_eq!(
+        (viewer.mode(), viewer.stage.depth()),
+        (Some(Mode::Watch), 1)
+    );
+}
+
+#[test]
+fn the_countdown_the_engine_the_bumps_and_the_laps_are_heard() {
+    let run = run("sound");
+    let mut viewer = Viewer::open(options(&run, None));
+    viewer.frames(30);
+    assert!(
+        !viewer.stage.ctx.sound.current_ride().engine,
+        "the title is quiet"
+    );
+
+    for mode in [Mode::Race, Mode::Versus] {
+        let mut viewer = Viewer::open(options(&run, Some(mode)));
+        viewer.frames(200);
+        assert!(viewer.stage.ctx.sound.current_ride().engine);
+        let beeps = [Cue::Count, Cue::Count, Cue::Count, Cue::Go];
+        assert_eq!(viewer.stage.ctx.sound.heard, beeps, "{mode:?}");
+        viewer.press(Key::Char('p')).frames(2);
+        assert!(!viewer.stage.ctx.sound.current_ride().engine, "paused");
+    }
+
+    let mut viewer = Viewer::open(options(&run, Some(Mode::Versus)));
+    viewer.frames(181 + 250);
+    viewer.stage.ctx.sound.heard.clear();
+    // On top of a rival that comes the other way.
+    viewer.race(|race| {
+        let mut kart = race.drivers[0].racer().kart;
+        (kart.vx, kart.vy) = (-kart.vx, -kart.vy);
+        kart.x += 0.5;
+        race.human.kart = kart;
+    });
+    viewer.frames(10);
+    let heard = &viewer.stage.ctx.sound.heard;
+    assert!(
+        matches!(heard[..], [Cue::Bump(how_hard)] if how_hard > 0.5),
+        "{heard:?}"
+    );
+
+    let mut two_laps = options(&run, Some(Mode::Versus));
+    two_laps.versus.laps = 2;
+    let mut viewer = Viewer::open(two_laps);
+    viewer.frames(1).press(Key::Tab).frames(182);
+    viewer.stage.ctx.sound.heard.clear();
+    let mut laps = Vec::new();
+    for _ in 0..10_000 {
+        viewer.frames(1);
+        let heard = std::mem::take(&mut viewer.stage.ctx.sound.heard);
+        laps.extend(heard.into_iter().filter(|cue| !matches!(cue, Cue::Bump(_))));
+        if laps.last() == Some(&Cue::Finish) {
+            break;
+        }
+    }
+    assert_eq!(laps, [Cue::LastLap, Cue::Finish]);
 }
 
 // -- the race against the AI -----------------------------------------------------------------------

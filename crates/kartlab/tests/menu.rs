@@ -19,8 +19,10 @@ use kart_train::policy::{Policy, SavedPolicy};
 use kart_train::run::RunPaths;
 use kartlab::app::{Activity, Context, Event, Key, MouseButton, Stage};
 use kartlab::paths::Paths;
+use kartlab::play::settings::Settings;
 use kartlab::play::training::hold_lock;
 use kartlab::screens::menu::{MenuOptions, MenuScreen};
+use kartlab::sound::{Cue, Sound};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_kartlab");
 
@@ -368,6 +370,44 @@ fn an_entry_of_the_ai_without_a_run_says_to_train_first() {
     }
 }
 
+#[test]
+fn an_ai_that_only_learned_a_circuit_can_race() {
+    let folder = Folder::new("pilot");
+    let run = tiny_run(&folder, "2026-01-01_0000_aprende");
+    let model = fs::read(run.checkpoint(0)).unwrap();
+    let pilot = folder.0.join("pilots/plateau");
+    fs::create_dir_all(&pilot).unwrap();
+    let learned = pilot.join("2026-01-01_0000_aprende");
+    fs::rename(&run.root, &learned).unwrap();
+    fs::write(RunPaths { root: learned }.best_model(), model).unwrap();
+    let mut menu = menu(&folder);
+    // There is still nothing to see of an AI for every circuit.
+    open(&mut menu, "ver");
+    assert_eq!(menu.message().unwrap().1, "Entrena una IA primero.");
+    menu.press(Key::Enter);
+    open(&mut menu, "carrera");
+    menu.keys(&[Key::Enter, Key::Enter, Key::Enter]);
+    comes_back(&mut menu);
+}
+
+#[test]
+fn what_a_screen_on_top_saves_is_not_lost() {
+    let folder = Folder::new("saved-on-top");
+    let mut menu = menu(&folder);
+    open(&mut menu, "conduccion");
+    menu.keys(&[Key::Enter, Key::Enter]);
+    load(&mut menu);
+    assert_eq!(menu.depth(), 2);
+    let mut settings = Settings::load(&folder.0.join("settings.json"));
+    settings.race_laps = 5;
+    settings.save(&folder.0.join("settings.json"));
+    menu.press(Key::Escape);
+    open(&mut menu, "opciones");
+    menu.keys(&[Key::Down, Key::Right]);
+    let settings = Settings::load(&folder.0.join("settings.json"));
+    assert_eq!((settings.race_laps, settings.fullscreen), (5, true));
+}
+
 // -- the pickers -------------------------------------------------------------------------------
 
 #[test]
@@ -679,6 +719,76 @@ fn options_change_the_window_at_once_and_are_saved() {
 }
 
 #[test]
+fn the_sound_and_its_volume_are_options_and_so_is_f9() {
+    let folder = Folder::new("sound");
+    let mut menu = menu(&folder);
+    let saved = |wanted: &str| {
+        let text = folder.read("settings.json");
+        assert!(text.contains(wanted), "{wanted} in {text}");
+    };
+    open(&mut menu, "opciones");
+    menu.keys(&[Key::Up, Key::Right]);
+    saved(r#""sound_volume": 6"#);
+    assert_eq!(menu.ctx.sound.volume(), 6);
+    menu.keys(&[Key::Left; 8]);
+    assert_eq!(menu.ctx.sound.volume(), 0);
+    menu.keys(&[Key::Right; 12]);
+    assert_eq!(menu.ctx.sound.volume(), 10);
+    menu.keys(&[Key::Up, Key::Enter]);
+    saved(r#""sound": false"#);
+    assert!(!menu.ctx.sound.is_on());
+    menu.keys(&[Key::F(9)]);
+    saved(r#""sound": true"#);
+    assert!(menu.ctx.sound.is_on());
+}
+
+#[test]
+fn a_session_without_sound_is_not_a_setting() {
+    let folder = Folder::new("mute");
+    folder.write("settings.json", r#"{"sound": true, "sound_volume": 3}"#);
+    let mut sound = Sound::silent();
+    sound.set(false, 3); // --mute
+    let options = MenuOptions {
+        backdrop: false,
+        ..MenuOptions::default()
+    };
+    let menu = MenuScreen::new(Paths::new(&folder.0), options);
+    let mut stage = Stage::with_sound(Box::new(menu), false, sound);
+    let to_the_options = [Key::End, Key::Up, Key::Enter, Key::Down, Key::Down];
+    for key in to_the_options.into_iter().chain([Key::Right]) {
+        stage.press(key);
+    }
+    assert!(!stage.ctx.sound.is_on());
+    let saved = folder.read("settings.json");
+    assert!(saved.contains(r#""light": "sunset""#), "{saved}");
+    assert!(saved.contains(r#""sound": true"#), "{saved}");
+}
+
+#[test]
+fn the_menu_is_heard() {
+    let folder = Folder::new("heard");
+    let mut menu = menu(&folder);
+    menu.keys(&[
+        Key::Down,
+        Key::Enter,
+        Key::Right,
+        Key::Enter,
+        Key::Escape,
+        Key::Char('z'),
+    ]);
+    let heard = std::mem::take(&mut menu.ctx.sound.heard);
+    let wanted = [Cue::Move, Cue::Accept, Cue::Move, Cue::Accept, Cue::Back];
+    assert_eq!(heard, wanted);
+    // Without a run the AI entries answer with a message, and any key closes it.
+    menu.keys(&[Key::Escape, Key::Home, Key::Enter]);
+    assert!(menu.message().is_some());
+    menu.press(Key::Enter);
+    let wanted = [Cue::Back, Cue::Move, Cue::Accept, Cue::Back];
+    assert_eq!(menu.ctx.sound.heard, wanted);
+    assert!(!menu.ctx.sound.current_ride().engine);
+}
+
+#[test]
 fn the_race_options_follow_the_mouse_and_the_wheel() {
     let folder = Folder::new("race-mouse");
     tiny_run(&folder, "2026-01-01_0000_ai");
@@ -779,7 +889,7 @@ fn training(folder: &Folder) -> Stopped {
     config(folder, "mini", 200_000_000);
     let mut menu = Stopped(menu(folder));
     open(&mut menu.0, "entrenar");
-    menu.0.press(Key::Enter);
+    menu.0.keys(&[Key::Down, Key::Enter]);
     assert!(menu.0.message().is_some(), "a long training asks");
     menu.0.press(Key::Enter);
     assert!(running(&menu.0));
@@ -807,12 +917,52 @@ fn looking_around_the_training_page_never_starts_a_training() {
 }
 
 #[test]
+fn the_first_thing_to_train_is_a_circuit_and_those_it_cannot_learn_say_why() {
+    let folder = Folder::new("learn");
+    let tracks = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tracks");
+    for name in ["ejemplo", "ocho"] {
+        let text = fs::read_to_string(tracks.join(format!("{name}.json"))).unwrap();
+        folder.write(&format!("tracks/{name}.json"), &text);
+    }
+    let mut menu = menu(&folder);
+    open(&mut menu, "entrenar");
+    menu.press(Key::Enter);
+    assert_eq!(menu.page(), "track");
+    let offered = cards(&mut menu);
+    let files = ["file:tracks/ejemplo.json", "file:tracks/ocho.json"];
+    let ours = ["harbor", "canyon", "plateau"];
+    assert_eq!(offered[..3], ours);
+    assert_eq!(offered[3..], [files[0], files[1], "random", "eval:1"]);
+    // The AI is not trained on any of the evaluation ones.
+    while menu.screen.0.borrow().chosen() != Some("eval:1") {
+        menu.press(Key::Right);
+    }
+    for chosen in ["eval:1", "eval:2", "eval:3"] {
+        assert_eq!(menu.screen.0.borrow().chosen(), Some(chosen));
+        menu.press(Key::Enter);
+        let (title, text) = menu.message().unwrap();
+        assert_eq!(title, "No disponible");
+        assert_eq!(text, "La IA no se entrena en los de evaluación.");
+        menu.keys(&[Key::Enter, Key::PageUp]);
+    }
+    while menu.screen.0.borrow().chosen() != Some(files[1]) {
+        menu.press(Key::Right);
+    }
+    menu.press(Key::Enter);
+    let (title, text) = menu.message().unwrap();
+    assert_eq!(title, "No disponible");
+    assert_eq!(text, "La IA no aprende circuitos con cruces.");
+    menu.keys(&[Key::Enter, Key::Escape]);
+    assert_eq!(menu.page(), "train");
+}
+
+#[test]
 fn a_long_training_asks_and_escape_cancels() {
     let folder = Folder::new("long");
     config(&folder, "larga", 200_000_000);
     let mut menu = menu(&folder);
     open(&mut menu, "entrenar");
-    menu.press(Key::Enter);
+    menu.keys(&[Key::Down, Key::Enter]);
     let (title, text) = menu.message().unwrap();
     assert_eq!(title, "Entrenamiento largo");
     assert!(text.contains("tarda unos"), "{text}");
@@ -829,7 +979,7 @@ fn a_configuration_that_does_not_load_is_listed_and_cannot_be_launched() {
     );
     let mut menu = menu(&folder);
     open(&mut menu, "entrenar");
-    menu.press(Key::Enter);
+    menu.keys(&[Key::Down, Key::Enter]);
     let (title, text) = menu.message().unwrap();
     assert_eq!(title, "No se puede lanzar");
     assert!(
@@ -847,7 +997,7 @@ fn a_training_is_launched_shown_opened_and_stopped() {
     let mut menu = Stopped(menu(&folder));
     let menu_ = &mut menu.0;
     open(menu_, "entrenar");
-    menu_.press(Key::Enter);
+    menu_.keys(&[Key::Down, Key::Enter]);
     assert!(running(menu_) && launched(&folder, "log") == 1);
     // A second launch is refused while it runs.
     menu_.press(Key::Enter);

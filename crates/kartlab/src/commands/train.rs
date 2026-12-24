@@ -34,9 +34,19 @@ pub struct Options {
     /// Si este fichero existe, se para guardando un checkpoint
     #[arg(long)]
     stop_file: Option<PathBuf>,
+    /// Termina si se cierra la entrada estándar: para los entrenamientos que lanza el juego
+    #[arg(long, hide = true)]
+    die_with_parent: bool,
 }
 
 pub fn run(options: Options) -> Result<(), String> {
+    if options.die_with_parent {
+        // The system closes the pipe however the parent ends, also if it crashes.
+        std::thread::spawn(|| {
+            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+            std::process::exit(1);
+        });
+    }
     let mut config = TrainConfig::load(&options.config)?;
     config.name = options.name.unwrap_or(config.name);
     config.total_steps = options.steps.unwrap_or(config.total_steps);

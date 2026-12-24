@@ -51,6 +51,14 @@ impl Paths {
         self.root.join("videos")
     }
 
+    pub fn captures(&self) -> PathBuf {
+        self.root.join("capturas")
+    }
+
+    pub fn pilots(&self) -> PathBuf {
+        self.root.join("pilots")
+    }
+
     pub fn settings(&self) -> PathBuf {
         self.root.join("settings.json")
     }

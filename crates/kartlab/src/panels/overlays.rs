@@ -20,6 +20,10 @@ use super::chart::{MetricsRow, RewardChart};
 
 /// How long a card stays up by default (s).
 pub const CARD_SECONDS: f64 = 2.0;
+/// The longest name in the standings (px).
+const STANDING_NAME: i32 = 90;
+/// Room for the arrow at each end of a timeline that does not fit (px).
+const ARROW: i32 = 8;
 const MONTHS: [&str; 12] = [
     "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
 ];
@@ -170,7 +174,7 @@ pub fn standings(
     focus: Option<usize>,
 ) {
     let widest = |text: fn(&Standing) -> i32| rows.iter().map(text).max().unwrap_or(0);
-    let label_w = widest(|row| ui::measure(row.label));
+    let label_w = widest(|row| ui::measure(row.label)).min(STANDING_NAME);
     let note_w = widest(|row| ui::measure(row.note));
     let w = 4 + 7 + 9 + label_w + 10 + note_w + 4;
     let h = 9 * rows.len() as i32 + 5;
@@ -192,7 +196,8 @@ pub fn standings(
             ui::NIGHT,
         );
         let ink = if chosen { ui::YELLOW } else { ui::TEXT };
-        ui::text(canvas, row.label, at.0 + 24, y, ink);
+        let label = ui::ellipsize(row.label, label_w);
+        ui::text(canvas, &label, at.0 + 24, y, ink);
         Text::new(row.note)
             .ink(ui::STONE_LIGHT)
             .right()
@@ -213,43 +218,80 @@ pub fn chart_panel(
     chart.draw(canvas, (rect.x, rect.y), rows, marker);
 }
 
-/// Bottom strip with every version on the way; the current one is highlighted.
+/// Bottom strip with the versions on the way, between the panels at both sides; the current one
+/// is highlighted. If they do not all fit, the ones around it, with an arrow where there are more.
 pub fn timeline(canvas: &mut Surface, hud: &mut Hud, names: &[&str], current: usize) {
-    let widths: Vec<i32> = names.iter().map(|name| ui::measure(name)).collect();
-    let text_w: i32 = widths.iter().sum();
-    let gaps = names.len() as i32 - 1;
-    let mut gap = 8;
-    while text_w + gap * gaps > CANVAS_W - 20 && gap > 3 {
-        gap -= 1;
-    }
-    let w = (text_w + gap * gaps).min(CANVAS_W - 8) + 10;
     let h = 15;
-    let (x, y) = ((CANVAS_W - w) / 2, CANVAS_H - 3 - h);
+    let y = CANVAS_H - 3 - h;
+    let (mut left, mut right) = (0, CANVAS_W);
+    for panel in hud.reserved().iter().filter(|panel| panel.bottom() > y) {
+        if panel.x + panel.w / 2 < CANVAS_W / 2 {
+            left = left.max(panel.right());
+        } else {
+            right = right.min(panel.x);
+        }
+    }
+    let widths: Vec<i32> = names.iter().map(|name| ui::measure(name)).collect();
+    let room = right - left - 20;
+    let taken = |from: usize, to: usize, gap: i32| {
+        widths[from..to].iter().sum::<i32>() + gap * (to - from) as i32 - gap
+    };
+    let gap = (3..=8)
+        .rev()
+        .find(|&gap| taken(0, names.len(), gap) <= room);
+    let (mut from, mut to) = (0, names.len());
+    if gap.is_none() {
+        (from, to) = (current, current + 1);
+        loop {
+            let fits = |from, to| taken(from, to, 8) <= room - 2 * ARROW;
+            let (before, after) = (from, to);
+            if to < names.len() && fits(from, to + 1) {
+                to += 1;
+            }
+            if from > 0 && fits(from - 1, to) {
+                from -= 1;
+            }
+            if (from, to) == (before, after) {
+                break;
+            }
+        }
+    }
+    let arrows = if gap.is_none() { 2 * ARROW } else { 0 };
+    let gap = gap.unwrap_or(8);
+    let w = taken(from, to, gap) + arrows + 10;
+    let x = left + (right - left - w) / 2;
     ui::plate(canvas, hud.reserve(Rect::new(x, y, w, h)), ui::SLATE);
-    let mut cursor = x + 5;
-    for (i, (name, width)) in names.iter().zip(widths).enumerate() {
+    if from > 0 {
+        ui::icon(canvas, Icon::Left, x + 4, y + 4, ui::STONE_LIGHT);
+    }
+    if to < names.len() {
+        ui::icon(canvas, Icon::Right, x + w - 8, y + 4, ui::STONE_LIGHT);
+    }
+    let mut cursor = x + 5 + arrows / 2;
+    for i in from..to {
         let ink = match i.cmp(&current) {
             std::cmp::Ordering::Equal => ui::YELLOW,
             std::cmp::Ordering::Less => ui::TEXT,
             std::cmp::Ordering::Greater => ui::STONE,
         };
-        ui::text(canvas, name, cursor, y + 3, ink);
+        ui::text(canvas, names[i], cursor, y + 3, ink);
         if i == current {
-            ui::hline(canvas, cursor, y + 11, width, ui::YELLOW);
+            ui::hline(canvas, cursor, y + 11, widths[i], ui::YELLOW);
         }
-        cursor += width + gap;
+        cursor += widths[i] + gap;
     }
 }
 
 /// 3, 2, 1 before `start_frames` and "¡YA!" right after, in big letters, clear of the panels.
 pub fn countdown(
     canvas: &mut Surface,
-    hud: &Hud,
+    hud: &mut Hud,
     frame: i64,
     start_frames: i64,
     fps: i64,
 ) -> Option<Rect> {
-    bigtext::countdown(canvas, frame, start_frames, fps, hud.reserved())
+    let sign = bigtext::countdown(canvas, frame, start_frames, fps, hud.reserved());
+    sign.map(|rect| hud.reserve(rect))
 }
 
 /// A row of a help plate.
@@ -300,4 +342,28 @@ pub fn build_help(title: Option<&str>, columns: &[Vec<HelpRow>]) -> Surface {
         x += column_w + gap;
     }
     panel
+}
+
+/// The keys of a screen, in two columns: the first `left` rows go on the left.
+pub fn help_plate(rows: &[(&'static str, &'static str)], left: usize) -> Surface {
+    let column = |rows: &[(&'static str, &'static str)]| -> Vec<HelpRow<'static>> {
+        rows.iter()
+            .map(|&(key, action)| HelpRow {
+                key,
+                action,
+                heading: false,
+            })
+            .collect()
+    };
+    let plate = build_help(None, &[column(&rows[..left]), column(&rows[left..])]);
+    // As wide as it can be: something did not fit.
+    debug_assert!(plate.width() < CANVAS_W - 4, "the help is cut");
+    plate
+}
+
+/// A help plate in the middle of a dimmed frame.
+pub fn draw_help(canvas: &mut Surface, plate: &Surface) {
+    dim(canvas, 0.5);
+    let (w, h) = plate.size();
+    canvas.blit(plate, (CANVAS_W - w) / 2, (CANVAS_H - h) / 2);
 }

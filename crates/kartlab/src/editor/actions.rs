@@ -11,6 +11,7 @@ use super::model::Toggled;
 use super::prompt::{Purpose, TextPrompt, is_printable};
 use super::{EditorApp, MAP, Tone, files};
 use crate::app::Context;
+use crate::play::pilots;
 
 /// Longest answer to "save as".
 const MAX_PATH_CHARS: usize = 120;
@@ -258,13 +259,28 @@ impl EditorApp {
     /// Drive the design (a valid one), saved or not. Nothing is written.
     pub(super) fn try_out(&mut self, ctx: &mut Context) {
         self.refresh();
-        let track = build_track(self.spec());
-        let Ok(track) = track else {
+        let Ok(track) = build_track(self.spec()) else {
             return self.say("Corrige los problemas para probarlo", Tone::Error, 4.5);
         };
         match &self.try_out {
             Some(open) => ctx.open(open(self.spec().clone(), track)),
             None => self.say("Aquí no se puede probar", Tone::Warn, 4.5),
+        }
+    }
+
+    /// Have the AI learn the design (a valid one), saved or not.
+    pub(super) fn learn(&mut self, ctx: &mut Context) {
+        self.refresh();
+        let Ok(track) = build_track(self.spec()) else {
+            let text = "Corrige los problemas para que la IA lo aprenda";
+            return self.say(text, Tone::Error, 4.5);
+        };
+        if let Some(why) = pilots::refusal(&track) {
+            return self.say(why, Tone::Error, 4.5);
+        }
+        match &self.learn {
+            Some(open) => ctx.open(open(self.spec().clone(), track)),
+            None => self.say("Aquí no se puede aprender", Tone::Warn, 4.5),
         }
     }
 

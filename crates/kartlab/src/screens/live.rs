@@ -25,8 +25,8 @@ use kart_train::run::RunPaths;
 
 use crate::app::{Activity, Context, Event, Key, Stepper};
 use crate::panels::brain::{BrainPanel, Side};
-use crate::panels::chart::{MetricsReader, MetricsRow, RewardChart};
-use crate::panels::overlays::run_title;
+use crate::panels::chart::{MetricsReader, RewardChart};
+use crate::panels::overlays::{draw_help, help_plate, run_title};
 use crate::play::choices::kart_color;
 use crate::play::drivers::{PolicyDriver, Version, format_steps};
 use crate::play::runs::checkpoints;
@@ -44,15 +44,24 @@ const CHART_3D: RewardChart = RewardChart {
     size: (88, 40),
     log_x: false,
 };
-const CHART_PANEL: RewardChart = RewardChart {
-    size: (PANEL_W - 8, 54),
-    log_x: false,
-};
-/// Pixels kept free above the minimap of the 3D view.
-const MINIMAP_GAP: i32 = 3;
+/// Tallest and shortest chart of the side panel: it takes what the texts leave.
+const PANEL_CHART_H: (i32, i32) = (54, 30);
 /// Below this average the view from above drops to 30 frames per second.
 const LIGHT_MODE_FPS: f64 = 50.0;
 const FPS_SAMPLES: usize = 120;
+const HELP: [(&str, &str); 10] = [
+    ("Esc", "volver"),
+    ("T", "vista cenital"),
+    ("C", "cámara"),
+    ("V", "luz"),
+    ("G", "rayos"),
+    ("B", "panel cerebro"),
+    ("F9", "sonido"),
+    ("F11", "pantalla completa"),
+    ("F12", "captura"),
+    ("H", "ayuda"),
+];
+const HELP_LEFT: usize = 5;
 const WAITING: &str = "Esperando la primera versión…";
 
 #[derive(Clone, Debug)]
@@ -139,6 +148,8 @@ pub struct LiveScreen {
     rays: bool,
     brain: bool,
     brain_panel: Option<BrainPanel>,
+    show_help: bool,
+    help: Option<Surface>,
     fps: VecDeque<f64>,
     slow: bool,
     stepper: Stepper,
@@ -173,6 +184,8 @@ impl LiveScreen {
             next_poll: 0.0,
             next_metrics: 0.0,
             brain_panel: None,
+            show_help: false,
+            help: None,
             fps: VecDeque::with_capacity(FPS_SAMPLES),
             slow: false,
             stepper: Stepper::default(),
@@ -420,6 +433,7 @@ impl LiveScreen {
         if let Some(pending) = &self.pending {
             extra.push(format!("Siguiente: {}", pending.label()));
         }
+        extra.push("H: ayuda".to_owned());
         let info = HudInfo {
             laps: i64::from(racer.laps()),
             lap_time: racer.lap_time(),
@@ -427,6 +441,7 @@ impl LiveScreen {
             speed: racer.speed(),
             label: format!("Versión {}", current.version.label()),
             extra,
+            minimap: !self.brain, // the panel takes its corner
             ..HudInfo::default()
         };
         let marker = current.version.steps;
@@ -438,15 +453,19 @@ impl LiveScreen {
         game.show_rays(self.rays.then(|| &karts[focus]));
         game.draw(canvas, &pose, &karts, Some(info), ctx.dt, ctx.now);
         let (w, h) = CHART_3D.size;
-        let at = game
-            .hud
-            .reserve(Rect::new(CANVAS_W - w - 4, (CANVAS_H - h) / 2, w, h));
+        let x = CANVAS_W - w - 4;
+        // Half way down, or lower to leave some air under the panel of the version.
+        let above = game.hud.reserved().iter();
+        let above = above.filter(|panel| panel.right() > x && panel.y < CANVAS_H / 2);
+        let y = above.map(|panel| panel.y + panel.h + 3).max().unwrap_or(0);
+        let at = Rect::new(x, y.max((CANVAS_H - h) / 2), w, h);
+        let at = game.hud.reserve(at);
         CHART_3D.draw(canvas, (at.x, at.y), self.metrics.rows(), Some(marker));
-        // Under the lap panel and above the minimap.
-        let bottom = CANVAS_H - game.hud.minimap_size().1 - MINIMAP_GAP;
         self.game = Some(game);
         let whole = canvas.rect();
-        self.draw_brain(canvas, whole, (47, bottom), ctx.now);
+        // Under the lap panel.
+        self.draw_brain(canvas, whole, (47, CANVAS_H - 3), ctx.now);
+        self.draw_help(canvas);
         if let Some(game) = &mut self.game {
             game.finish(canvas, ctx.fps, ctx.now);
         }
@@ -485,7 +504,17 @@ impl LiveScreen {
         canvas.set_clip(clip);
         self.draw_brain(canvas, MAP, (3, CANVAS_H - 3), ctx.now);
         self.draw_panel(canvas);
+        self.draw_help(canvas);
         self.draw_notice(canvas, ctx.now);
+    }
+
+    fn draw_help(&mut self, canvas: &mut Surface) {
+        if self.show_help {
+            let plate = self
+                .help
+                .get_or_insert_with(|| help_plate(&HELP, HELP_LEFT));
+            draw_help(canvas, plate);
+        }
     }
 
     /// The side panel of the view from above.
@@ -508,7 +537,7 @@ impl LiveScreen {
         ui::hline(canvas, x, y - 2, inner, ui::NIGHT);
         ui::text(canvas, "CIRCUITO", x, y, ui::STONE_LIGHT);
         y += 9;
-        for line in font::wrap_clip(&self.track.name, inner, 3, 1) {
+        for line in font::wrap_clip(&self.track.name, inner, 2, 1) {
             ui::text(canvas, &line, x, y, ui::TEXT);
             y += 9;
         }
@@ -552,13 +581,18 @@ impl LiveScreen {
         if self.slow {
             ui::icon(canvas, Icon::Warn, x, y + 1, ui::ORANGE);
             ui::text(canvas, "MODO LIGERO: SÍ", x + 8, y + 1, ui::ORANGE);
+            y += 10;
         }
-        self.draw_chart(canvas, (x - 1, panel.bottom() - 4), rows);
-    }
-
-    fn draw_chart(&self, canvas: &mut Surface, (x, bottom): (i32, i32), rows: &[MetricsRow]) {
-        let marker = self.current.as_ref().map(|current| current.version.steps);
-        CHART_PANEL.draw(canvas, (x, bottom - CHART_PANEL.size.1), rows, marker);
+        let bottom = panel.bottom() - 4;
+        let height = (bottom - y - 2).min(PANEL_CHART_H.0);
+        if height >= PANEL_CHART_H.1 {
+            let chart = RewardChart {
+                size: (PANEL_W - 8, height),
+                log_x: false,
+            };
+            let marker = self.current.as_ref().map(|current| current.version.steps);
+            chart.draw(canvas, (x - 1, bottom - height), rows, marker);
+        }
     }
 
     /// The toast: a plate that slides down from the top edge, stays, and slides back up.
@@ -584,7 +618,14 @@ impl LiveScreen {
     }
 
     fn key_down(&mut self, key: Key, ctx: &mut Context) {
+        if self.show_help {
+            if matches!(key, Key::Escape | Key::Char('h')) {
+                self.show_help = false;
+            }
+            return;
+        }
         match key {
+            Key::Char('h') => self.show_help = true,
             Key::Escape => {
                 if let Some(title) = self.previous_title.take() {
                     ctx.window.title = title;

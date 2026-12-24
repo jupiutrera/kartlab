@@ -26,6 +26,8 @@ fn what_is_saved_loads_again() {
         race_rivals: 3,
         race_laps: 5,
         race_collisions: false,
+        sound: false,
+        sound_volume: 0,
         unknown: Default::default(),
     };
     assert!(saved.save(&path));
@@ -65,6 +67,7 @@ fn invalid_values_fall_back_one_by_one() {
         "settings.json",
         r#"{"scale": 9, "fullscreen": 1, "light": "night", "camera": 3, "kart_ramp": 8,
             "race_difficulty": "x", "race_rivals": true, "race_laps": 2, "race_collisions": 0,
+            "sound": "no", "sound_volume": 11,
             "last_track": 7}"#,
     );
     let expected = Settings {

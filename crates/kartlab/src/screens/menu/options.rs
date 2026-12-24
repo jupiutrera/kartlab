@@ -1,4 +1,4 @@
-//! Window, light, camera and which AI.
+//! Window, light, camera, which AI and the sound.
 
 use kart_render::palette::Variant;
 use kart_render::rect::Rect;
@@ -9,8 +9,9 @@ use super::widgets::{Page, W, heading, hint, horizontal, row, row_at, vertical, 
 use crate::app::Key;
 use crate::panels::overlays::run_title;
 use crate::play::settings::{CAMERAS, SCALES};
+use crate::sound::MAX_VOLUME;
 
-const ROWS: usize = 5;
+const ROWS: usize = 7;
 const ROW_W: i32 = 260;
 
 fn rect(row: usize) -> Rect {
@@ -21,6 +22,10 @@ fn rect(row: usize) -> Rect {
 fn cycled<T: PartialEq + Clone>(items: &[T], current: &T, delta: i32) -> T {
     let at = items.iter().position(|item| item == current).unwrap_or(0);
     items[wrapped(at, delta, items.len())].clone()
+}
+
+fn yes_or_no(on: bool) -> &'static str {
+    if on { "Sí" } else { "No" }
 }
 
 fn light_name(light: Variant) -> &'static str {
@@ -67,13 +72,17 @@ impl OptionsPage {
         } else {
             "La última".to_owned()
         };
-        let fullscreen = if settings.fullscreen { "Sí" } else { "No" };
         [
             ("Ventana", scale),
-            ("Pantalla completa", fullscreen.to_owned()),
+            (
+                "Pantalla completa",
+                yes_or_no(settings.fullscreen).to_owned(),
+            ),
             ("Luz", light_name(settings.light).to_owned()),
             ("Cámara", camera_name(&settings.camera).to_owned()),
             ("IA", ai),
+            ("Sonido", yes_or_no(settings.sound).to_owned()),
+            ("Volumen", settings.sound_volume.to_string()),
         ]
     }
 
@@ -93,10 +102,18 @@ impl OptionsPage {
                 let camera = hub.settings.camera.as_str();
                 hub.settings.camera = cycled(&CAMERAS, &camera, delta).to_owned();
             }
-            _ => {
+            4 => {
                 let mut names = vec![String::new()];
                 names.extend(hub.run_names());
                 hub.settings.last_run = cycled(&names, &hub.settings.last_run, delta);
+            }
+            5 => {
+                hub.settings.sound = !hub.settings.sound;
+                hub.sound = hub.settings.sound;
+            }
+            _ => {
+                let volume = hub.settings.sound_volume.saturating_add_signed(delta as i8);
+                hub.settings.sound_volume = volume.min(MAX_VOLUME);
             }
         }
         hub.save_settings();
@@ -106,6 +123,10 @@ impl OptionsPage {
 impl Page for OptionsPage {
     fn name(&self) -> &'static str {
         "options"
+    }
+
+    fn mark(&self) -> usize {
+        self.selected
     }
 
     fn dim(&self) -> i32 {

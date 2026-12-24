@@ -7,7 +7,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 clap = { version = "4", features = ["derive"] }
+cpal = { version = "0.18", default-features = false }
 ctrlc = "3"
 kart-core.workspace = true
 kart-render.workspace = true

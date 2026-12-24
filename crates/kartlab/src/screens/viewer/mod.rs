@@ -15,6 +15,7 @@ mod watch;
 use std::sync::Arc;
 use std::time::Instant;
 
+use kart_core::env::EnvConfig;
 use kart_core::kart::{DT, KartState};
 use kart_core::rng::Rng;
 use kart_core::track::{Track, TrackParams};
@@ -35,17 +36,22 @@ pub use attract::Attract;
 pub use progression::Progression;
 pub use race::Race;
 pub use versus::Versus;
-pub use watch::{BAR, Watch};
+pub use watch::{Watch, bar};
 
 use crate::app::{Activity, Context, Event, Key, MouseButton, Stepper};
 use crate::panels::brain::{BrainPanel, Side};
 use crate::panels::chart::{MetricsReader, RewardChart};
-use crate::panels::overlays::{dim, ease_in_out, toggle_text};
+use crate::panels::overlays::{dim, draw_help, ease_in_out, toggle_text};
 use crate::panels::title::{MenuEntry, TitleScreen};
+use crate::paths::Paths;
 use crate::play::drivers::format_steps;
+use crate::play::rival;
 use crate::play::runs::env_config;
 use crate::play::standings::{Controls, RaceOptions};
-use crate::play::versions::VersionLibrary;
+use crate::play::swarm::pick_versions;
+use crate::play::versions::{Pick, VersionLibrary};
+use crate::screens::swarm::SwarmScreen;
+use crate::sound::Cue;
 use scene::{Scene, Shared, Shot};
 
 /// S goes through these.
@@ -115,6 +121,30 @@ pub struct ViewerOptions {
     pub rays: bool,
     pub brain: bool,
     pub diagnostics: bool,
+    /// Where the specialists are. With this, the race against the AI takes the rival of each
+    /// circuit as [`rival::opponent`] says; without it, `run` races on all of them.
+    pub pilots: Option<Paths>,
+}
+
+impl ViewerOptions {
+    /// The title screen, with nothing chosen.
+    pub fn new(run: RunPaths, track: Arc<Track>) -> Self {
+        Self {
+            run,
+            track,
+            mode: None,
+            embedded: false,
+            camera: None,
+            variant: Variant::Day,
+            version: None,
+            laps: 2,
+            versus: RaceOptions::default(),
+            rays: false,
+            brain: false,
+            diagnostics: false,
+            pilots: None,
+        }
+    }
 }
 
 /// What is on screen: the title, over the best model driving, or one of the modes.
@@ -157,6 +187,12 @@ enum Then {
     Scene,
 }
 
+/// The panel, and the one of [`Mode::Watch`], for what this AI sees.
+fn brain_panels(config: &EnvConfig) -> [BrainPanel; 2] {
+    let panel = || BrainPanel::new(config.ray_count, config.ray_fov_deg, config.ray_range);
+    [panel(), panel().with_sabotage_keys()]
+}
+
 struct Loading {
     track: Arc<Track>,
     /// The notice has been painted: the next frame may stop to build.
@@ -181,7 +217,8 @@ pub struct ViewerScreen {
     start_version: Option<u64>,
     rays: bool,
     brain: bool,
-    brain_panel: BrainPanel,
+    /// The panel, and the one of [`Mode::Watch`], with the keys of the sabotage.
+    brain_panels: [BrainPanel; 2],
     /// The panel has been switched on and has yet to slide in.
     brain_opening: bool,
     /// A track to build the view of, once the loading notice is on screen.
@@ -197,6 +234,8 @@ pub struct ViewerScreen {
     /// Part of a notch of the wheel not yet used.
     wheel: f64,
     eval_index: Option<usize>,
+    /// Who the rival of each circuit is chosen from: the specialists and the usual one.
+    rivals: Option<(Paths, RunPaths)>,
     rng: Rng,
     /// Whether the run has been asked to close.
     closed: bool,
@@ -205,17 +244,24 @@ pub struct ViewerScreen {
 impl ViewerScreen {
     /// An error is a run or a track that cannot be shown, in words for the player.
     pub fn new(options: ViewerOptions) -> Result<Self, String> {
-        let library = VersionLibrary::new(options.run.clone());
+        let rivals = options.pilots.map(|paths| (paths, options.run.clone()));
+        let (run, notice) = match &rivals {
+            Some((paths, usual)) if options.mode == Some(Mode::Versus) => {
+                rival::opponent(paths, &options.track, usual.clone())
+            }
+            _ => (options.run, None),
+        };
+        let library = VersionLibrary::new(run.clone());
         if library.steps().is_empty() {
             return Err("Esta IA aún no tiene versiones guardadas.".to_owned());
         }
         if options.mode == Some(Mode::Versus) && options.track.flat_crossings() > 0 {
             return Err("La carrera no admite circuitos con cruces a nivel.".to_owned());
         }
-        let config = env_config(&options.run)?;
-        let mut metrics = MetricsReader::new(options.run.metrics());
+        let config = env_config(&run)?;
+        let mut metrics = MetricsReader::new(run.metrics());
         metrics.refresh();
-        let brain_panel = BrainPanel::new(config.ray_count, config.ray_fov_deg, config.ray_range);
+        let brain_panels = brain_panels(&config);
         let mut game = GameView::new(
             options.track.clone(),
             options.camera.unwrap_or(CameraKind::Broadcast),
@@ -238,6 +284,8 @@ impl ViewerScreen {
             versus: options.versus,
             controls: Controls::default(),
             interrupted: false,
+            brain: options.brain,
+            cues: Vec::new(),
         };
         let mut screen = Self {
             shared,
@@ -250,7 +298,7 @@ impl ViewerScreen {
             start_version: options.version,
             rays: options.rays,
             brain: options.brain,
-            brain_panel,
+            brain_panels,
             brain_opening: true,
             loading: None,
             stalled: false,
@@ -262,6 +310,7 @@ impl ViewerScreen {
             stepper: Stepper::default(),
             wheel: 0.0,
             eval_index: None,
+            rivals,
             rng: Rng::new(0),
             closed: false,
         };
@@ -275,7 +324,15 @@ impl ViewerScreen {
             }
             None => screen.enter_title(),
         }
+        if let Some(notice) = notice {
+            screen.shared.notify(notice);
+        }
         Ok(screen)
+    }
+
+    /// The run that is shown, or that races against the player on this track.
+    pub fn run(&self) -> &RunPaths {
+        &self.shared.library.run
     }
 
     /// The mode on screen, with its karts.
@@ -449,9 +506,33 @@ impl ViewerScreen {
         game.diagnostics = self.shared.game.diagnostics;
         self.shared.game = game;
         self.shared.track = track;
+        let notice = self.choose_rival();
         self.show.scene().restart(&mut self.shared);
         self.place_camera();
-        self.shared.notify(self.shared.track.name.clone());
+        let name = self.shared.track.name.clone();
+        self.shared.notify(notice.unwrap_or(name));
+    }
+
+    /// In the race against the AI, the rival may be another one on this track. What there is
+    /// to say about it.
+    fn choose_rival(&mut self) -> Option<String> {
+        let (paths, usual) = self.rivals.as_ref()?;
+        if !matches!(self.show, Show::Versus(_)) {
+            return None;
+        }
+        let (run, notice) = rival::opponent(paths, &self.shared.track, usual.clone());
+        if run != self.shared.library.run {
+            match env_config(&run) {
+                Ok(config) => {
+                    self.brain_panels = brain_panels(&config);
+                    self.shared.config = config;
+                    self.shared.metrics = MetricsReader::new(run.metrics());
+                    self.shared.library = VersionLibrary::new(run);
+                }
+                Err(error) => return Some(error),
+            }
+        }
+        notice.map(str::to_owned)
     }
 
     // -- input ---------------------------------------------------------------------------------
@@ -510,8 +591,31 @@ impl ViewerScreen {
             }
             return;
         }
+        if key == Key::Char('j') && matches!(self.show, Show::Progression(_)) {
+            return self.open_swarm(ctx);
+        }
         if !self.show.scene().key(key, &mut self.shared) {
             self.common_key(key, ctx.interactive);
+        }
+    }
+
+    /// Versions of the run all at once, on top of the viewer.
+    fn open_swarm(&mut self, ctx: &mut Context) {
+        let versions = pick_versions(self.shared.library.steps())
+            .into_iter()
+            .map(|steps| self.shared.library.load(Pick::Steps(steps)))
+            .collect::<Result<Vec<_>, _>>();
+        let track = self.shared.track.clone();
+        let config = self.shared.config.clone();
+        let swarm = versions
+            .map_err(|_| "No se pudo cargar la IA".to_owned())
+            .and_then(|versions| SwarmScreen::new(versions, track, config));
+        match swarm {
+            Ok(screen) => {
+                ctx.sound.play(Cue::Accept);
+                ctx.open(Box::new(screen));
+            }
+            Err(error) => self.shared.notify(error),
         }
     }
 
@@ -616,6 +720,7 @@ impl ViewerScreen {
     fn draw_brain(&mut self, canvas: &mut Surface) {
         let start = Instant::now();
         let now = self.shared.game.since_opened(self.shared.now);
+        let watching = matches!(self.show, Show::Watch(_));
         let scene = self.show.scene();
         let side = scene.brain_side();
         let (drivers, focus) = scene.drivers();
@@ -623,16 +728,15 @@ impl ViewerScreen {
             self.shared.game.forget_time("cerebro");
             return;
         };
+        let panel = &mut self.brain_panels[watching as usize];
         if std::mem::take(&mut self.brain_opening) {
-            self.brain_panel.open(now);
+            panel.open(now);
         }
-        // On the left it covers the minimap; on the right it sits under the model panel.
-        let top = if side == Side::Left { 47 } else { 54 };
-        let at = self
-            .brain_panel
-            .position(canvas.rect(), side, top, 157, now);
+        // On the left it goes under the lap panel; on the right, above the speed.
+        let top = if side == Side::Left { 47 } else { 3 };
+        let at = panel.position(canvas.rect(), side, top, 157, now);
         let hud = Some(&mut self.shared.game.hud);
-        self.brain_panel.draw(canvas, hud, at, &driver.brain());
+        panel.draw(canvas, hud, at, &driver.brain());
         self.shared
             .game
             .time("cerebro", start.elapsed().as_secs_f64() * 1000.0);
@@ -642,7 +746,17 @@ impl ViewerScreen {
         let in_scene = !matches!(self.show, Show::Title(_));
         let shot = self.shot();
         let (karts, focus, info, driving) = match shot {
-            Some(shot) => (shot.karts, shot.focus, shot.info, true),
+            Some(mut shot) => {
+                if self.brain {
+                    // The brain panel goes in the place of one of these.
+                    let info = &mut shot.info;
+                    match self.show.scene().brain_side() {
+                        Side::Left => info.minimap = false,
+                        Side::Right => info.label_panel = false,
+                    }
+                }
+                (shot.karts, shot.focus, shot.info, true)
+            }
             None => (vec![self.parked()], 0, HudInfo::default(), false),
         };
         let now = self.shared.now;
@@ -652,8 +766,9 @@ impl ViewerScreen {
         let hud = (in_scene && driving).then_some(info);
         self.shared.game.draw(canvas, &pose, &karts, hud, dt, now);
         if in_scene {
-            self.show.scene().overlays(canvas, &mut self.shared);
+            // First, so that the cards know where it is and are never under it.
             self.draw_brain(canvas);
+            self.show.scene().overlays(canvas, &mut self.shared);
         } else {
             self.draw_title(canvas);
         }
@@ -661,7 +776,7 @@ impl ViewerScreen {
             draw_loading(canvas, &loading.track.name, now);
         }
         if self.help_open {
-            help::draw(canvas, &self.help);
+            draw_help(canvas, &self.help);
         }
         dim(canvas, black);
         self.shared.game.finish(canvas, fps, now);
@@ -691,8 +806,7 @@ impl ViewerScreen {
         let count = ui::plural(steps.len() as u64, "versión", "versiones");
         let versions = format!("{count}, de {first} a {last} pasos");
         let hint = "↑↓ elegir, Intro empezar, H ayuda";
-        self.title
-            .draw(canvas, self.shared.now, "", &versions, hint);
+        self.title.draw(canvas, self.shared.now, &versions, hint);
     }
 }
 
@@ -767,6 +881,7 @@ impl Activity for ViewerScreen {
         self.housekeeping(dt, ctx.interactive);
         self.shared.controls = controls(ctx);
         self.shared.interrupted = self.paused || self.help_open;
+        self.shared.brain = self.brain;
         if self.show.scene().update(&mut self.shared) {
             self.fade_to(Then::Scene);
         }
@@ -791,6 +906,15 @@ impl Activity for ViewerScreen {
         }
         let ms = start.elapsed().as_secs_f64() * 1000.0;
         self.shared.game.time("simulación", ms);
+        for cue in self.shared.cues.drain(..) {
+            ctx.sound.play(cue);
+        }
+        if in_scene
+            && !stopped
+            && let Some(ride) = self.show.scene().ride()
+        {
+            ctx.sound.ride(ride);
+        }
         self.draw(canvas, dt, sim_dt, black, ctx.fps);
         if let Some(loading) = &mut self.loading {
             loading.shown = true;

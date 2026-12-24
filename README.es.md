@@ -411,6 +411,30 @@ uv run python scripts/convert_models.py            # todos los runs, o solo las 
 
 Los tests repiten circuitos, trayectorias, choques, observaciones y recompensas grabados con la versión de Python y comprueban que salen iguales. También comparan una tanda de aprendizaje completa con Stable-Baselines3, número a número. La única diferencia buscada es la línea de salida de los circuitos que no la traen marcada (los generados y los de fichero sin `start`). El trazado es el mismo, pero donde hay varios sitios igual de rectos, en Python decide el redondeo y en Rust se elige el centro de la recta más larga.
 
+### Funciones nuevas
+
+Solo están en la versión en Rust:
+
+- **La IA aprende tu circuito.** En «Entrenar a la IA», «Aprender un circuito»; o F6 en el editor; o `cargo run --release -- learn tracks/ejemplo.json`. Entrena desde cero y dibuja en el mapa hasta dónde llega cada intento. No vale para los circuitos con cruces ni para los de evaluación.
+- **Fantasma de la IA y medallas.** En la contrarreloj, si la IA sabe el circuito, corre a tu lado y su mejor vuelta marca el oro. La plata está a un 5 % y el bronce a un 12 %. Al acabar, la M enseña en un mapa dónde ganas y dónde pierdes.
+- **Sabotear a la IA.** Con el panel cerebro abierto, se le tapan los rayos de un lado, se le mete ruido o se le retrasan los reflejos. El rayo que más mueve el volante sale en blanco.
+- **Enjambre.** En la progresión, 200 karts de cuatro versiones salen a la vez.
+- **Sonido.** Motor, derrape, turbo, golpes y avisos, generados por el programa. Sin música.
+
+| Tecla | Dónde | Acción |
+|---|---|---|
+| F6 | Editor | Que la IA aprenda el circuito |
+| I | Contrarreloj | Mostrar u ocultar el fantasma de la IA |
+| M | Resultados de la contrarreloj | Mapa de dónde pierdes contra la IA |
+| 4, 5 | Ver conducir, con el panel cerebro | Tapar los rayos de la izquierda o de la derecha |
+| 6 | Ver conducir, con el panel cerebro | Ruido en los rayos |
+| 7 | Ver conducir, con el panel cerebro | Reflejos lentos |
+| 0 | Ver conducir, con el panel cerebro | Quitar el sabotaje |
+| J | Progresión | Enjambre |
+| H | Entrenamiento en directo | Ayuda con todas las teclas |
+| F9 | En todas partes | Quitar o poner el sonido |
+| F12 | En todas partes | Guardar una captura en `capturas/` |
+
 ## Comandos
 
 | Qué | Comando |

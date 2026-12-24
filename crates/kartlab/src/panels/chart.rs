@@ -132,8 +132,11 @@ impl RewardChart {
             .filter(|(_, reward)| !reward.is_nan())
             .collect();
         if points.len() < 2 {
-            let (x, y) = (inner.x + 3, inner.y + 3);
-            ui::text(canvas, "ESPERANDO DATOS…", x, y, ui::STONE_LIGHT);
+            let lines = ui::wrap("ESPERANDO DATOS…", inner.w - 6, 1);
+            for (line, row) in lines.iter().zip(0..) {
+                let (x, y) = (inner.x + 3, inner.y + 3 + row * ui::LINE);
+                ui::text(canvas, line, x, y, ui::STONE_LIGHT);
+            }
             return;
         }
         let along = |steps: f64| {

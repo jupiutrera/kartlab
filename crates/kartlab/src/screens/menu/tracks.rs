@@ -17,9 +17,10 @@ use kart_render::surface::Surface;
 use kart_render::ui::{self, Text};
 
 use super::hub::{Hub, Nav};
-use super::widgets::{Page, W, heading, hint, horizontal, round, vertical, wrapped};
+use super::widgets::{Page, W, heading, hint, horizontal, scroll_bar, vertical, wrapped};
 use crate::app::Key;
 use crate::paths::Paths;
+use crate::play::pilots;
 
 /// The choice of the editor that is not a file.
 pub const NEW: &str = "new";
@@ -35,13 +36,24 @@ const ROWS: usize = ((BOTTOM - TOP + GAP) / (CARD_H + GAP)) as usize;
 const LEFT: i32 = (W - COLUMNS as i32 * CARD_W - (COLUMNS as i32 - 1) * GAP) / 2;
 const THUMB: (i32, i32) = (62, 18);
 
+/// What the circuit is chosen for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Purpose {
+    Play,
+    /// A file, valid or not, or a new circuit.
+    Edit,
+    /// For the AI to learn it.
+    Learn,
+}
+
 struct Card {
     /// `harbor`, `file:tracks/x.json`, `random`, `eval:7` or `new`.
     key: String,
     title: String,
     track: Option<Arc<Track>>,
-    /// Why the file cannot be played.
+    /// Why it cannot be chosen, and the same in two words for the card.
     error: Option<String>,
+    badge: &'static str,
     thumbnail: Option<Surface>,
 }
 
@@ -53,6 +65,19 @@ impl Card {
             thumbnail: track.as_deref().map(thumbnail),
             track,
             error: None,
+            badge: "NO VÁLIDO",
+        }
+    }
+
+    /// Mark a circuit that the AI cannot learn.
+    fn refuse(&mut self) {
+        if let Some(why) = self.track.as_deref().and_then(pilots::refusal) {
+            self.error = Some(format!("{why}."));
+            self.badge = if why == pilots::CROSSING_REFUSAL {
+                "CON CRUCES"
+            } else {
+                "EVALUACIÓN"
+            };
         }
     }
 }
@@ -190,7 +215,7 @@ fn eval_card(index: usize) -> Card {
 }
 
 pub struct TrackPage {
-    editing: bool,
+    purpose: Purpose,
     cards: Vec<Card>,
     selected: usize,
     /// First row of cards on screen.
@@ -199,7 +224,8 @@ pub struct TrackPage {
 }
 
 impl TrackPage {
-    pub fn new(hub: &mut Hub, editing: bool) -> Self {
+    pub fn new(hub: &mut Hub, purpose: Purpose) -> Self {
+        let editing = purpose == Purpose::Edit;
         let last = hub.settings.last_track.clone();
         let number = last.strip_prefix("eval:").and_then(|n| n.parse().ok());
         if let Some(number) = number.filter(|n| (1..=EVAL_TRACKS).contains(n)) {
@@ -227,17 +253,25 @@ impl TrackPage {
                     .is_some_and(|track| track.flat_crossings() == 0)
             });
         }
+        if purpose == Purpose::Learn {
+            cards.iter_mut().for_each(Card::refuse);
+        }
+        let learning = purpose == Purpose::Learn;
         let selected = cards
             .iter()
-            .position(|card| !editing && card.key == last)
+            .position(|card| !editing && card.key == last && !(learning && card.error.is_some()))
             .unwrap_or(0);
         Self {
-            editing,
+            purpose,
             cards,
             selected,
             scroll: 0,
             opened_at: 0.0,
         }
+    }
+
+    fn editing(&self) -> bool {
+        self.purpose == Purpose::Edit
     }
 
     fn rect(&self, index: usize) -> Option<Rect> {
@@ -295,6 +329,9 @@ impl TrackPage {
         } else if card.key.starts_with("eval:") {
             hub.eval = wrapped(hub.eval, delta, EVAL_TRACKS);
             *card = eval_card(hub.eval);
+            if self.purpose == Purpose::Learn {
+                card.refuse();
+            }
         }
     }
 
@@ -302,15 +339,20 @@ impl TrackPage {
         let Some(card) = self.cards.get(self.selected) else {
             return;
         };
-        if let Some(error) = card.error.as_ref().filter(|_| !self.editing) {
-            return hub.say("Circuito no válido", error.clone());
+        if let Some(error) = card.error.as_ref().filter(|_| !self.editing()) {
+            let title = if card.track.is_some() {
+                "No disponible"
+            } else {
+                "Circuito no válido"
+            };
+            return hub.say(title, error.clone());
         }
         let value = if card.key == "random" {
             format!("random:{}", hub.random_seed)
         } else {
             card.key.clone()
         };
-        if !self.editing {
+        if !self.editing() {
             hub.settings.last_track.clone_from(&card.key);
             hub.save_settings();
         }
@@ -325,14 +367,18 @@ impl TrackPage {
         let card = self.cards.get(self.selected)?;
         let rect = self.rect(self.selected)?;
         card.key.starts_with("eval:").then(|| {
-            let (x, y) = (rect.right() - 20, rect.bottom() - 24);
-            [Rect::new(x, y, 9, 9), Rect::new(x + 10, y, 9, 9)]
+            // On both sides of the drawing.
+            let y = rect.y + 8;
+            [
+                Rect::new(rect.x + 4, y, 9, 9),
+                Rect::new(rect.right() - 13, y, 9, 9),
+            ]
         })
     }
 
     fn hint(&self) -> String {
         let mut parts = vec!["↑↓←→ elegir", "Intro aceptar"];
-        if !self.editing {
+        if !self.editing() {
             match self.cards.get(self.selected).map(|card| card.key.as_str()) {
                 Some("random") => parts.push("R otro circuito"),
                 Some(key) if key.starts_with("eval:") => parts.push("Re/Av Pág cambian"),
@@ -377,8 +423,8 @@ impl TrackPage {
         }
         let foot = rect.bottom() - 9;
         match &card.track {
-            _ if card.error.is_some() && !self.editing => {
-                ui::text(canvas, "NO VÁLIDO", x, foot, ui::RED);
+            _ if card.error.is_some() && !self.editing() => {
+                ui::text(canvas, card.badge, x, foot, ui::RED);
             }
             Some(track) => {
                 ui::text(canvas, &metres(track), x, foot, ui::STONE_LIGHT);
@@ -400,8 +446,13 @@ impl TrackPage {
         let title = ui::ellipsize(&card.title, rect.w - 140);
         ui::text(canvas, &title, rect.x + 5, rect.y + 3, ui::YELLOW);
         let (note, ink) = match &card.track {
-            _ if card.error.is_some() && !self.editing => {
-                ("INTRO MUESTRA EL ERROR".to_owned(), ui::RED)
+            _ if card.error.is_some() && !self.editing() => {
+                let note = if card.track.is_some() {
+                    "INTRO DICE POR QUÉ"
+                } else {
+                    "INTRO MUESTRA EL ERROR"
+                };
+                (note.to_owned(), ui::RED)
             }
             Some(track) => (metres(track), ui::TEXT),
             None => return,
@@ -420,6 +471,10 @@ fn metres(track: &Track) -> String {
 impl Page for TrackPage {
     fn name(&self) -> &'static str {
         "track"
+    }
+
+    fn mark(&self) -> usize {
+        self.selected
     }
 
     fn chosen(&self) -> Option<&str> {
@@ -476,10 +531,10 @@ impl Page for TrackPage {
     }
 
     fn draw(&mut self, canvas: &mut Surface, hub: &mut Hub) {
-        let title = if self.editing {
-            "EDITAR CIRCUITO"
-        } else {
-            "ELIGE CIRCUITO"
+        let title = match self.purpose {
+            Purpose::Play => "ELIGE CIRCUITO",
+            Purpose::Edit => "EDITAR CIRCUITO",
+            Purpose::Learn => "¿QUÉ CIRCUITO APRENDE?",
         };
         heading(canvas, title, hub.t - self.opened_at);
         for index in 0..self.cards.len() {
@@ -496,13 +551,9 @@ impl Page for TrackPage {
         self.draw_details(canvas);
         let rows = self.rows();
         if rows > ROWS {
-            // A thin scroll bar at the right of the cards.
             let height = ROWS as i32 * (CARD_H + GAP) - GAP;
-            let bar = round(f64::from(height) * ROWS as f64 / rows as f64).max(6);
-            let free = f64::from(height - bar) * self.scroll as f64 / (rows - ROWS) as f64;
             let x = LEFT + COLUMNS as i32 * (CARD_W + GAP) - 2;
-            canvas.fill_rect(Rect::new(x, TOP, 3, height), rgb(ui::SLATE));
-            canvas.fill_rect(Rect::new(x, TOP + round(free), 3, bar), rgb(ui::YELLOW));
+            scroll_bar(canvas, (x, TOP, height), (self.scroll, ROWS, rows));
         }
         hint(canvas, &self.hint());
     }

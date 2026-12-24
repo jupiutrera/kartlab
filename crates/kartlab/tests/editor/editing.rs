@@ -474,6 +474,41 @@ fn only_a_valid_design_can_be_driven() {
 }
 
 #[test]
+fn f6_has_the_ai_learn_a_valid_design_without_crossings() {
+    let editor = |name: &str| {
+        let learned = Rc::new(RefCell::new(Vec::new()));
+        let seen = learned.clone();
+        let options = EditorOptions {
+            learn: Some(Box::new(move |spec, _| {
+                seen.borrow_mut().push(spec);
+                Box::new(Driving)
+            })),
+            ..EditorOptions::default()
+        };
+        (Session::file(name, &shipped(name), options), learned)
+    };
+    let (mut s, learned) = editor("ejemplo");
+    s.key(Key::PageUp);
+    let design = s.spec();
+    s.key(Key::F(6));
+    assert_eq!((s.stage.depth(), learned.borrow().len()), (2, 1));
+    assert_eq!(learned.borrow()[0], design);
+    s.key(Key::Escape); // back, with the design as it was
+    assert!(s.spec() == design && s.app().model().dirty());
+    // With problems, not.
+    let (start, target) = (s.corner(0), s.px(330.0, 250.0));
+    s.drag(start, target);
+    s.key(Key::F(6));
+    assert_eq!((s.stage.depth(), learned.borrow().len()), (1, 1));
+    assert!(s.message().contains("problemas"));
+
+    let (mut s, learned) = editor("ocho");
+    s.key(Key::F(6));
+    assert!(learned.borrow().is_empty());
+    assert_eq!(s.message(), "La IA no aprende circuitos con cruces");
+}
+
+#[test]
 fn a_new_circuit_in_an_empty_project_opens_unsaved() {
     let s = Session::start(Folder::new(), kartlab::editor::new_track(), None, {
         EditorOptions {

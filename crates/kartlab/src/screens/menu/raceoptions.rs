@@ -67,6 +67,10 @@ impl Page for RacePage {
         "race"
     }
 
+    fn mark(&self) -> usize {
+        self.selected
+    }
+
     fn dim(&self) -> i32 {
         90
     }

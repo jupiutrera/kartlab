@@ -110,32 +110,34 @@ pub fn lap_counter(
 /// its usual height.
 pub fn countdown(
     canvas: &mut Surface,
-    hud: &Hud,
+    hud: &mut Hud,
     frame: i64,
     start_frames: i64,
     fps: i64,
     sign_y: Option<i32>,
 ) -> Option<Rect> {
-    match sign_y {
+    let sign = match sign_y {
         Some(y) => bigtext::countdown_at(canvas, frame, start_frames, fps, y, hud.reserved()),
         None => bigtext::countdown(canvas, frame, start_frames, fps, hud.reserved()),
-    }
+    };
+    sign.map(|rect| hud.reserve(rect))
 }
 
 /// A word across the upper half ("ÚLTIMA VUELTA", "¡META!"): pops in, holds and leaves.
 pub fn banner(
     canvas: &mut Surface,
-    hud: &Hud,
+    hud: &mut Hud,
     text: &str,
     age: f64,
     look: Look,
     sign_y: Option<i32>,
 ) -> Option<Rect> {
     let panels = hud.reserved();
-    match sign_y {
+    let sign = match sign_y {
         Some(y) => bigtext::banner_at(canvas, text, age, BANNER_SECONDS, look, y, panels),
         None => bigtext::banner(canvas, text, age, BANNER_SECONDS, look, panels),
-    }
+    };
+    sign.map(|rect| hud.reserve(rect))
 }
 
 /// What the results card says.

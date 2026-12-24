@@ -10,7 +10,7 @@ use kart_core::track::Track;
 use crate::camera::CameraKind;
 use crate::draw;
 use crate::font::{self, measure_at};
-use crate::palette::{Variant, kart_ink};
+use crate::palette::{Ink, Variant, kart_ink};
 use crate::rect::Rect;
 use crate::surface::Surface;
 use crate::ui::{self, Icon, Text, ease_out, rgb};
@@ -32,6 +32,17 @@ pub struct TrialHud {
     pub last: Option<f64>,
     /// Gap to the record (s); negative is ahead of it.
     pub delta: Option<f64>,
+    /// What to go for next.
+    pub goal: Option<Goal>,
+}
+
+/// A line under the times of the time trial.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Goal {
+    pub name: &'static str,
+    /// `None`: the name says it all.
+    pub time: Option<f64>,
+    pub ink: Ink,
 }
 
 /// What the HUD says in one frame.
@@ -53,6 +64,8 @@ pub struct HudInfo {
     pub lap_panel: bool,
     /// `false` hides the model panel.
     pub label_panel: bool,
+    /// `false`: something else is in the corner of the minimap.
+    pub minimap: bool,
     pub camera: CameraKind,
     pub variant: Variant,
 }
@@ -70,6 +83,7 @@ impl Default for HudInfo {
             trial: None,
             lap_panel: true,
             label_panel: true,
+            minimap: true,
             camera: CameraKind::Chase,
             variant: Variant::Day,
         }
@@ -132,6 +146,7 @@ pub fn format_delta(delta: f64) -> String {
 }
 
 /// The track as a 1 px line in a plate, painted once.
+#[derive(Clone)]
 struct Minimap {
     picture: Surface,
     low: [f64; 2],
@@ -184,6 +199,7 @@ impl Minimap {
     }
 }
 
+#[derive(Clone)]
 pub struct Hud {
     speed: Smoothed,
     notice: Option<(String, f64)>,
@@ -274,8 +290,10 @@ impl Hud {
             self.label_panel(canvas, info, right, top);
         }
         self.speed_panel(canvas, info.speed, dt, right);
-        let height = self.minimap.picture.height();
-        self.draw_minimap(canvas, karts, (left, CANVAS_H - MARGIN - height));
+        if info.minimap {
+            let height = self.minimap.picture.height();
+            self.draw_minimap(canvas, karts, (left, CANVAS_H - MARGIN - height));
+        }
     }
 
     fn panel(&mut self, canvas: &mut Surface, rect: Rect) {
@@ -355,8 +373,19 @@ impl Hud {
         let w = width
             .max(measure_at(&gap, scale, true) + 8)
             .max(template + 8);
+        let goal = trial.goal.map(|goal| {
+            let line = match goal.time {
+                Some(time) => format!("{} {}", goal.name, ui::fmt_clock(Some(time))),
+                None => goal.name.to_owned(),
+            };
+            (line, goal.ink)
+        });
+        let w = goal
+            .as_ref()
+            .map_or(w, |(line, _)| w.max(measure_at(line, 1, true) + 8));
         let gap_h = 7 * scale;
-        self.panel(canvas, Rect::new(x, y, w, 4 + gap_h + 3 + 2 * 9 + 1));
+        let rows = 2 + i32::from(goal.is_some());
+        self.panel(canvas, Rect::new(x, y, w, 4 + gap_h + 3 + rows * 9 + 1));
         let text = Text::new(&gap).ink(ink).scale(scale);
         let text = if scale > 1 { text.tabular() } else { text };
         text.draw(canvas, x + 4, y + 4);
@@ -370,6 +399,10 @@ impl Hud {
                 .ink(ink)
                 .tabular()
                 .draw(canvas, x + 4, top + 9 * row);
+        }
+        if let Some((line, ink)) = &goal {
+            let text = Text::new(line).ink(*ink).tabular();
+            text.draw(canvas, x + 4, top + 18);
         }
     }
 
@@ -421,7 +454,7 @@ impl Hud {
     /// The notice: a plate that steps in from the nearest edge, stays and steps out. It goes where
     /// no panel of the frame is (top centre if it fits, else lower), so draw it last.
     pub fn draw_notice(&mut self, canvas: &mut Surface, now: f64) {
-        self.notice_rect = None;
+        let before = self.notice_rect.take();
         let Some((text, start)) = &self.notice else {
             return;
         };
@@ -435,6 +468,9 @@ impl Hud {
         let spots = [3, 27, 46, 75, 100, 120, 146, 164]
             .into_iter()
             .flat_map(|y| [0, -56, 56, -112, 112].map(|dx| ((CANVAS_W - w) / 2 + dx, y)));
+        // Where it already was, as long as nothing comes to that place.
+        let before = before.filter(|rect| (rect.w, rect.h) == (w, h));
+        let spots = before.map(|rect| (rect.x, rect.y)).into_iter().chain(spots);
         let rect = self.free_rect(w, h, spots);
         self.notice_rect = Some(rect);
         let shown = ease_out(age / 0.35).min(ease_out((NOTICE_SECONDS - age) / 0.35));

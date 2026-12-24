@@ -1,4 +1,8 @@
-//! Comparing frames with the strips of pictures recorded from the Python version.
+//! Comparing frames with strips of recorded pictures. They were painted by the Python version,
+//! except those of what it did not have (see `docs/tests-python-a-rust.md`).
+//!
+//! With `KARTLAB_RECORD=1` the strips that differ are written again instead of failing. Only for
+//! a change of the drawing that is wanted, and after looking at the pictures.
 
 use std::path::PathBuf;
 
@@ -44,6 +48,10 @@ pub fn assert_strip(frames: &[Surface], name: &str) {
         .filter_map(|(at, (a, b))| (a != b).then_some(at))
         .collect();
     if wrong.is_empty() {
+        return;
+    }
+    if std::env::var_os("KARTLAB_RECORD").is_some() {
+        ours.save_png(&golden).expect("the picture can be written");
         return;
     }
     let shown = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))

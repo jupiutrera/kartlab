@@ -16,6 +16,7 @@ use crate::panels::chart::{MetricsReader, RewardChart};
 use crate::play::drivers::{PolicyDriver, Version, format_steps};
 use crate::play::standings::{Controls, RaceOptions};
 use crate::play::versions::{Pick, VersionLibrary};
+use crate::sound::{self, Cue, Ride};
 
 /// What the app owns and the scenes work with.
 pub(crate) struct Shared {
@@ -35,6 +36,10 @@ pub(crate) struct Shared {
     pub controls: Controls,
     /// The game is paused or the help is open.
     pub interrupted: bool,
+    /// The brain panel is open.
+    pub brain: bool,
+    /// What has to be heard after this frame.
+    pub cues: Vec<Cue>,
 }
 
 impl Shared {
@@ -115,6 +120,13 @@ pub(crate) trait Scene {
 
     /// Its AI karts and which of them the camera follows: the one the brain panel reads.
     fn drivers(&mut self) -> (&mut [PolicyDriver], usize);
+
+    /// What the kart that the camera follows sounds like.
+    fn ride(&mut self) -> Option<Ride> {
+        let (drivers, focus) = self.drivers();
+        let driver = drivers.get(focus)?;
+        Some(sound::ride_of(driver.racer(), driver.throttle(), None))
+    }
 
     /// The edge of the screen the brain panel sits against.
     fn brain_side(&self) -> Side {

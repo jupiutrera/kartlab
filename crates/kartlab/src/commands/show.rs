@@ -4,7 +4,11 @@
 use std::path::PathBuf;
 
 use clap::Args;
-use kartlab::app::{Activity, Stage, WindowState, window};
+use kartlab::app::window::{self, Setup};
+use kartlab::app::{Activity, Stage, WindowState};
+use kartlab::paths::Paths;
+use kartlab::play::settings::Settings;
+use kartlab::sound::Sound;
 
 #[derive(Args, Clone, Debug, Default)]
 pub struct WindowOptions {
@@ -14,6 +18,9 @@ pub struct WindowOptions {
     /// Pantalla completa
     #[arg(long)]
     pub fullscreen: bool,
+    /// Sin sonido
+    #[arg(long)]
+    pub mute: bool,
     /// Sin ventana: dibuja N fotogramas y sale (para capturas y pruebas)
     #[arg(long, value_name = "N")]
     pub frames: Option<usize>,
@@ -30,7 +37,16 @@ pub fn show(activity: Box<dyn Activity>, options: &WindowOptions) -> Result<(), 
             fullscreen: options.fullscreen,
             ..WindowState::default()
         };
-        return window::run(activity, wishes);
+        let paths = Paths::discover();
+        let settings = Settings::load(&paths.settings());
+        return window::run(
+            activity,
+            Setup {
+                window: wishes,
+                sound: Sound::open(settings.sound && !options.mute, settings.sound_volume),
+                captures: paths.captures(),
+            },
+        );
     };
     let mut stage = Stage::new(activity, false);
     stage.frames(frames);

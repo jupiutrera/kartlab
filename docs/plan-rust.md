@@ -35,8 +35,8 @@ Escrito la noche del 23 de diciembre de 2026. El usuario pidió hacerlo todo sin
 
 ## C. Fase 4: editor, vídeos y retirada de Python
 
-- [ ] C1. Editor de circuitos, con cruces y puentes.
-- [ ] C2. Vídeos de 1080p a 60 fps.
+- [x] C1. Editor de circuitos, con cruces y puentes.
+- [x] C2. Vídeos de 1080p a 60 fps.
 - [ ] C3. Tests de Python que queden, pasados a Rust. Tabla de qué test de Python cubre qué test de Rust.
 - [ ] C4. Etiqueta `python-final` en el último commit con Python y retirada de `src/`, `scripts/`, `tests/`, `pyproject.toml` y `uv.lock`.
 - [ ] C5. `Jugar.bat`, los dos README, `CLAUDE.md` y `docs/assets.md` al día. PR y fusión.
@@ -46,13 +46,13 @@ Escrito la noche del 23 de diciembre de 2026. El usuario pidió hacerlo todo sin
 Pasaron por tres agentes: uno propuso, otro criticó y otro decidió. La especificación de cada una, con sus textos, límites y criterios de aceptación, está en `docs/funciones-nuevas.md`.
 
 - [x] D0. Debate cerrado y lista escrita aquí.
-- [ ] D1. La IA aprende tu circuito.
-- [ ] D2. Rival: fantasma de la IA y medallas en la contrarreloj.
-- [ ] D3. Sabotear a la IA y ver qué mira.
-- [ ] D4. Sonido, solo efectos.
-- [ ] D5. Enjambre de 200 karts.
-- [ ] D6. Mapa de dónde pierdes contra la IA.
-- [ ] D7. Captura con F12.
+- [x] D1. La IA aprende tu circuito.
+- [x] D2. Rival: fantasma de la IA y medallas en la contrarreloj.
+- [x] D3. Sabotear a la IA y ver qué mira.
+- [x] D4. Sonido, solo efectos.
+- [x] D5. Enjambre de 200 karts.
+- [x] D6. Mapa de dónde pierdes contra la IA.
+- [x] D7. Captura con F12.
 
 ## E. Acabado
 

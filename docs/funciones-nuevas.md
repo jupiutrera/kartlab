@@ -145,7 +145,7 @@ Sectores, circuito del día, pantalla de medallas, medallas guardadas, medallas 
 
 - Cada tecla conmuta y se combinan. Cerrar el panel, salir del modo o cambiar de circuito lo quita todo.
 - Ojo: el ángulo positivo es la izquierda, así que los índices 0-4 son la **derecha** y 6-10 la izquierda. Test con esto.
-- Una línea en el pie del panel: `4 5 6 7 sabotear   0 quitar`.
+- Una línea en el pie del panel: `4 5 6 7 sabotear`. El `0 quitar` va solo en el cartel de arriba: el panel mide 100 píxeles de ancho y le quedan 3 hasta el borde de abajo, así que no caben ni la línea entera ni una segunda.
 - El abanico muestra lo que la red **recibe**; los rayos tapados se pintan en gris.
 - Con el kart fuera o atascado se aplica el reinicio de siempre del visor.
 
@@ -159,6 +159,17 @@ Filtro entre la observación y la red, en el conductor del visor. No toca el ent
 - Sin sabotajes, trayectoria idéntica bit a bit a la de hoy (test).
 - Cada sabotaje, en Meseta y `eval:1-3` con semilla fija, baja el avance medio de 30 s. Se anota la tabla. **El que no lo baje se quita.**
 - Red construida a mano que solo depende del rayo k: se resalta k.
+
+Medido el 24 de diciembre de 2026 con el modelo de referencia (`cargo run --release --example sabotage_table -- runs/<run>`): metros avanzados en 30 s y veces que hubo que devolverlo a la meta. Los cuatro bajan el avance en los cuatro circuitos, así que se quedan todos.
+
+| | Meseta | eval:1 | eval:2 | eval:3 | Reinicios |
+|---|---|---|---|---|---|
+| Nada | 698 | 695 | 680 | 694 | 0 |
+| `CIEGO IZQUIERDA` | 77 | 30 | 30 | 28 | 14 |
+| `CIEGO DERECHA` | 346 | 80 | 77 | 153 | 4 |
+| `RUIDO` | 678 | 672 | 666 | 677 | 0 |
+| `REFLEJOS LENTOS` | 634 | 454 | 487 | 472 | 4 |
+
 - Captura con `CIEGO IZQUIERDA`.
 
 ---
@@ -201,6 +212,7 @@ Motor del jugador (o del kart que sigue la cámara), derrape (se agudiza con la 
 - Tecla **J** en Progresión. Pie: `J enjambre`.
 - 4 versiones (la primera, dos intermedias en escala logarítmica y la última), 50 karts cada una, un color por versión, con leyenda `0 pasos`, `30k`, etc.
 - Solo vista cenital. Salida escalonada (un kart de cada versión cada 6 pasos). Cada uno conduce con el ruido de exploración guardado en su política y semilla fija. Sin colisiones.
+- Las dos últimas versiones van por la misma trazada a la vez, así que se pintan un píxel a cada lado; si no, una tapa a la otra.
 - Al salirse queda una X de su color y no vuelve. Contador `QUEDAN 37` (los que siguen rodando).
 - Termina a los 90 s o cuando no quede ninguno: `Intro repetir   J volver`.
 - Fuera de alcance: vista 3D, elegir versiones, enjambre desde el menú.
@@ -217,9 +229,9 @@ Motor del jugador (o del kart que sigue la cámara), derrape (se agudiza con la 
 
 **Qué es:** al acabar la contrarreloj, un mapa con tu mejor vuelta pintada según ganes o pierdas contra la IA. Solo tras F2.
 
-- En la tabla de resultados, **M**: `M ver dónde pierdes` (solo si hay IA y al menos una vuelta).
+- En la tabla de resultados, **M**: `M comparar` (solo si hay IA y al menos una vuelta). El texto previsto, `M ver dónde pierdes`, ensanchaba la tabla hasta tapar los paneles.
 - Mapa cenital del circuito. Cada tramo de 25 m en verde si tardas menos que la IA, rojo si tardas más de 0,05 s más, gris si es parecido.
-- Una marca numerada en el peor tramo y el texto `Peor tramo: pierdes 0,82 s`. Arriba, `Total: -1,87 s contra la IA`.
+- Los tramos seguidos en los que se pierde cuentan como uno, porque una curva suele ocupar varios. Marcas con número en los tres peores y el texto `Peor tramo: pierdes 0,82 s`. Arriba, `Total: -1,87 s contra la IA`.
 - `Esc volver`. La vuelta se guarda solo en memoria.
 - Fuera: gráficas, cursor, marcas de frenada, numerar curvas.
 

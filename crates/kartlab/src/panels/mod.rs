@@ -2,6 +2,7 @@
 
 pub mod brain;
 pub mod chart;
+pub mod map;
 pub mod overlays;
 pub mod racehud;
 pub mod title;

@@ -1,5 +1,10 @@
 //! The lines of the menu and the pages each one goes through before it starts.
 
+use std::sync::Arc;
+
+use kart_core::track::Track;
+use kart_train::run::RunPaths;
+
 /// A page between the menu and what an entry starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -11,6 +16,8 @@ pub enum Step {
     Race,
     Options,
     Train,
+    /// The circuit the AI has to learn.
+    LearnTrack,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +29,7 @@ pub enum Launch {
     Race,
     Progression,
     Editor,
+    Learn,
     Quit,
 }
 
@@ -131,8 +139,8 @@ pub const ENTRIES: [Entry; 10] = [
         "Entrenar a la IA",
         "Lanza y mira un entrenamiento",
         CREATE,
-        &[Step::Train],
-        None,
+        &[Step::Train, Step::LearnTrack],
+        Some(Launch::Learn),
     ),
     entry(
         "editor",
@@ -160,6 +168,20 @@ pub const ENTRIES: [Entry; 10] = [
     ),
 ];
 
+/// Not in the list: the race that another screen offers, with its own circuit and rival.
+pub static AGAINST: Entry = Entry {
+    needs_run: true,
+    no_crossings: true,
+    ..entry(
+        "carrera",
+        "Carrera contra la IA",
+        "",
+        PLAY,
+        &[Step::Race],
+        Some(Launch::Versus),
+    )
+};
+
 /// Where the player is inside the steps of an entry, and what they have chosen.
 #[derive(Clone, Debug)]
 pub struct Flow {
@@ -168,6 +190,8 @@ pub struct Flow {
     pub kart: usize,
     /// The circuit to play, or the file to edit.
     pub track: String,
+    /// The rival and the circuit, when they are not the player's to choose.
+    pub against: Option<(RunPaths, Arc<Track>)>,
 }
 
 impl Flow {
@@ -177,6 +201,7 @@ impl Flow {
             index: 0,
             kart: 0,
             track: String::new(),
+            against: None,
         }
     }
 }

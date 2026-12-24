@@ -249,13 +249,16 @@ fn standings_results_labels_and_settings_read_as_in_python() {
             case[1].as_str().unwrap()
         );
     }
+    // The file of the Python version, and the two settings it does not have.
+    let settings_file = |name: &str| {
+        let theirs = expected[name].as_str().unwrap();
+        let body = theirs.strip_suffix("\n}\n").unwrap();
+        format!("{body},\n  \"sound\": true,\n  \"sound_volume\": 5\n}}\n")
+    };
     let mut settings = Settings::default();
-    assert_eq!(
-        settings.to_json(),
-        expected["default_settings"].as_str().unwrap()
-    );
+    assert_eq!(settings.to_json(), settings_file("default_settings"));
     settings.scale = Some(3);
     settings.light = kart_render::palette::Variant::Night;
     settings.kart_ramp = 5;
-    assert_eq!(settings.to_json(), expected["settings"].as_str().unwrap());
+    assert_eq!(settings.to_json(), settings_file("settings"));
 }

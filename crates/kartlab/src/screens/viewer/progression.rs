@@ -1,8 +1,11 @@
 //! The same track driven by versions on a log scale of steps, one after another, and round again
 //! at the end. Left and right skip to the previous or the next one.
 
+use kart_render::font::LINE;
 use kart_render::hud::HudInfo;
+use kart_render::rect::Rect;
 use kart_render::surface::Surface;
+use kart_render::ui;
 
 use super::scene::{Scene, Shared, Shot, short_label};
 use crate::app::Key;
@@ -11,6 +14,7 @@ use crate::panels::overlays::{
 };
 use crate::play::drivers::{Event, PolicyDriver};
 use crate::play::versions::{PROGRESSION_TARGETS, Pick, pick_checkpoints};
+use crate::sound::Cue;
 
 const FPS: f64 = 60.0;
 /// Longest a version drives (s); twice that for the last one, to finish a lap.
@@ -92,6 +96,9 @@ impl Scene for Progression {
             return false;
         };
         let event = driver.step();
+        if event == Some(Event::Lap) {
+            shared.cues.push(Cue::Lap);
+        }
         let factor = if last { FINAL_FACTOR } else { 1.0 };
         let limit = (SEGMENT_SECONDS * factor * FPS) as u32;
         let done =
@@ -174,6 +181,20 @@ impl Scene for Progression {
         let names: Vec<String> = self.picks.iter().map(|&s| short_label(s)).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         timeline(canvas, hud, &names, self.index);
+        if !shared.brain {
+            // Under the lap panel.
+            let width = ui::measure("J") + 4 + ui::measure("enjambre");
+            let keys = hud.reserve(Rect::new(3, 47, width + 8, LINE + 4));
+            ui::plate(canvas, keys, ui::SLATE);
+            let width = ui::text(canvas, "J", keys.x + 4, keys.y + 3, ui::YELLOW);
+            ui::text(
+                canvas,
+                "enjambre",
+                keys.x + 8 + width,
+                keys.y + 3,
+                ui::STONE_LIGHT,
+            );
+        }
         let title = if steps == 0 {
             "Sin entrenar".to_owned()
         } else {

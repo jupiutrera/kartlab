@@ -1,0 +1,271 @@
+//! The AI as a rival against the clock: the lap it drives on a track, the medals that lap sets
+//! and where on the track the player loses time to it.
+//!
+//! Nothing here is saved. The lap comes out the same every time, and the medal is worked out
+//! from the record of the player and that lap.
+
+use std::sync::Arc;
+
+use kart_core::env::EnvConfig;
+use kart_core::race::Racer;
+use kart_core::timetrial::{Record, Sample, Signature};
+use kart_core::track::Track;
+use kart_train::run::RunPaths;
+
+use super::drivers::{Event, PolicyDriver, Version};
+use super::pilots;
+use super::runs::env_config;
+use super::versions::{best_generalist_run, load_best_version};
+use crate::paths::Paths;
+
+/// Laps the AI must drive without leaving the road for its time to count.
+pub const RIVAL_LAPS: u32 = 3;
+/// It has the laps at this average speed to do it (m/s), as when it is evaluated.
+const MIN_AVERAGE_SPEED: f64 = 6.0;
+/// One sample every so many physics steps, as in the records.
+const SAMPLE_EVERY: u32 = 2;
+/// Length of the stretches the laps are compared in (m).
+const STRETCH: f64 = 25.0;
+
+/// Follows a kart and keeps every whole lap it drives.
+#[derive(Clone, Debug, Default)]
+pub struct LapRecorder {
+    samples: Vec<Sample>,
+    laps: u32,
+    tick: u32,
+}
+
+impl LapRecorder {
+    /// Start with the lap `racer` is beginning: after a restart, and after each lap.
+    pub fn begin(&mut self, racer: &Racer) {
+        self.samples.clear();
+        self.laps = racer.laps();
+        self.tick = 0;
+        self.sample(racer, racer.lap_time());
+    }
+
+    /// Account for one physics step. The lap, if it has just been completed.
+    pub fn update(&mut self, racer: &Racer) -> Option<Record> {
+        if racer.laps() == self.laps {
+            self.tick += 1;
+            if self.tick.is_multiple_of(SAMPLE_EVERY) {
+                self.sample(racer, racer.lap_time());
+            }
+            return None;
+        }
+        let time = *racer.lap_times.last().expect("a lap was completed");
+        self.sample(racer, time);
+        let lap = Record::from_samples(time, &self.samples, Signature::of(&racer.track));
+        self.begin(racer);
+        Some(lap)
+    }
+
+    fn sample(&mut self, racer: &Racer, t: f64) {
+        let kart = &racer.kart;
+        let done = f64::from(self.laps) * racer.track.length;
+        self.samples.push(Sample {
+            t,
+            x: kart.x,
+            y: kart.y,
+            heading: kart.heading,
+            d: racer.progress.distance - done,
+        });
+    }
+}
+
+/// The best flying lap of `version` if it drives [`RIVAL_LAPS`] laps from the line without
+/// leaving the road: the first lap starts from standstill, and those of the player do not.
+pub fn clean_lap(version: &Version, track: &Arc<Track>, config: &EnvConfig) -> Option<Record> {
+    let mut driver = PolicyDriver::new(version.clone(), Arc::clone(track), config).ok()?;
+    let limit = track.half_width + config.off_track_tolerance;
+    let patience = f64::from(RIVAL_LAPS) * track.length / MIN_AVERAGE_SPEED;
+    let mut recorder = LapRecorder::default();
+    recorder.begin(driver.racer());
+    let mut best: Option<Record> = None;
+    while driver.racer().laps() < RIVAL_LAPS {
+        let event = driver.step();
+        let racer = driver.racer();
+        let off = racer.position.lateral.abs() > limit;
+        if off || event == Some(Event::Restart) || racer.time > patience {
+            return None;
+        }
+        if let Some(lap) = recorder.update(racer)
+            && racer.laps() > 1
+            && best
+                .as_ref()
+                .is_none_or(|best| lap.lap_time < best.lap_time)
+        {
+            best = Some(lap);
+        }
+    }
+    best
+}
+
+/// The run whose best version is the fastest on `track`, with its lap. `None` if none of them
+/// knows the track.
+pub fn rival_among<'a>(
+    runs: impl IntoIterator<Item = &'a RunPaths>,
+    track: &Arc<Track>,
+) -> Option<(&'a RunPaths, Record)> {
+    runs.into_iter()
+        .filter_map(|run| {
+            let (version, config) = (load_best_version(run).ok()?, env_config(run).ok()?);
+            Some((run, clean_lap(&version, track, &config)?))
+        })
+        .min_by(|(_, a), (_, b)| a.lap_time.total_cmp(&b.lap_time))
+}
+
+/// The AI that races when none has been chosen: the best that knows circuits in general or, if
+/// there is none, the last that learned one circuit.
+pub fn usual(paths: &Paths) -> Option<RunPaths> {
+    best_generalist_run(&paths.runs()).or_else(|| pilots::newest(paths))
+}
+
+/// The AI to beat on `track`: the faster of the one that learned this circuit and `usual`, the
+/// one of the races.
+pub fn find(
+    paths: &Paths,
+    track: &Arc<Track>,
+    chosen: Option<&RunPaths>,
+) -> Option<(RunPaths, Record)> {
+    let usual = chosen.cloned().or_else(|| usual(paths));
+    let learned = pilots::specialist(paths, track);
+    let (run, lap) = rival_among(usual.iter().chain(&learned), track)?;
+    Some((run.clone(), lap))
+}
+
+/// What to tell the player when no AI drives `track`, if there is something to do about it.
+pub fn advice(track: &Track) -> Option<&'static str> {
+    pilots::refusal(track)
+        .is_none()
+        .then_some("Enséñale en Entrenar a la IA")
+}
+
+/// Who races against the player on `track`: `usual`, unless it does not know the track and
+/// there is one that has learned it. And what there is to say about it.
+pub fn opponent(
+    paths: &Paths,
+    track: &Arc<Track>,
+    usual: RunPaths,
+) -> (RunPaths, Option<&'static str>) {
+    if pilots::drives(&usual, track) {
+        return (usual, None);
+    }
+    match pilots::specialist(paths, track) {
+        Some(run) => (run, Some("Rival: especialista de este circuito")),
+        None if advice(track).is_some() => (
+            usual,
+            Some("La IA no sabe este circuito: enséñale en Entrenar"),
+        ),
+        None => (usual, Some("La IA no sabe este circuito")),
+    }
+}
+
+/// Times are compared as they are read on screen: in hundredths.
+fn hundredths(seconds: f64) -> i64 {
+    (seconds * 100.0).round() as i64
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Medal {
+    Bronze,
+    Silver,
+    Gold,
+}
+
+impl Medal {
+    pub const ALL: [Self; 3] = [Self::Bronze, Self::Silver, Self::Gold];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Bronze => "Bronce",
+            Self::Silver => "Plata",
+            Self::Gold => "Oro",
+        }
+    }
+
+    /// Across the screen, when it is won.
+    pub fn shout(self) -> &'static str {
+        match self {
+            Self::Bronze => "¡BRONCE!",
+            Self::Silver => "¡PLATA!",
+            Self::Gold => "¡ORO!",
+        }
+    }
+
+    /// The slowest lap that gets it, from the lap of the AI: gold is to match it.
+    pub fn target(self, ai: f64) -> f64 {
+        ai * match self {
+            Self::Bronze => 1.12,
+            Self::Silver => 1.05,
+            Self::Gold => 1.0,
+        }
+    }
+
+    /// The best medal that a lap gets.
+    pub fn of(lap: f64, ai: f64) -> Option<Self> {
+        let won = |medal: &Self| hundredths(lap) <= hundredths(medal.target(ai));
+        Self::ALL.into_iter().rev().find(won)
+    }
+
+    /// The medal to go for with this record: the next one, or `None` with the gold.
+    pub fn next(record: Option<f64>, ai: f64) -> Option<Self> {
+        match record.and_then(|lap| Self::of(lap, ai)) {
+            None => Some(Self::Bronze),
+            Some(Self::Bronze) => Some(Self::Silver),
+            Some(Self::Silver) => Some(Self::Gold),
+            Some(Self::Gold) => None,
+        }
+    }
+}
+
+/// A stretch is lost or won from this difference on (s): closer than that they are even.
+pub const LOSS: f64 = 0.05;
+pub const WIN: f64 = -0.01;
+
+/// A piece of the track, and the time the player loses to the AI in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stretch {
+    /// Arc positions (m).
+    pub from: f64,
+    pub to: f64,
+    /// Seconds; negative is time won.
+    pub lost: f64,
+}
+
+/// Compare two laps of a track in stretches of about 25 m. What is lost in all of them is the
+/// difference between the laps.
+pub fn compare(mine: &Record, ai: &Record, length: f64) -> Vec<Stretch> {
+    let count = (length / STRETCH).round().max(1.0) as usize;
+    let at = |k: usize| length * k as f64 / count as f64;
+    // Both laps start at zero and end at their time, wherever their last sample is.
+    let time = |lap: &Record, k: usize| match k {
+        0 => 0.0,
+        _ if k == count => lap.lap_time,
+        _ => lap.time_at(at(k)),
+    };
+    let gap = |k: usize| time(mine, k) - time(ai, k);
+    (0..count)
+        .map(|k| Stretch {
+            from: at(k),
+            to: at(k + 1),
+            lost: gap(k + 1) - gap(k),
+        })
+        .collect()
+}
+
+/// The places where time is lost, the worst first: a corner usually takes several stretches.
+pub fn losses(stretches: &[Stretch]) -> Vec<Stretch> {
+    let mut zones: Vec<Stretch> = Vec::new();
+    for stretch in stretches.iter().filter(|stretch| stretch.lost > LOSS) {
+        match zones.last_mut() {
+            Some(zone) if zone.to == stretch.from => {
+                zone.to = stretch.to;
+                zone.lost += stretch.lost;
+            }
+            _ => zones.push(*stretch),
+        }
+    }
+    zones.sort_by(|a, b| b.lost.total_cmp(&a.lost));
+    zones
+}

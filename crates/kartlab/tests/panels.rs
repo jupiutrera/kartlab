@@ -4,7 +4,8 @@
 mod sheet;
 
 use std::f64::consts::PI;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use kart_core::track::Track;
 use kart_core::tracksets::resolve_track;
@@ -20,7 +21,8 @@ use kartlab::panels::overlays::{self, HelpRow, Standing};
 use kartlab::panels::racehud::{self, Results};
 use kartlab::panels::title::{MenuEntry, TitleScreen, veil};
 use kartlab::play::drivers::format_steps;
-use sheet::{assert_strip, frame};
+use kartlab::play::sabotage::{Sabotage, Trick};
+use sheet::{assert_strip, frame, palette_only};
 
 fn harbor() -> std::sync::Arc<Track> {
     resolve_track("harbor").expect("a showcase track")
@@ -247,7 +249,7 @@ fn race_hud_matches_the_reference() {
     ];
     for (number, blocks, y) in counts {
         let (mut canvas, hud) = stage(blocks);
-        racehud::countdown(&mut canvas, &hud, number, 180, 60, y);
+        racehud::countdown(&mut canvas, &mut hud.clone(), number, 180, 60, y);
         frames.push(canvas);
     }
     let banners: [(&str, _, &[f64], Option<i32>); 3] = [
@@ -263,12 +265,19 @@ fn race_hud_matches_the_reference() {
     for (text, look, ages, y) in banners {
         for &age in ages {
             let (mut canvas, hud) = stage(&[]);
-            racehud::banner(&mut canvas, &hud, text, age, look, y);
+            racehud::banner(&mut canvas, &mut hud.clone(), text, age, look, y);
             frames.push(canvas);
         }
     }
     let (mut canvas, hud) = stage(&[(3, 3, 140, 70), (180, 3, 137, 60)]);
-    racehud::banner(&mut canvas, &hud, "ÚLTIMA VUELTA", 1.0, AMBER, None);
+    racehud::banner(
+        &mut canvas,
+        &mut hud.clone(),
+        "ÚLTIMA VUELTA",
+        1.0,
+        AMBER,
+        None,
+    );
     frames.push(canvas);
     assert_strip(&frames, "race.png");
 }
@@ -384,6 +393,54 @@ fn data<'a>(
         action,
         values,
         samples: 150,
+        looks_at: None,
+        sabotage: untouched(),
+    }
+}
+
+fn untouched() -> &'static Sabotage {
+    static NOTHING: OnceLock<Sabotage> = OnceLock::new();
+    NOTHING.get_or_init(Sabotage::default)
+}
+
+/// The colour in the middle of the end of a ray, for the panel at (3, 20).
+fn tip(canvas: &Surface, sample: &Sample, ray: usize) -> u32 {
+    let angle = -PI / 2.0 + PI * ray as f64 / 10.0;
+    let reach = sample.rays[ray].sqrt();
+    let x = 50.0 - angle.sin() * 40.0 * reach;
+    let y = 40.0 - angle.cos() * 26.0 * reach;
+    canvas.get(
+        3 + x.round_ties_even() as i32,
+        20 + y.round_ties_even() as i32,
+    )
+}
+
+#[test]
+fn the_panel_shows_what_it_looks_at_and_what_is_blinded() {
+    let sample = Sample::new(11);
+    let observation = sample.observation();
+    let mut sabotage = Sabotage::default();
+    sabotage.toggle(Trick::BlindLeft);
+    let mut panel = BrainPanel::default().with_sabotage_keys();
+    assert!(panel.size().1 > BrainPanel::default().size().1 && panel.size().1 <= 145);
+    let plain = data(Some(&observation), (0.3, 0.6), Some(&[1.0, 2.0]));
+    for (ray, others) in [(0, 1..11), (3, 4..11), (9, 0..9)] {
+        let what = BrainData {
+            looks_at: Some(ray),
+            sabotage: &sabotage,
+            ..plain
+        };
+        let canvas = brain_frame(&mut panel, (3, 20), &what, 1);
+        assert!(palette_only(&canvas));
+        assert_eq!(tip(&canvas, &sample, ray), rgb(ui::WHITE));
+        for other in others {
+            let grey = tip(&canvas, &sample, other) == rgb(ui::STONE_LIGHT);
+            assert_eq!(grey, other >= 6, "ray {other}");
+        }
+        let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
+        std::fs::create_dir_all(&folder).unwrap();
+        let picture = folder.join(format!("brain_looks_at_{ray}.png"));
+        canvas.magnified(4).save_png(&picture).unwrap();
     }
 }
 
@@ -556,29 +613,28 @@ fn entries() -> Vec<MenuEntry> {
 #[test]
 fn title_matches_the_reference() {
     let mut screen = TitleScreen::new(entries());
-    let run = "random-tracks, 4 nov";
     let mut chosen = 0;
     let mut frames = Vec::new();
-    for (now, selected, run_line) in [
-        (0.0, 0, ""),
-        (0.3, 0, ""),
-        (0.55, 0, run),
-        (0.75, 0, ""),
-        (1.0, 1, ""),
-        (1.3, 2, ""),
-        (2.0, 3, run),
-        (5.0, 0, ""),
-        (5.2, 0, ""),
-        (5.45, 1, ""),
-        (5.9, 0, LONG),
-        (10.3, 0, ""),
+    for (now, selected) in [
+        (0.0, 0),
+        (0.3, 0),
+        (0.55, 0),
+        (0.75, 0),
+        (1.0, 1),
+        (1.3, 2),
+        (2.0, 3),
+        (5.0, 0),
+        (5.2, 0),
+        (5.45, 1),
+        (5.9, 0),
+        (10.3, 0),
     ] {
         screen.move_by(selected - chosen);
         chosen = selected;
         let mut canvas = frame();
         let versions = "8 versiones, hasta 1,5M pasos";
         let hint = "↑↓ elegir, Intro empezar, H ayuda";
-        screen.draw(&mut canvas, now, run_line, versions, hint);
+        screen.draw(&mut canvas, now, versions, hint);
         frames.push(canvas);
     }
     for extra in [0, 70, 120] {
@@ -643,6 +699,7 @@ fn a_notice_covers_no_panel_in_any_screen() {
         record: Some(60.0),
         last: Some(61.0),
         delta: Some(-0.2),
+        goal: None,
     });
     let states = [
         HudInfo {
@@ -779,7 +836,7 @@ fn the_big_signs_and_the_results_cover_no_panel_with_seven_versions_racing() {
     };
     for step in (0..241).step_by(5) {
         panels(&mut canvas, &mut hud);
-        if let Some(sign) = racehud::countdown(&mut canvas, &hud, step, 180, 60, None) {
+        if let Some(sign) = racehud::countdown(&mut canvas, &mut hud.clone(), step, 180, 60, None) {
             drawn += 1;
             assert_eq!(overlapped(&hud, sign).next(), None, "{step}");
         }
@@ -788,7 +845,7 @@ fn the_big_signs_and_the_results_cover_no_panel_with_seven_versions_racing() {
     for age in [0.0, 0.05, 0.1, 0.2, 0.5, 1.0] {
         for text in ["ÚLTIMA VUELTA", "¡META!"] {
             panels(&mut canvas, &mut hud);
-            let sign = racehud::banner(&mut canvas, &hud, text, age, AMBER, None)
+            let sign = racehud::banner(&mut canvas, &mut hud.clone(), text, age, AMBER, None)
                 .expect("the banner shows");
             assert_eq!(overlapped(&hud, sign).next(), None, "{text} {age}");
         }
@@ -834,6 +891,7 @@ fn the_time_trial_panel_never_changes_width_nor_reaches_the_lap_bar() {
                 record,
                 last,
                 delta,
+                goal: None,
             }),
             ..HudInfo::default()
         };
@@ -860,12 +918,32 @@ fn the_help_plates_of_the_game_fit_the_canvas() {
 }
 
 #[test]
+fn a_notice_does_not_cover_the_countdown_nor_jump_around_it() {
+    let (mut canvas, mut hud) = stage(&[]);
+    hud.notify("Sin récord en este circuito", 0.0);
+    let mut places = Vec::new();
+    for step in 0..150 {
+        hud.begin_frame();
+        let sign = racehud::countdown(&mut canvas, &mut hud, step, 180, 60, None);
+        hud.draw_notice(&mut canvas, f64::from(step as i32) / 60.0);
+        let notice = hud.notice_rect().expect("still up");
+        assert!(sign.is_none_or(|sign| !sign.overlaps(&notice)), "{step}");
+        if places.last() != Some(&notice) {
+            places.push(notice);
+        }
+    }
+    assert!(places.len() <= 2, "it moved {} times", places.len() - 1);
+}
+
+#[test]
 fn countdown_and_banners_draw_their_words_without_bold() {
     let (mut canvas, hud) = stage(&[]);
     // A third of a second in, the pop is over.
-    let sign = racehud::countdown(&mut canvas, &hud, 200, 180, 60, None).expect("shows");
+    let sign =
+        racehud::countdown(&mut canvas, &mut hud.clone(), 200, 180, 60, None).expect("shows");
     assert_eq!(sign.size(), bigtext::size("¡YA!", 6, false));
-    let sign = racehud::banner(&mut canvas, &hud, "¡META!", 0.5, AMBER, None).expect("shows");
+    let sign =
+        racehud::banner(&mut canvas, &mut hud.clone(), "¡META!", 0.5, AMBER, None).expect("shows");
     assert_eq!(sign.size(), bigtext::size("¡META!", 4, false));
 }
 

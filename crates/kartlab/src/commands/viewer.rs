@@ -7,11 +7,12 @@ use kart_render::camera::CameraKind;
 use kart_render::palette::{KART_RAMPS, Variant};
 use kartlab::paths::Paths;
 use kartlab::play::choices::{existing_run, track};
+use kartlab::play::rival;
 use kartlab::play::runs::checkpoints;
 use kartlab::play::standings::{
     DEFAULT_LAPS, DEFAULT_RIVALS, DIFFICULTIES, MAX_RIVALS, RaceOptions,
 };
-use kartlab::play::versions::{best_generalist_run, latest_run_with_checkpoints};
+use kartlab::play::versions::latest_run_with_checkpoints;
 use kartlab::screens::viewer::{Mode, ViewerOptions, ViewerScreen};
 
 use super::show::{WindowOptions, show};
@@ -109,11 +110,12 @@ pub fn run(options: &Options) -> Result<(), String> {
         ModeName::Progression => Mode::Progression,
         ModeName::Vsai => Mode::Versus,
     });
-    let runs = Paths::discover().runs();
+    let paths = Paths::discover();
+    let runs = paths.runs();
     let run = match &options.run {
         Some(path) => Some(existing_run(path)?),
         // The AI to race against is the best generalist, not the latest.
-        None if mode == Some(Mode::Versus) => best_generalist_run(&runs),
+        None if mode == Some(Mode::Versus) => rival::usual(&paths),
         None => latest_run_with_checkpoints(&runs),
     };
     let run = run.ok_or("No hay ninguna IA entrenada en runs/. Lanza antes kartlab train.")?;
@@ -155,6 +157,8 @@ pub fn run(options: &Options) -> Result<(), String> {
         rays: options.rays,
         brain: options.brain,
         diagnostics: options.diagnostics,
+        // A run asked for by name races on every circuit.
+        pilots: options.run.is_none().then_some(paths),
     })?;
     show(Box::new(screen), &options.window)
 }

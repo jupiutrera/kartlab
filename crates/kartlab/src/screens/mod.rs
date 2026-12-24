@@ -4,6 +4,9 @@
 //! The menu opens the others on top of itself; the command line opens any of them directly.
 
 pub mod drive;
+pub mod learn;
 pub mod live;
+pub mod losses;
 pub mod menu;
+pub mod swarm;
 pub mod viewer;
