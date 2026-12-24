@@ -101,6 +101,8 @@ pub struct DriveOptions {
     pub variant: Variant,
     /// The run of the AI to beat against the clock; `None` is the best one there is.
     pub rival: Option<RunPaths>,
+    /// How many times faster than the clock on the wall everything goes, for a player.
+    pub tempo: f64,
 }
 
 impl DriveOptions {
@@ -116,6 +118,7 @@ impl DriveOptions {
             camera: CameraKind::Chase,
             variant: Variant::Day,
             rival: None,
+            tempo: 1.0,
         }
     }
 }
@@ -193,6 +196,8 @@ pub struct DriveScreen {
     /// The last message and since when; `None` until a frame shows it.
     message: Option<(String, Option<f64>)>,
     stepper: Stepper,
+    /// How long after the last step the frame is (s).
+    ahead: f64,
     /// The loading notice is on screen: the 3D view is built on the next frame.
     loading: bool,
     /// The time since the last frame was spent building, not driving.
@@ -263,6 +268,7 @@ impl DriveScreen {
             wall: sound::Contact::default(),
             message: None,
             stepper: Stepper::default(),
+            ahead: 0.0,
             loading: false,
             built: false,
             help: None,
@@ -548,7 +554,7 @@ impl DriveScreen {
 
     /// The ghost of a lap at the current lap time, if it has not finished long ago.
     fn follow_lap(&self, lap: Option<&Record>, name: &str, ramp: usize, mut ghost: Ghost) -> Ghost {
-        let time = self.racer.lap_time();
+        let time = self.racer.lap_time() + self.ahead;
         let state = lap
             .filter(|lap| time <= lap.lap_time + GHOST_HOLD)
             .map(|lap| {
@@ -833,7 +839,7 @@ impl DriveScreen {
 
     fn draw_3d(&mut self, canvas: &mut Surface, ctx: &Context) {
         let racer = &self.racer;
-        let mut karts = vec![KartVisual {
+        let player = KartVisual {
             kart: racer.kart,
             ramp: self.options.kart_ramp,
             on_grass: racer.on_grass(),
@@ -841,13 +847,19 @@ impl DriveScreen {
             drift: (!self.autopilot_on).then_some(self.drift),
             ground: racer.level_z(),
             ..KartVisual::default()
-        }];
+        };
+        let mut karts = vec![player.ahead(self.ahead)];
         karts.extend(self.ghost.visual.clone());
         karts.extend(self.rival_ghost.visual.clone());
         let Some(mut game) = self.game.take() else {
             return;
         };
-        let pose = game.update(&karts, 0, if self.paused { 0.0 } else { ctx.dt });
+        let dt = if self.paused {
+            0.0
+        } else {
+            self.game_time(ctx)
+        };
+        let pose = game.update(&karts, 0, dt);
         game.show_rays(self.show_rays.then(|| &karts[0]));
         let mut extra = vec![self.track.name.clone()];
         if self.trial.is_some() {
@@ -884,6 +896,15 @@ impl DriveScreen {
         self.game = Some(game);
     }
 
+    /// How long the last frame was in the game, which may go faster than the clock on the wall.
+    fn game_time(&self, ctx: &Context) -> f64 {
+        if ctx.interactive {
+            ctx.dt * self.options.tempo
+        } else {
+            ctx.dt
+        }
+    }
+
     /// North-up camera that eases towards a point ahead of the kart.
     fn follow_kart(&mut self, dt: f64) {
         let kart = &self.racer.kart;
@@ -896,15 +917,18 @@ impl DriveScreen {
     }
 
     fn draw_above(&mut self, canvas: &mut Surface, ctx: &Context) {
-        self.follow_kart(ctx.dt);
+        self.follow_kart(self.game_time(ctx));
         let Some(mut above) = self.above.take() else {
             return;
         };
         let racer = &self.racer;
+        let mut kart = racer.kart;
+        kart.x += kart.vx * self.ahead;
+        kart.y += kart.vy * self.ahead;
         let mut karts = vec![TopKart {
             drift: (!self.autopilot_on).then_some(&self.drift),
             road: racer.level_z(),
-            ..TopKart::new(racer.kart, kart_color(self.options.kart_ramp))
+            ..TopKart::new(kart, kart_color(self.options.kart_ramp))
         }];
         let ghosts = [&self.ghost, &self.rival_ghost];
         karts.extend(
@@ -1183,10 +1207,12 @@ impl Activity for DriveScreen {
         if !self.paused {
             // Without a player a frame is exactly one step.
             let steps = if ctx.interactive {
-                self.stepper.steps(if late { DT } else { ctx.dt })
+                let dt = if late { DT } else { self.game_time(ctx) };
+                self.stepper.steps(dt)
             } else {
                 1
             };
+            self.ahead = self.stepper.left_over();
             for _ in 0..steps {
                 self.physics_step(&ctx.input, &mut ctx.sound);
             }

@@ -59,6 +59,8 @@ cargo run --release -- drive --time-trial --track-file tracks/ejemplo.json
 | F3, F9, F11, F12 | Diagnostics; sound; full screen; screenshot in `capturas/` |
 | H, Esc | Help; back |
 
+In **Opciones**, «Velocidad» sets the pace of everything: Normal, Rápida (the default, 25% faster) or Muy rápida (50% faster). It is the same simulation with more steps per second, so the game's clock speeds up along with the karts, and records and the AI are valid at all three.
+
 ### Time trial and medals
 
 ![The ghost of the AI ahead, in the time trial](docs/img/contrarreloj-ia.png)

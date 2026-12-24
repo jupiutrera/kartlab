@@ -77,6 +77,7 @@ Sin ventana (CI, capturas): `--frames N --screenshot f.png` en cualquier orden c
 - El mundo se dibuja a 320×180 en índices de la paleta Resurrect 64 (`palette.rs`). Nada sale de los 64 colores, salvo los halos aditivos de los fantasmas.
 - Atardecer y noche son reasignaciones de índices; la niebla son tablas índice a índice por nivel que ya incluyen la variante.
 - El suelo (`floor.rs`) usa tablas precalculadas por cámara. Textura y decorado se pintan una vez al cargar el circuito. Las marcas de derrape se estampan en la textura.
+- La vista se abre con la velocidad (`CameraPose::wide`) sin mover el horizonte: así valen el cielo y las tablas del suelo.
 - Los sprites se generan por código al tamaño en que se ven y se guardan. No reescalar pixel art.
 - Toda la interfaz va en la misma cuadrícula de 320×180, con la paleta y la letra de píxel de `font.rs`. Nada de fuentes vectoriales. El lienzo se amplía por un número entero.
 - Cada panel reserva su sitio en el `Hud`, para que los avisos no lo tapen.
@@ -85,7 +86,7 @@ Sin ventana (CI, capturas): `--frames N --screenshot f.png` en cualquier orden c
 
 - Una pantalla es una `Activity`; un modo del visor es una `Scene` (`screens/viewer/`).
 - Lo que tarda se hace después de pintar «Cargando…». Un fallo al abrir algo es un mensaje, nunca un cierre.
-- La física avanza a pasos de 1/60 s; sin ventana, un fotograma es un paso.
+- La física avanza a pasos de 1/60 s; sin ventana, un fotograma es un paso. La opción «Velocidad» solo cambia cuántos pasos hay por segundo de reloj, y lo que se mueve se dibuja adelantado lo que falta para el siguiente (`Stepper::left_over`).
 - Si añades una tecla, anótala en la ayuda de la pantalla y en las tablas de los dos README.
 - El sabotaje a la IA filtra lo que recibe la red en el visor; el entorno no se toca.
 - Textos en español llano, sin nombres internos. Los términos son derrape, turbo y colisiones.

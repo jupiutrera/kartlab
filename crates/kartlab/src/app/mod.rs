@@ -154,6 +154,17 @@ pub struct Stepper {
 }
 
 impl Stepper {
+    /// Time that has gone by since the last step (s). What moves is drawn this far ahead of it:
+    /// the steps and the frames of the screen never go quite at the same rate, and without this
+    /// it would be seen as a jolt.
+    pub fn left_over(&self) -> f64 {
+        if self.pending > 1e-6 {
+            self.pending
+        } else {
+            0.0
+        }
+    }
+
     /// How many steps are due after `dt` more seconds.
     pub fn steps(&mut self, dt: f64) -> usize {
         self.pending = (self.pending + dt).min(MAX_FRAME);

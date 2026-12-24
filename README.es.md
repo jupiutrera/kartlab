@@ -59,6 +59,8 @@ cargo run --release -- drive --time-trial --track-file tracks/ejemplo.json
 | F3, F9, F11, F12 | Diagnóstico; sonido; pantalla completa; captura en `capturas/` |
 | H, Esc | Ayuda; volver |
 
+En **Opciones**, «Velocidad» decide a qué ritmo va todo: Normal, Rápida (la de fábrica, un 25 % más) o Muy rápida (un 50 % más). Son más pasos de la misma simulación por segundo, así que el cronómetro del juego corre igual de deprisa que los karts, y los récords y la IA valen en las tres.
+
 ### Contrarreloj y medallas
 
 ![El fantasma de la IA por delante, en contrarreloj](docs/img/contrarreloj-ia.png)

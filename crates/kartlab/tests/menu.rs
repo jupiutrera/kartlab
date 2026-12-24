@@ -718,6 +718,23 @@ fn options_change_the_window_at_once_and_are_saved() {
     );
 }
 
+/// The game's own clock never changes with the speed: only how many steps there are a second.
+#[test]
+fn the_speed_of_the_game_is_an_option() {
+    let folder = Folder::new("tempo");
+    let mut menu = menu(&folder);
+    open(&mut menu, "opciones");
+    menu.keys(&[Key::Down; 4]);
+    for wanted in ["fastest", "normal", "fast"] {
+        menu.press(Key::Right);
+        let saved = folder.read("settings.json");
+        assert!(
+            saved.contains(&format!(r#""tempo": "{wanted}""#)),
+            "{saved}"
+        );
+    }
+}
+
 #[test]
 fn the_sound_and_its_volume_are_options_and_so_is_f9() {
     let folder = Folder::new("sound");

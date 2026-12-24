@@ -9,6 +9,7 @@ use kartlab::paths::Paths;
 use kartlab::play::choices::{existing_run, track};
 use kartlab::play::rival;
 use kartlab::play::runs::checkpoints;
+use kartlab::play::settings::Settings;
 use kartlab::play::standings::{
     DEFAULT_LAPS, DEFAULT_RIVALS, DIFFICULTIES, MAX_RIVALS, RaceOptions,
 };
@@ -157,6 +158,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         rays: options.rays,
         brain: options.brain,
         diagnostics: options.diagnostics,
+        tempo: Settings::load(&paths.settings()).tempo.factor(),
         // A run asked for by name races on every circuit.
         pilots: options.run.is_none().then_some(paths),
         usual: None,

@@ -16,6 +16,8 @@ Se construyen **después** del port completo (fases 3 y 4 de `docs/plan-rust.md`
 | F6 | Mapa "dónde pierdes" | 150-250 | 3.150 |
 | F7 | Captura con F12 | 30 | 3.180 |
 
+F8 se añadió el 24 de diciembre, a petición del usuario.
+
 ## Hechos comprobados (donde las dos partes no coincidían)
 
 - **Tiempo de aprendizaje:** tiene razón el crítico. El entrenador en Rust hace 1,5M pasos en unos 20 s; "30-60 s de aprendizaje visible" no existe. Por eso F1 no frena el entrenador: dibuja los intentos en cola, a su ritmo.
@@ -247,6 +249,25 @@ Test con dos vueltas sintéticas: el tramo rojo y el peor son los esperados, y l
 ## F7. Captura con F12
 
 **F12** guarda lo que se ve en `capturas/AAAA-MM-DD_HHMMSS.png` (sin pisar ficheros) y avisa `Captura guardada`. Test sin ventana con carpeta temporal.
+
+---
+
+## F8. Que se note la velocidad
+
+**Qué es:** el kart va a unos 90 km/h y no se notaba. No se toca la física: se cambia lo que se ve y a qué ritmo corre el reloj del juego.
+
+- **Cámara de persecución:** con la velocidad se abre el ángulo (hasta un 32 %; con turbo, el doble), se acerca y baja. El horizonte no se mueve de su fila, así que ni el cielo ni la tabla del suelo se recalculan: cada fila lleva un factor.
+- **Suelo:** franjas de 12 m claras y oscuras en el asfalto y en los primeros 10 m de hierba, grano a lo largo de la pista y línea central.
+- **Lo que pasa cerca:** un poste cada 12 m a cada lado, arbustos y un pórtico cada 210 m más o menos, nunca en una curva cerrada ni junto a un cruce o un puente. El de meta es a cuadros.
+- **Aire:** motas fijas en el mundo que se ven como rachas a partir de 47 km/h, más con turbo. Nunca en el centro de la imagen. En modo ligero no hay.
+- **Distancia:** niebla de 220 a 1300 m y dibujado hasta 1500 m, también en el decorado, que ahora se difumina igual que el suelo.
+- **Opción «Velocidad»:** 1, 1,25 (de fábrica) o 1,5 veces más pasos por segundo. Los karts se dibujan adelantados el tiempo que falta para el siguiente paso; sin eso, 75 pasos en 60 fotogramas dan tirones. Sin ventana, un fotograma sigue siendo un paso.
+
+### Aceptación
+- Con el horizonte quieto, un punto del suelo cae en el mismo píxel que el sprite que está encima, con cualquier apertura.
+- Una vuelta entera dibujada pegado a los postes y bajo los pórticos no falla.
+- Media por fotograma en persecución por debajo de 0,5 ms (0,35 ms medidos; antes, 0,26).
+- Récords, modelos y `PHYSICS_VERSION` no cambian.
 
 ---
 
