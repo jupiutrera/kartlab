@@ -82,6 +82,7 @@ Las referencias se comparan píxel a píxel, sin margen, en Windows y en Linux. 
   - `title.png`: las versiones ya no quedan debajo de «Pulsa una tecla», y sobra la línea con el nombre del entrenamiento.
   - `chart.png` y `overlays.png`: «Esperando datos…», los nombres largos y la línea de versiones caben en su sitio.
   - `menu_options.png`: filas de sonido y volumen.
+  - `menu_track.png`: las flechas del circuito de evaluación van a los lados del dibujo; antes tapaban el final del nombre.
   - `menu_train.png` y `menu_job.png`: fila «Aprender un circuito» y barra de desplazamiento. En `menu.json`, el recorrido de `train` baja una fila más para llegar al mismo entrenamiento largo.
   - `drive_help.png`, `drive_above_help.png` y `editor/help.png`: teclas nuevas, y ningún texto cortado.
   - `live_3d.png`, `live_3d_brain.png` y `live_above_brain.png`: ayuda con la H, la gráfica separada del panel, el rayo que más mira la IA, y el cerebro sin el minimapa asomando por debajo.

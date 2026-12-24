@@ -367,8 +367,12 @@ impl TrackPage {
         let card = self.cards.get(self.selected)?;
         let rect = self.rect(self.selected)?;
         card.key.starts_with("eval:").then(|| {
-            let (x, y) = (rect.right() - 20, rect.bottom() - 24);
-            [Rect::new(x, y, 9, 9), Rect::new(x + 10, y, 9, 9)]
+            // On both sides of the drawing.
+            let y = rect.y + 8;
+            [
+                Rect::new(rect.x + 4, y, 9, 9),
+                Rect::new(rect.right() - 13, y, 9, 9),
+            ]
         })
     }
 
