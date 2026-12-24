@@ -21,8 +21,6 @@ use kart_train::config::TrainConfig;
 use kart_train::run::RunPaths;
 use serde::{Deserialize, Serialize};
 
-use super::drivers::format_steps;
-
 /// Speed of the trainer, for the estimate: measured on the target laptop with 4 threads.
 const STEPS_PER_SECOND: f64 = 70_000.0;
 /// Beyond this the menu asks twice.
@@ -37,6 +35,16 @@ pub const JOB_FILE_NAME: &str = "current-training.json";
 /// Format of the job file (1 was the first version of the program, whose trainers hold no
 /// lock and are left alone).
 const JOB_FORMAT: u32 = 2;
+
+/// What a configuration or its run is called, for the player. Theirs keep the name they have.
+pub fn player_name(name: &str) -> &str {
+    match name {
+        "random-tracks" => "Todos los circuitos",
+        "fixed-track" => "Un circuito",
+        "demo-live" => "Demostración",
+        name => name,
+    }
+}
 
 /// How long a training of `total_steps` takes, rounded so as not to promise too much.
 pub fn estimate_text(total_steps: u64) -> String {
@@ -486,19 +494,24 @@ impl TrainingJob {
         UNIX_EPOCH + Duration::from_millis(self.job.started_at)
     }
 
-    /// «Entrenando demo-live, 120k de 400k, 3:12».
+    /// How much of it is done, from 0 to 1.
+    pub fn progress(&mut self) -> f64 {
+        let total = self.job.total_steps.max(1);
+        (self.steps() as f64 / total as f64).min(1.0)
+    }
+
+    /// «Entrenando: Demostración, 30 %, 3:12».
     pub fn status_line(&mut self, now: SystemTime) -> String {
-        let name = self.job.name.clone();
+        let name = player_name(&self.job.name).to_owned();
         if self.stopping() {
-            return format!("Parando {name}…");
+            return format!("Parando: {name}…");
         }
         match self.exit_code() {
-            Some(0) => format!("Entrenamiento {name} terminado"),
+            Some(0) => format!("Entrenamiento terminado: {name}"),
             Some(code) => format!("{name}: error ({code})"),
             None => format!(
-                "Entrenando {name}, {} de {}, {}",
-                format_steps(self.steps()),
-                format_steps(self.job.total_steps),
+                "Entrenando: {name}, {:.0} %, {}",
+                (100.0 * self.progress()).floor(),
                 format_clock(self.elapsed(now))
             ),
         }

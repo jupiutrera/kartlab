@@ -1,5 +1,5 @@
-//! "Entrenar a la IA": have it learn one circuit, or pick a configuration, launch it, watch it
-//! and stop it. Nothing starts without a key press.
+//! "Entrenar a la IA": have it learn one circuit or all of them, watch it and stop it. Nothing
+//! starts without a key press. "Avanzado" has every configuration, with its technical details.
 
 use std::path::Path;
 use std::time::SystemTime;
@@ -29,6 +29,8 @@ const BUTTONS_Y: i32 = HINT_Y - 6 - BUTTON_H - 2;
 const PANEL: Rect = Rect::new(LEFT, BUTTONS_Y - 3 - PANEL_H, WIDTH, PANEL_H);
 /// Lines of the log in the panel.
 const LOG_LINES: usize = 3;
+/// The configuration of the AI of the races, by name: the only one outside "Avanzado".
+const GENERAL: &str = "random-tracks";
 const BUSY: &str = "Ya hay un entrenamiento en marcha";
 const NO_RUNS: &str = "Aún no hay entrenamientos";
 
@@ -104,9 +106,19 @@ pub fn start(hub: &mut Hub, config: &Path) {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Line {
+    /// Learn a circuit.
+    Learn,
+    /// The configuration with this index.
+    Config(usize),
+    Advanced,
+}
+
 pub struct TrainPage {
     configs: Vec<ConfigInfo>,
-    /// The first row is to learn a circuit; the configurations go after it.
+    /// With every configuration, instead of what a player needs.
+    advanced: bool,
     selected: usize,
     /// First row on screen.
     scroll: usize,
@@ -117,6 +129,7 @@ impl TrainPage {
     pub fn new(hub: &Hub) -> Self {
         Self {
             configs: list_configs(&hub.paths.configs()),
+            advanced: false,
             selected: 0,
             scroll: 0,
             opened_at: 0.0,
@@ -129,13 +142,43 @@ impl TrainPage {
         self.count().min(room)
     }
 
-    fn count(&self) -> usize {
-        1 + self.configs.len()
+    fn lines(&self) -> Vec<Line> {
+        let configs = (0..self.configs.len()).map(Line::Config);
+        if self.advanced {
+            return configs.collect();
+        }
+        let general = configs.filter(
+            |line| matches!(line, Line::Config(index) if self.configs[*index].name == GENERAL),
+        );
+        let advanced = (!self.configs.is_empty()).then_some(Line::Advanced);
+        [Line::Learn]
+            .into_iter()
+            .chain(general)
+            .chain(advanced)
+            .collect()
     }
 
-    /// The configuration chosen, unless it is the first row.
+    fn count(&self) -> usize {
+        self.lines().len()
+    }
+
+    fn line(&self) -> Line {
+        self.lines()[self.selected]
+    }
+
+    /// The configuration chosen, if it is one.
     fn config(&self) -> Option<&ConfigInfo> {
-        self.configs.get(self.selected.checked_sub(1)?)
+        match self.line() {
+            Line::Config(index) => Some(&self.configs[index]),
+            Line::Learn | Line::Advanced => None,
+        }
+    }
+
+    fn show_advanced(&mut self, advanced: bool) {
+        self.advanced = advanced;
+        // Back where it was opened from.
+        self.selected = if advanced { 0 } else { self.count() - 1 };
+        self.scroll = 0;
     }
 
     fn rows(&self) -> Vec<Rect> {
@@ -158,7 +201,9 @@ impl TrainPage {
     fn off(&self, button: Button, hub: &mut Hub) -> Option<&'static str> {
         match button {
             Button::Launch => {
-                if hub.training_alive() {
+                if self.line() == Line::Advanced {
+                    None
+                } else if hub.training_alive() {
                     Some(BUSY)
                 } else {
                     let config = self.config();
@@ -177,8 +222,9 @@ impl TrainPage {
         }
     }
 
-    fn press(&self, button: Button, hub: &mut Hub) {
+    fn press(&mut self, button: Button, hub: &mut Hub) {
         match button {
+            Button::Launch if self.line() == Line::Advanced => self.show_advanced(true),
             Button::Launch => self.launch(hub),
             Button::Stop => {
                 if self.off(Button::Stop, hub).is_some() {
@@ -222,7 +268,8 @@ impl TrainPage {
         }
     }
 
-    fn draw_learn(canvas: &mut Surface, rect: Rect, chosen: bool) {
+    /// A row for the player: what it does and, below, what to expect.
+    fn draw_plain(canvas: &mut Surface, rect: Rect, chosen: bool, (name, detail): (&str, &str)) {
         ui::plate(
             canvas,
             rect,
@@ -230,8 +277,7 @@ impl TrainPage {
         );
         let ink = |plain| if chosen { ui::NIGHT } else { plain };
         let (x, y) = (rect.x + 5, rect.y + 3);
-        ui::text(canvas, "Aprender un circuito", x, y, ink(ui::WHITE));
-        let detail = "La IA aprende el que elijas";
+        ui::text(canvas, name, x, y, ink(ui::WHITE));
         ui::text(canvas, detail, x, y + 9, ink(ui::STONE_LIGHT));
     }
 
@@ -269,7 +315,7 @@ impl TrainPage {
         ui::text(canvas, &detail, rect.x + 5, rect.y + 12, small);
     }
 
-    fn draw_panel(canvas: &mut Surface, hub: &mut Hub) {
+    fn draw_panel(&self, canvas: &mut Surface, hub: &mut Hub) {
         let inside = ui::plate(canvas, PANEL, ui::SLATE);
         ui::hline(canvas, PANEL.x + 1, PANEL.y + 1, PANEL.w - 2, ui::YELLOW);
         let status = hub.status_line();
@@ -281,9 +327,16 @@ impl TrainPage {
             let status = ui::ellipsize(&status, inside.w - 16);
             ui::text(canvas, &status, inside.x + 11, y, ui::YELLOW);
         }
-        let Some(job) = &hub.job else {
+        let Some(job) = &mut hub.job else {
             return;
         };
+        if !self.advanced {
+            if !status.is_empty() {
+                let bar = Rect::new(x, inside.y + 18, inside.w - 8, 7);
+                ui::bar(canvas, bar, job.progress(), ui::YELLOW);
+            }
+            return;
+        }
         let log = job.log_tail(12);
         let told: Vec<&String> = log.iter().filter(|line| says_something(line)).collect();
         let last = &told[told.len().saturating_sub(LOG_LINES)..];
@@ -300,7 +353,7 @@ impl Page for TrainPage {
     }
 
     fn mark(&self) -> usize {
-        self.selected
+        self.selected + 100 * usize::from(self.advanced)
     }
 
     fn dim(&self) -> i32 {
@@ -318,6 +371,7 @@ impl Page for TrainPage {
 
     fn key(&mut self, key: Key, hub: &mut Hub) {
         match key {
+            Key::Escape if self.advanced => self.show_advanced(false),
             Key::Escape => hub.nav = Some(Nav::Back),
             // Space does not launch: it is too easy to press.
             Key::Enter => self.press(Button::Launch, hub),
@@ -341,6 +395,9 @@ impl Page for TrainPage {
     fn click(&mut self, pos: (i32, i32), hub: &mut Hub) {
         if let Some(over) = self.row_under(pos) {
             self.selected = over;
+            if self.line() == Line::Advanced {
+                self.show_advanced(true);
+            }
         } else if let Some(index) = (0..BUTTONS.len()).find(|&i| button_rect(i).contains(pos)) {
             self.press(BUTTONS[index].0, hub);
         }
@@ -351,7 +408,12 @@ impl Page for TrainPage {
     }
 
     fn draw(&mut self, canvas: &mut Surface, hub: &mut Hub) {
-        heading(canvas, "ENTRENAR A LA IA", hub.t - self.opened_at);
+        let title = if self.advanced {
+            "AVANZADO"
+        } else {
+            "ENTRENAR A LA IA"
+        };
+        heading(canvas, title, hub.t - self.opened_at);
         if self.configs.is_empty() {
             let y = TOP + ROW;
             ui::icon_outlined(canvas, ui::Icon::Warn, LEFT, y + 1, ui::ORANGE, ui::NIGHT);
@@ -361,20 +423,35 @@ impl Page for TrainPage {
                 .draw(canvas, LEFT + 8, y);
         }
         let rows = self.rows();
+        let lines = self.lines();
         for (n, &rect) in rows.iter().enumerate() {
             let index = self.scroll + n;
             let chosen = index == self.selected;
-            match index.checked_sub(1) {
-                None => Self::draw_learn(canvas, rect, chosen),
-                Some(config) => Self::draw_config(canvas, &self.configs[config], rect, chosen),
-            }
+            let plain = match lines[index] {
+                Line::Learn => (
+                    "Aprender un circuito",
+                    "El que elijas, mientras la miras".to_owned(),
+                ),
+                Line::Config(index) => {
+                    let config = &self.configs[index];
+                    if self.advanced || config.error.is_some() {
+                        Self::draw_config(canvas, config, rect, chosen);
+                        continue;
+                    }
+                    let time = config.estimate();
+                    let detail = format!("Tarda {time}. Es la que corre contra ti");
+                    ("Aprender todos los circuitos", detail)
+                }
+                Line::Advanced => ("Avanzado", "Configuraciones, pasos y registro".to_owned()),
+            };
+            Self::draw_plain(canvas, rect, chosen, (plain.0, &plain.1));
         }
         if self.count() > self.visible() {
             let height = rows.len() as i32 * ROW - 2;
             let shown = (self.scroll, rows.len(), self.count());
             scroll_bar(canvas, (LEFT + WIDTH + 3, TOP, height), shown);
         }
-        Self::draw_panel(canvas, hub);
+        self.draw_panel(canvas, hub);
         let mut why = None;
         for (i, (which, label)) in BUTTONS.into_iter().enumerate() {
             let rect = button_rect(i);
@@ -388,10 +465,10 @@ impl Page for TrainPage {
             Some(why) => reason(canvas, why),
             None => hint(
                 canvas,
-                if self.selected == 0 {
-                    "Intro elegir circuito, V ver, P parar, O carpeta"
-                } else {
-                    "Intro lanzar, V ver, P parar, O carpeta"
+                match self.line() {
+                    Line::Learn => "Intro elegir circuito, V ver, P parar, O carpeta",
+                    Line::Config(_) => "Intro lanzar, V ver, P parar, O carpeta",
+                    Line::Advanced => "Intro abrir, V ver, P parar, O carpeta",
                 },
             ),
         }

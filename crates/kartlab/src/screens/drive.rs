@@ -31,10 +31,12 @@ use crate::app::{Activity, Context, Event, Input, Key, MouseButton, Stepper, Wis
 use crate::panels::choices::{Choice, Choices};
 use crate::panels::overlays::{draw_help, help_plate, toggle_text};
 use crate::panels::racehud::{self, Results};
+use crate::panels::widgets::medal_ink;
 use crate::paths::Paths;
 use crate::play::Banner;
 use crate::play::choices::kart_color;
 use crate::play::duel::{Duel, Verdict};
+use crate::play::keys::Keys;
 use crate::play::pilots;
 use crate::play::rival::{self, LapRecorder, Medal, RivalLaps};
 use crate::play::session::{BANNER_SECONDS, COUNTDOWN_FRAMES, Row, State, TrialSession};
@@ -121,6 +123,8 @@ pub struct DriveOptions {
     pub tempo: f64,
     /// A blow shakes the camera.
     pub shakes: bool,
+    /// What the player drives with, besides the arrows and Space.
+    pub keys: Keys,
     /// The menu opened this, and can open it again on another circuit.
     pub from_menu: bool,
 }
@@ -140,6 +144,7 @@ impl DriveOptions {
             rival: None,
             tempo: 1.0,
             shakes: true,
+            keys: Keys::default(),
             from_menu: false,
         }
     }
@@ -821,7 +826,7 @@ impl DriveScreen {
                 State::Countdown => {
                     self.controls = (0.0, 0.0);
                     // A button held through the countdown starts no drift until it is released.
-                    self.drift.hold = hands::controls(input).drift;
+                    self.drift.hold = hands::controls(input, &self.options.keys).drift;
                     self.drift.reset();
                     return;
                 }
@@ -836,7 +841,7 @@ impl DriveScreen {
             self.autopilot.act(&self.racer)
         } else {
             manual = true;
-            let hands = hands::controls(input);
+            let hands = hands::controls(input, &self.options.keys);
             self.drift.hold = hands.drift;
             (hands.steer, hands.throttle)
         };
@@ -1056,7 +1061,10 @@ impl DriveScreen {
     fn draw_over(&mut self, canvas: &mut Surface) {
         if self.show_help {
             let plate = self.help.take().unwrap_or_else(|| {
-                let mut rows = HELP.to_vec();
+                let keys = &self.options.keys;
+                let (steering, drifting) = (keys.steering(), keys.drifting());
+                let mut rows: Vec<(&str, &str)> = HELP.to_vec();
+                (rows[0].0, rows[1].0) = (&steering, &drifting);
                 rows.retain(|(key, _)| {
                     !(self.at_stake() && NOT_AT_STAKE.contains(key)
                         || self.duel.is_some() && NOT_IN_A_DUEL.contains(key)
@@ -1400,6 +1408,10 @@ impl DriveScreen {
         if now.shake != before.shake {
             self.options.shakes = now.shake;
         }
+        if now.keys != before.keys {
+            self.options.keys = now.keys;
+            self.help = None;
+        }
         if let Some(game) = &mut self.game {
             game.world.set_variant(self.variant);
             game.shakes = self.options.shakes;
@@ -1500,15 +1512,6 @@ impl DriveScreen {
     }
 }
 
-/// The colour of a medal.
-fn medal_ink(medal: Medal) -> u8 {
-    match medal {
-        Medal::Gold => ui::YELLOW,
-        Medal::Silver => ui::WHITE,
-        Medal::Bronze => ui::ORANGE,
-    }
-}
-
 impl Activity for DriveScreen {
     fn opened(&mut self, ctx: &mut Context) {
         self.previous_title = Some(std::mem::replace(&mut ctx.window.title, TITLE.to_owned()));
@@ -1600,6 +1603,33 @@ impl Activity for DriveScreen {
         match &self.game {
             Some(game) if !self.from_above => game.target_fps(),
             _ => 1.0 / DT,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::play::keys::Action;
+    use crate::screens::viewer::help::RACE_ROWS;
+
+    /// A key with a use on a screen where the player drives cannot be one to drive with too.
+    #[test]
+    fn the_keys_in_the_help_cannot_be_chosen_to_drive_with() {
+        let rows = HELP.iter().skip(2).chain(RACE_ROWS.iter().skip(2));
+        for (names, _) in rows {
+            for name in names.split(' ') {
+                // "Esc o P": the keys are in capitals.
+                let mut letters = name.chars();
+                let (Some(letter), None) = (letters.next(), letters.next()) else {
+                    continue;
+                };
+                if !letter.is_lowercase() {
+                    let key = Key::Char(letter.to_ascii_lowercase());
+                    let taken = Keys::default().assign(Action::Brake, key);
+                    assert!(taken.is_err(), "{names}");
+                }
+            }
         }
     }
 }

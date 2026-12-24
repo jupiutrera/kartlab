@@ -1,9 +1,11 @@
 //! What happens in the game, without any drawing: settings, policies at the wheel, race rules
 //! and trainings started from the menu.
 
+pub mod aitimes;
 pub mod choices;
 pub mod drivers;
 pub mod duel;
+pub mod keys;
 pub mod pilots;
 pub mod rival;
 pub mod runs;

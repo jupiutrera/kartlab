@@ -18,7 +18,9 @@ cargo run --release
 
 The first time it takes a minute or two to compile. On Windows you can also open `Jugar.bat`.
 
-The duel, driving and editing tracks work right away. For the other modes with the AI, train it first: in the menu, «Entrenar a la IA» and `random-tracks`. It takes about three minutes.
+The duel, driving and editing tracks work right away. For the other modes with the AI, train it first: in the menu, «La IA» → «Entrenar a la IA» → «Aprender todos los circuitos». It takes about three minutes.
+
+The menu is short. «Jugar» (play) and «La IA» (the AI) open a submenu; «Circuitos» is the track editor. From the second time on, the first line is «Seguir», which starts your last game again with one Enter.
 
 ## Duel: the AI learns while you race
 
@@ -39,10 +41,10 @@ On the same track the generations are always the same, so your mark, how many yo
 
 ## A ten-minute tour
 
-1. **Teach it a track.** «Entrenar a la IA» → «Aprender un circuito». The map shows how far each attempt gets, until it completes the lap, with its drifts in orange. It takes a little over a minute.
-2. **Race against its ghost.** «Contrarreloj» on that same track: its best lap sets the gold medal.
-3. **Mess with its senses.** «Ver a la IA», open the brain panel with B and press 4: it goes blind on the left.
-4. **Let the swarm loose.** «Progresión» and J: 200 karts of four versions leave at once.
+1. **Teach it a track.** «La IA» → «Entrenar a la IA» → «Aprender un circuito». The map shows how far each attempt gets, until it completes the lap, with its drifts in orange. It takes a little over a minute.
+2. **Race against its ghost.** «Jugar» → «Contrarreloj» on that same track: its best lap sets the gold medal.
+3. **Mess with its senses.** «La IA» → «Ver a la IA», open the brain panel with B and press 4: it goes blind on the left.
+4. **Let the swarm loose.** «La IA» → «Progresión» and J: 200 karts of four versions leave at once.
 
 ## Principles
 
@@ -62,8 +64,8 @@ cargo run --release -- drive --time-trial --track-file tracks/ejemplo.json
 
 | Key | Action |
 | --- | --- |
-| Arrows or WASD | Steer, accelerate and brake (reverse when stopped) |
-| Shift or Space | Drift: hold it while steering |
+| Arrows or WASD* | Steer, accelerate and brake (reverse when stopped) |
+| Space or Shift* | Drift: hold it while steering |
 | Esc or P | Pause: go on, restart, options, another circuit or leave |
 | R | Back to the start line |
 | K | Turn the time trial on or off |
@@ -77,11 +79,13 @@ cargo run --release -- drive --time-trial --track-file tracks/ejemplo.json
 | F3, F9, F11, F12 | Diagnostics; sound; full screen; screenshot in `capturas/` |
 | H | Help, which stops the game too |
 
+\* WASD and Shift can be changed in **Opciones** → «Teclas». The arrows and Space always work.
+
 In time trials, duels and races, the keys to try things out (Tab, 1, 2, 3, E and N) do nothing: they are right next to the ones that drive. If the window loses the focus, the game pauses by itself. At the end, the buttons under the results race again, go on to the next circuit or go back to the menu.
 
 ![The pause menu in a race](docs/img/pausa.png)
 
-In **Opciones**, «Velocidad» sets the pace of everything: Normal, Rápida (the default, 25% faster) or Muy rápida (50% faster). It is the same simulation with more steps per second, so the game's clock speeds up along with the karts, and records and the AI are valid at all three. «Vibración de cámara» turns off the shake of a blow.
+The **Opciones** come in sections: game, screen, sound, keys and AI. «Velocidad» sets the pace of everything: Normal, Rápida (the default, 25% faster) or Muy rápida (50% faster). It is the same simulation with more steps per second, so the game's clock speeds up along with the karts, and records and the AI are valid at all three. «Vibración de cámara» turns off the shake of a blow.
 
 ### Time trial and medals
 
@@ -90,6 +94,10 @@ In **Opciones**, «Velocidad» sets the pace of everything: Normal, Rápida (the
 Three laps with a countdown. Your best lap on each track is saved in `records/` and comes back as a blue ghost, with the live gap under the clock. Only whole laps driven by hand count. If the track or the physics of the kart change, the record is ignored with a notice.
 
 If the AI knows the track, its ghost races beside you, lap against lap: on the first one it starts from a standstill, as you do, and on the other two it drives the best laps it can. The fastest sets the **gold**. Silver is within 5% and bronze within 12%. At the end, «Comparar» (or M) opens a map with the stretches where you win and where you lose.
+
+![Choosing a track: your record, the medal and the time of the AI](docs/img/circuitos.png)
+
+When you choose a track you can see what you already have on each one: your record, the medal and whether the AI knows it, with its best lap.
 
 ### Drift and turbo
 

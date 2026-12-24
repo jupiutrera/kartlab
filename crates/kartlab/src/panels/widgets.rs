@@ -1,11 +1,13 @@
 //! Rows, buttons and the keys that move among them, the same in the menus and over a game.
 
 use kart_render::CANVAS_W;
+use kart_render::palette::Ink;
 use kart_render::rect::Rect;
 use kart_render::surface::Surface;
 use kart_render::ui::{self, Text};
 
 use crate::app::Key;
+use crate::play::rival::Medal;
 
 /// Top of the capitals of the line of key hints.
 pub const HINT_Y: i32 = 171;
@@ -80,6 +82,15 @@ pub fn button(canvas: &mut Surface, rect: Rect, label: &str, off: bool, chosen: 
             rect.w - 2,
             ui::YELLOW,
         );
+    }
+}
+
+/// The colour of a medal.
+pub fn medal_ink(medal: Medal) -> Ink {
+    match medal {
+        Medal::Gold => ui::YELLOW,
+        Medal::Silver => ui::WHITE,
+        Medal::Bronze => ui::ORANGE,
     }
 }
 
