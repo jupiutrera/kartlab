@@ -22,6 +22,9 @@ pub const DEFAULT_RIVALS: usize = 2;
 pub const MAX_RIVALS: usize = 3;
 /// The race ends this long after the first AI finishes, if you have not (s).
 pub const RACE_TIMEOUT: f64 = 25.0;
+/// The gaps are measured at marks on the road this far apart (m): they change now and then, not
+/// at every frame.
+const SPLIT_EVERY: f64 = 10.0;
 /// Start grid: metres behind the line of the first row, between rows and off the centre.
 pub const GRID_FIRST: f64 = 4.0;
 pub const GRID_ROW: f64 = 7.0;
@@ -90,6 +93,8 @@ pub struct Entrant {
     pub finish_time: Option<f64>,
     /// Race time at each lap line crossed.
     pub marks: Vec<f64>,
+    /// Race time at each mark of [`SPLIT_EVERY`] metres, from the start line.
+    splits: Vec<f64>,
 }
 
 impl Entrant {
@@ -103,6 +108,7 @@ impl Entrant {
             distance: 0.0,
             finish_time: None,
             marks: Vec::new(),
+            splits: Vec::new(),
         }
     }
 
@@ -117,6 +123,9 @@ impl Entrant {
     /// Take the new race distance at race `time`; returns the laps completed now.
     pub fn update(&mut self, distance: f64, time: f64) -> u32 {
         self.distance = distance;
+        while distance >= self.splits.len() as f64 * SPLIT_EVERY {
+            self.splits.push(time);
+        }
         let mut crossed = 0;
         while self.laps_done() < self.laps
             && distance >= self.length * f64::from(self.laps_done() + 1)
@@ -150,6 +159,13 @@ impl Entrant {
             None => (time - self.marks.last().copied().unwrap_or_default()).max(0.0),
         }
     }
+}
+
+/// Seconds between two of them, measured where the last one passed: `None` until both have
+/// crossed the start line.
+pub fn gap(one: &Entrant, other: &Entrant) -> Option<f64> {
+    let last = one.splits.len().min(other.splits.len()).checked_sub(1)?;
+    Some((one.splits[last] - other.splits[last]).abs())
 }
 
 /// Standings, as indices of `entrants`: those who finished by finish time, then the rest by

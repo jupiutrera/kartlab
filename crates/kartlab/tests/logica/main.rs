@@ -12,6 +12,7 @@ mod settings;
 mod swarm;
 mod training;
 mod versions;
+mod wrongway;
 
 use std::fs;
 use std::path::{Path, PathBuf};

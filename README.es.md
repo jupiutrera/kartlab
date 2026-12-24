@@ -85,13 +85,20 @@ En contrarreloj, duelo y carrera, las teclas de probar cosas (Tab, 1, 2, 3, E y 
 
 ![El menú de pausa en una carrera](docs/img/pausa.png)
 
+**Qué mirar en la pista:**
+
+- Los **paneles con flechas** están por fuera de las curvas que no se pueden tomar a fondo, y apuntan hacia donde giran.
+- En el **mapa**, tú eres la flecha y los demás, los cuadrados.
+- En carrera, la **clasificación** dice a cuántos segundos de ti va cada uno.
+- Si vas al revés más de un segundo, sale «Dirección contraria».
+
 Las **Opciones** van por secciones: juego, pantalla, sonido, teclas e IA. «Velocidad» decide a qué ritmo va todo: Normal, Rápida (la de fábrica, un 25 % más) o Muy rápida (un 50 % más). Son más pasos de la misma simulación por segundo, así que el cronómetro del juego corre igual de deprisa que los karts, y los récords y la IA valen en las tres. «Vibración de cámara» quita la sacudida de los golpes.
 
 ### Contrarreloj y medallas
 
 ![El fantasma de la IA por delante, en contrarreloj](docs/img/contrarreloj-ia.png)
 
-Tres vueltas con cuenta atrás. Tu mejor vuelta en cada circuito se guarda en `records/` y reaparece como un fantasma azul, con la diferencia en vivo bajo el cronómetro. Solo cuentan las vueltas completas y conducidas a mano. Si cambia el circuito o la física del kart, el récord se ignora con un aviso.
+Tres vueltas con cuenta atrás. Tu mejor vuelta en cada circuito se guarda en `records/` y reaparece como un fantasma azul, con la diferencia en vivo bajo el cronómetro, en verde si vas por delante y en naranja si vas por detrás. Solo cuentan las vueltas completas y conducidas a mano. Si cambia el circuito o la física del kart, el récord se ignora con un aviso.
 
 Si la IA sabe el circuito, su fantasma corre a tu lado, vuelta contra vuelta: en la primera sale parada, como tú, y en las otras dos da las mejores que sabe. La más rápida marca el **oro**. La plata está a un 5 % y el bronce a un 12 %. Al acabar, «Comparar» (o la M) abre un mapa con los tramos donde ganas y donde pierdes.
 

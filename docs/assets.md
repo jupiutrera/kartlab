@@ -21,7 +21,7 @@ La versión en Python usaba además IBM Plex Mono, IBM Plex Sans y Silkscreen, l
 Todo lo demás se dibuja o se sintetiza por código, sin recursos externos:
 
 - **Letra de la interfaz**: mapa de bits original de 5×7 con tildes (`crates/kart-render/src/font.rs`). Los números grandes y los rótulos salen de ella (`bigtext.rs`), también «KART LAB» en la pantalla de título.
-- **Mundo**: suelo, cielo, karts, árboles, arbustos, postes, pórticos, gradas, banderas, conos, puente, sombras, chispas y rachas de aire (`crates/kart-render/src/`).
+- **Mundo**: suelo, cielo, karts, árboles, arbustos, postes, paneles con flechas, pórticos, gradas, banderas, conos, puente, sombras, chispas y rachas de aire (`crates/kart-render/src/`).
 - **Interfaz**: placas, iconos, HUD, paneles y mapas (`crates/kart-render/src/ui.rs` y `hud.rs`, `crates/kartlab/src/panels/`).
 - **Circuitos de exhibición** (Puerto, Cañón y Meseta): trazados diseñados para este proyecto (`crates/kart-core/src/tracksets.rs`).
 - **Circuitos en fichero** (`tracks/ejemplo.json`, «Bahía del Faro»; `tracks/ocho.json` y `tracks/ocho_puente.json`, «Lazo del Molino»): diseños originales. No copian ningún circuito de otros juegos.

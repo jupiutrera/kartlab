@@ -260,10 +260,13 @@ pub enum PropKind {
     /// A marker post on the edge of the road.
     Post,
     Bush,
+    /// A panel beside a corner that says which way it goes.
+    ArrowLeft,
+    ArrowRight,
 }
 
 impl PropKind {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Pine,
         Self::Tree,
         Self::Cone,
@@ -272,6 +275,8 @@ impl PropKind {
         Self::Banner,
         Self::Post,
         Self::Bush,
+        Self::ArrowLeft,
+        Self::ArrowRight,
     ];
 
     /// How tall it is (m).
@@ -285,6 +290,7 @@ impl PropKind {
             Self::Banner => 4.0,
             Self::Post => 1.1,
             Self::Bush => 1.3,
+            Self::ArrowLeft | Self::ArrowRight => 2.7,
         }
     }
 
@@ -299,6 +305,7 @@ impl PropKind {
             Self::Banner => 0.4,
             Self::Post => 0.2,
             Self::Bush => 1.5,
+            Self::ArrowLeft | Self::ArrowRight => 0.85,
         };
         let w = ((h as f64 * aspect).round_ties_even() as usize).max(1);
         let mut image = Inks::new(w, h);
@@ -330,6 +337,8 @@ impl PropKind {
                     Self::Banner => banner(cell, u, v, seed),
                     Self::Post => post(cell, v),
                     Self::Bush => bush(cell, u, v, dither, &puffs),
+                    Self::ArrowLeft => arrow(cell, u, v),
+                    Self::ArrowRight => arrow(cell, 1.0 - u, v),
                 }
             }
         }
@@ -490,6 +499,25 @@ fn bush(cell: &mut Ink, u: f64, v: f64, dither: f64, puffs: &[(f64, f64, f64); 5
     }
 }
 
+/// A yellow chevron that points left, on a dark board with two legs.
+fn arrow(cell: &mut Ink, u: f64, v: f64) {
+    const BOARD: f64 = 0.76;
+    if v > BOARD {
+        if (u - 0.5).abs() > 0.2 && (u - 0.5).abs() < 0.34 {
+            *cell = ink::STONE_LIGHT;
+        }
+        return;
+    }
+    // From the middle of the board (0) to its top and bottom (1).
+    let away = (2.0 * v / BOARD - 1.0).abs();
+    let tip = u - 0.16 - 0.36 * away;
+    *cell = if away < 0.9 && (0.0..0.34).contains(&tip) {
+        ink::YELLOW
+    } else {
+        ink::BLACK
+    };
+}
+
 /// A picture and the pixel of it that stands on the point of the world.
 #[derive(Clone, Debug)]
 pub struct Sprite {
@@ -589,14 +617,20 @@ impl SpriteBank {
         let bucket = ((height_px.clamp(2.0, 160.0) / 2.0).ln() / PROP_RATIO.ln()).round_ties_even();
         let fog = fog.min(FOG_LEVELS - 1);
         let key = (kind, seed % 4, bucket as i32, fog);
-        let table = palette().fog_table(self.variant);
-        let remap = &table.as_chunks::<COLOURS>().0[fog];
+        let variant = self.variant;
         cached(&mut self.props, key, || {
+            let through = |variant| palette().fog_table(variant).as_chunks::<COLOURS>().0[fog];
+            let mut remap = through(variant);
+            if matches!(kind, PropKind::ArrowLeft | PropKind::ArrowRight) {
+                // The paint of the road signs shines: they are needed most at night.
+                let yellow = usize::from(ink::YELLOW);
+                remap[yellow] = through(Variant::Day)[yellow];
+            }
             let h = (2.0 * PROP_RATIO.powf(bucket)).round_ties_even() as usize;
             let image = kind.draw(h, key.1);
             Sprite {
                 anchor: (image.width as f64 / 2.0, image.height as f64 - 1.0),
-                image: image.surface(remap),
+                image: image.surface(&remap),
             }
         })
     }

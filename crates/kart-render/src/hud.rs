@@ -1,9 +1,11 @@
 //! The driving HUD: laps, times, speed, minimap, model and time-trial panels, and notices.
 //!
-//! Layout on the canvas: lap panel top left, model panel top right, speed bottom right, minimap
-//! bottom left. Every panel of a frame (these and the ones of the screens) registers its
+//! Layout on the canvas: lap or time-trial panel top left, model panel top right, speed bottom
+//! right, minimap bottom left. Every panel of a frame (these and the ones of the screens) registers its
 //! rectangle with [`Hud::reserve`]; the notices and the cards are placed afterwards where no
 //! panel is ([`Hud::free_rect`]), so a passing message never covers a fixed one.
+
+use std::f64::consts::FRAC_PI_4;
 
 use kart_core::track::Track;
 
@@ -19,7 +21,16 @@ use crate::{CANVAS_H, CANVAS_W};
 
 const MARGIN: i32 = 3;
 /// Longest side of the minimap, in canvas pixels.
-const MINIMAP: f64 = 40.0;
+const MINIMAP: f64 = 56.0;
+/// The kart one follows on the minimap, going up and going up and right.
+const ARROWS: [[&str; 7]; 2] = [
+    [
+        "...#...", "...#...", "..###..", "..###..", ".#####.", ".##.##.", "#.....#",
+    ],
+    [
+        "....###", "..#####", "#######", "....##.", "....##.", "....#..", "....#..",
+    ],
+];
 pub const NOTICE_SECONDS: f64 = 3.0;
 /// Widest the model panel gets.
 const SIDE_PANEL_W: i32 = 150;
@@ -27,16 +38,16 @@ const SIDE_PANEL_W: i32 = 150;
 /// Time-trial figures for the HUD.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TrialHud {
+    /// How many laps it lasts, if it ends.
+    pub laps: Option<i64>,
     pub record: Option<f64>,
-    /// The last lap.
-    pub last: Option<f64>,
     /// Gap to the record (s); negative is ahead of it.
     pub delta: Option<f64>,
     /// What to go for next.
     pub goal: Option<Goal>,
 }
 
-/// A line under the times of the time trial.
+/// The last line of the time trial.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Goal {
     pub name: &'static str,
@@ -62,10 +73,13 @@ pub struct HudInfo {
     /// More lines for the model panel.
     pub extra: Vec<String>,
     pub trial: Option<TrialHud>,
-    /// `false`: a race HUD shows the laps and times instead.
+    /// `false`: a race HUD shows the laps and times instead. With `trial` it is the panel of
+    /// the time trial.
     pub lap_panel: bool,
     /// `false` hides the model panel.
     pub label_panel: bool,
+    /// How much of the model panel is in: it leaves and comes back sideways (0 to 1).
+    pub label_in: f64,
     /// `false`: something else is in the corner of the minimap.
     pub minimap: bool,
     pub camera: CameraKind,
@@ -86,6 +100,7 @@ impl Default for HudInfo {
             trial: None,
             lap_panel: true,
             label_panel: true,
+            label_in: 1.0,
             minimap: true,
             camera: CameraKind::Chase,
             variant: Variant::Day,
@@ -148,6 +163,22 @@ pub fn format_delta(delta: f64) -> String {
     ui::comma(&format!("{sign}{size}"))
 }
 
+/// Paint one of the [`ARROWS`] around a point, turned the way of `heading`, with a dark edge.
+fn draw_arrow(canvas: &mut Surface, (x, y): (i32, i32), heading: f64, ink: Ink) {
+    let eighth = draw::nearest(heading / FRAC_PI_4).rem_euclid(8);
+    let grid = &ARROWS[(eighth % 2) as usize];
+    // The pictures point north and northeast; the rest are quarter turns to the left.
+    let quarters = (eighth - 2 + eighth % 2).div_euclid(2).rem_euclid(4);
+    for (side, ink) in [(3, ui::NIGHT), (1, ink)] {
+        for (row, line) in (-3..).zip(grid) {
+            for (column, _) in (-3..).zip(line.bytes()).filter(|&(_, cell)| cell == b'#') {
+                let (dx, dy) = (0..quarters).fold((column, row), |(dx, dy), _| (dy, -dx));
+                canvas.fill_rect(Rect::centered((x + dx, y + dy), side, side), rgb(ink));
+            }
+        }
+    }
+}
+
 /// The track as a 1 px line in a plate, painted once.
 #[derive(Clone)]
 struct Minimap {
@@ -158,7 +189,7 @@ struct Minimap {
 }
 
 impl Minimap {
-    const PAD: i32 = 4;
+    const PAD: i32 = 6;
 
     fn new(track: &Track) -> Self {
         let (mut low, mut high) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
@@ -281,12 +312,10 @@ impl Hud {
         // The panels slide in when the view opens.
         let away = ((1.0 - ease_out(now / 0.7)) * 90.0).round_ties_even() as i32;
         let (left, right, top) = (MARGIN - away, CANVAS_W - MARGIN + away, MARGIN);
-        let (mut trial_top, mut trial_width) = (top, 0);
-        if info.lap_panel {
-            (trial_top, trial_width) = self.lap_panel(canvas, info, left, top);
-        }
-        if let Some(trial) = &info.trial {
-            self.trial_panel(canvas, trial, left, trial_top, trial_width);
+        match &info.trial {
+            _ if !info.lap_panel => {}
+            Some(trial) => self.trial_panel(canvas, info, trial, left, top),
+            None => self.lap_panel(canvas, info, left, top),
         }
         if info.label_panel {
             let top = if info.lap_panel { top } else { 27 };
@@ -322,8 +351,7 @@ impl Hud {
             .draw(canvas, right - 4, y + 10);
     }
 
-    /// Returns the row under it and its width, for the time-trial panel.
-    fn lap_panel(&mut self, canvas: &mut Surface, info: &HudInfo, x: i32, y: i32) -> (i32, i32) {
+    fn lap_panel(&mut self, canvas: &mut Surface, info: &HudInfo, x: i32, y: i32) {
         let w = measure_at("0:00,00", 2, true).max(ui::measure("MEJOR 0:00,00")) + 8;
         let h = 42;
         self.panel(canvas, Rect::new(x, y, w, h));
@@ -341,71 +369,81 @@ impl Hud {
             .draw(canvas, x + 4, y + 14);
         let best = format!("MEJOR {}", ui::fmt_clock(info.best_lap));
         ui::text(canvas, &best, x + 4, y + 31, ui::STONE_LIGHT);
-        (y + h + 2, w)
     }
 
-    /// Gap to the record (green ahead, orange behind, with its sign), the record and the last lap.
-    fn trial_panel(&mut self, canvas: &mut Surface, trial: &TrialHud, x: i32, y: i32, width: i32) {
-        let (gap, ink, scale) = match trial.delta {
-            None => {
-                let text = if trial.record.is_none() {
-                    "SIN RÉCORD"
-                } else {
-                    "…"
-                };
-                (text.to_owned(), ui::STONE_LIGHT, 1)
-            }
-            Some(delta) => {
-                let ink = if delta.abs() < 0.005 {
-                    ui::WHITE
-                } else if delta < -0.005 {
-                    ui::GREEN
-                } else {
-                    ui::ORANGE
-                };
-                (format_delta(delta), ink, 2)
-            }
-        };
-        // A fixed width: the digits are tabular and the widest time is the template, so the panel
-        // never grows with the times and never reaches the lap bar of the race HUD.
-        let template = ["RÉCORD 0:00,00", "ÚLTIMA 0:00,00"]
-            .map(|line| measure_at(line, 1, true))
-            .into_iter()
-            .max()
-            .unwrap_or(0);
-        let w = width
-            .max(measure_at(&gap, scale, true) + 8)
-            .max(template + 8);
-        let goal = trial.goal.map(|goal| {
-            let line = match goal.time {
-                Some(time) => format!("{} {}", goal.name, ui::fmt_clock(Some(time))),
-                None => goal.name.to_owned(),
-            };
-            (line, goal.ink)
-        });
-        let w = goal
-            .as_ref()
-            .map_or(w, |(line, _)| w.max(measure_at(line, 1, true) + 8));
-        let gap_h = 7 * scale;
-        let rows = 2 + i32::from(goal.is_some());
-        self.panel(canvas, Rect::new(x, y, w, 4 + gap_h + 3 + rows * 9 + 1));
-        let text = Text::new(&gap).ink(ink).scale(scale);
-        let text = if scale > 1 { text.tabular() } else { text };
-        text.draw(canvas, x + 4, y + 4);
-        let top = y + 4 + gap_h + 3;
-        let lines = [
-            ("RÉCORD", trial.record, ui::YELLOW),
-            ("ÚLTIMA", trial.last, ui::STONE_LIGHT),
-        ];
-        for ((name, time, ink), row) in lines.into_iter().zip(0..) {
-            Text::new(&format!("{name} {}", ui::fmt_clock(time)))
-                .ink(ink)
-                .tabular()
-                .draw(canvas, x + 4, top + 9 * row);
+    /// Everything of a time trial in one place. What one looks at while driving is big: the time
+    /// of this lap and its gap to the record (green ahead, orange behind, with its sign). What
+    /// one goes for is small: the record and the next medal.
+    fn trial_panel(
+        &mut self,
+        canvas: &mut Surface,
+        info: &HudInfo,
+        trial: &TrialHud,
+        x: i32,
+        y: i32,
+    ) {
+        let mut lines: Vec<(String, Ink)> = vec![match trial.record {
+            Some(record) => (
+                format!("RÉCORD {}", ui::fmt_clock(Some(record))),
+                ui::STONE_LIGHT,
+            ),
+            None => ("SIN RÉCORD".to_owned(), ui::STONE_LIGHT),
+        }];
+        if let Some(goal) = trial.goal {
+            let line = goal.time.map_or_else(
+                || goal.name.to_owned(),
+                |time| format!("{} {}", goal.name, ui::fmt_clock(Some(time))),
+            );
+            lines.push((line, goal.ink));
         }
-        if let Some((line, ink)) = &goal {
-            let text = Text::new(line).ink(*ink).tabular();
-            text.draw(canvas, x + 4, top + 18);
+        // A fixed width: the digits are tabular and the widest time is the template, so the panel
+        // never grows with the times.
+        let w = lines
+            .iter()
+            .map(|(line, _)| measure_at(line, 1, true))
+            .fold(measure_at("0:00,00", 2, true), i32::max)
+            .max(measure_at("RÉCORD 0:00,00", 1, true))
+            + 8;
+        // Without a record there is no gap, and no gap for it either.
+        let gap_h = if trial.record.is_some() { 17 } else { 0 };
+        let h = 31 + gap_h + 9 * lines.len() as i32;
+        self.panel(canvas, Rect::new(x, y, w, h));
+        let lap = info.laps + 1;
+        let lap = trial.laps.map_or_else(
+            || format!("VUELTA {lap}"),
+            |laps| format!("VUELTA {}/{laps}", lap.min(laps)),
+        );
+        ui::text(canvas, &lap, x + 4, y + 4, ui::YELLOW);
+        Text::new(&ui::fmt_clock(Some(info.lap_time)))
+            .ink(ui::WHITE)
+            .scale(2)
+            .tabular()
+            .draw(canvas, x + 4, y + 14);
+        if trial.record.is_some() {
+            let (gap, ink) = trial.delta.map_or_else(
+                || ("-,--".to_owned(), ui::STONE_LIGHT),
+                |delta| {
+                    let ink = if delta.abs() < 0.005 {
+                        ui::WHITE
+                    } else if delta < 0.0 {
+                        ui::GREEN
+                    } else {
+                        ui::ORANGE
+                    };
+                    (format_delta(delta), ink)
+                },
+            );
+            Text::new(&gap)
+                .ink(ink)
+                .scale(2)
+                .tabular()
+                .draw(canvas, x + 4, y + 31);
+        }
+        for ((line, ink), row) in lines.iter().zip(0..) {
+            Text::new(line)
+                .ink(*ink)
+                .tabular()
+                .draw(canvas, x + 4, y + 31 + gap_h + 9 * row);
         }
     }
 
@@ -422,7 +460,8 @@ impl Hud {
             .fold(ui::measure(&head) + 11, i32::max)
             + 8;
         let h = 4 + 9 * (1 + lines.len() as i32) + 1;
-        let x = right - w;
+        let out = (1.0 - info.label_in) * f64::from(w + MARGIN);
+        let x = right - w + out.round_ties_even() as i32;
         self.panel(canvas, Rect::new(x, top, w, h));
         ui::icon_outlined(
             canvas,
@@ -442,16 +481,21 @@ impl Hud {
         canvas.blit(&self.minimap.picture, at.0, at.1);
         let (w, h) = self.minimap.picture.size();
         self.reserve(Rect::new(at.0, at.1, w, h));
-        for (k, visual) in karts.iter().enumerate() {
+        let place = |visual: &KartVisual| {
             let (x, y) = self.minimap.to_pixel(visual.kart.x, visual.kart.y);
-            let centre = (at.0 + x, at.1 + y);
-            let side = if k == 0 { 5 } else { 3 };
-            canvas.fill_rect(Rect::centered(centre, side + 2, side + 2), rgb(ui::NIGHT));
-            canvas.fill_rect(
-                Rect::centered(centre, side, side),
-                rgb(kart_ink(visual.ramp)),
-            );
+            (at.0 + x, at.1 + y)
+        };
+        let Some((mine, others)) = karts.split_first() else {
+            return;
+        };
+        for visual in others {
+            let centre = place(visual);
+            canvas.fill_rect(Rect::centered(centre, 5, 5), rgb(ui::NIGHT));
+            canvas.fill_rect(Rect::centered(centre, 3, 3), rgb(kart_ink(visual.ramp)));
         }
+        // On top of the others, and the only one that points somewhere.
+        let ink = kart_ink(mine.ramp);
+        draw_arrow(canvas, place(mine), mine.kart.heading, ink);
     }
 
     /// The notice: a plate that steps in from the nearest edge, stays and steps out. It goes where

@@ -10,8 +10,8 @@ use kartlab::play::Banner;
 use kartlab::play::drivers::Version;
 use kartlab::play::session::COUNTDOWN_FRAMES;
 use kartlab::play::standings::{
-    Controls, DIFFICULTIES, Entrant, HumanRace, RaceOptions, classify, difficulty_of, grid_slot,
-    place_of, result_lines,
+    Controls, DIFFICULTIES, Entrant, HumanRace, RaceOptions, classify, difficulty_of, gap,
+    grid_slot, place_of, result_lines,
 };
 
 use super::{golden, harbor};
@@ -235,6 +235,33 @@ fn karts_bump_only_with_collisions_on_and_after_the_start() {
         race.step(Controls::default());
         let pushed = (race.human.kart.vx, race.human.kart.vy) != (0.0, 0.0);
         assert_eq!(pushed, collisions, "collisions {collisions}");
+    }
+}
+
+/// One passes everywhere 1.5 s after the other, at half the speed or not.
+#[test]
+fn the_gap_is_the_time_between_two_karts_at_the_same_place() {
+    let new = || Entrant::new("IA", 0, false, 1000.0, 2);
+    let (mut first, mut second) = (new(), new());
+    let place = |time: f64| {
+        if time < 20.0 {
+            10.0 * time
+        } else {
+            20.0 * time - 200.0
+        }
+    };
+    for step in 0..3000 {
+        let time = f64::from(step) / 60.0;
+        first.update(place(time) - 4.0, time);
+        second.update(place(time - 1.5) - 4.0, time);
+        let (gap, back) = (gap(&first, &second), gap(&second, &first));
+        assert_eq!(gap, back);
+        // Nothing to say until both have crossed the line.
+        assert_eq!(gap.is_some(), second.distance >= 0.0, "{time}");
+        assert!(
+            gap.is_none_or(|gap| (gap - 1.5).abs() < 0.02),
+            "{time}: {gap:?}"
+        );
     }
 }
 

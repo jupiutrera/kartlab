@@ -176,7 +176,10 @@ pub fn standings(
 ) {
     let widest = |text: fn(&Standing) -> i32| rows.iter().map(text).max().unwrap_or(0);
     let label_w = widest(|row| ui::measure(row.label)).min(STANDING_NAME);
-    let note_w = widest(|row| ui::measure(row.note));
+    // With seconds, the panel is as wide with "0,4 s" as with "12,3 s".
+    let seconds = rows.iter().any(|row| row.note.ends_with(" s"));
+    let least = if seconds { ui::measure("88,8 s") } else { 0 };
+    let note_w = widest(|row| ui::measure(row.note)).max(least);
     let w = 4 + 7 + 9 + label_w + 10 + note_w + 4;
     let h = 9 * rows.len() as i32 + 5;
     ui::plate(canvas, hud.reserve(Rect::new(at.0, at.1, w, h)), ui::SLATE);

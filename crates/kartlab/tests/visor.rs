@@ -1,5 +1,8 @@
 //! The exhibition viewer, driven without a window: one frame is one physics step.
 
+#[path = "../../kart-render/tests/common/mod.rs"]
+mod common;
+
 use std::cell::{Ref, RefCell, RefMut};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -169,6 +172,14 @@ impl Viewer {
     fn race<T>(&self, change: impl FnOnce(&mut HumanRace) -> T) -> T {
         match self.get_mut().show_mut() {
             Show::Versus(scene) => change(scene.race.as_mut().expect("a race")),
+            _ => panic!("not racing"),
+        }
+    }
+
+    /// The player is told to be going the wrong way round.
+    fn wrong_way(&self) -> bool {
+        match self.get().show() {
+            Show::Versus(scene) => scene.wrong_way.age().is_some(),
             _ => panic!("not racing"),
         }
     }
@@ -822,6 +833,40 @@ fn the_mode_panel_shows_for_the_countdown_and_the_help_but_not_under_the_pause()
     assert!(!panel(&viewer));
     viewer.press(Key::Char('p'));
     assert!(!panel(&viewer));
+}
+
+/// How far the others are, where they are and where the player is.
+#[test]
+fn the_panels_of_a_race_look_as_recorded() {
+    let run = run("vspicture");
+    let mut night = options(&run, Some(Mode::Versus));
+    night.variant = Variant::Night;
+    for (name, options, frames) in [
+        ("vsai_race.png", options(&run, Some(Mode::Versus)), 700),
+        ("vsai_race_night.png", night, 480),
+    ] {
+        let mut viewer = Viewer::open(options);
+        viewer.frames(1);
+        viewer.race(|race| race.autopilot_on = true);
+        viewer.frames(frames);
+        common::assert_picture(&viewer.stage.canvas, name, 0);
+    }
+}
+
+#[test]
+fn going_the_wrong_way_is_said_in_a_race_too() {
+    let run = run("vswrongway");
+    let mut viewer = Viewer::open(options(&run, Some(Mode::Versus)));
+    viewer.frames(200);
+    viewer.race(|race| race.human.kart.heading += std::f64::consts::PI);
+    viewer.hold(Key::Up);
+    viewer.frames(60);
+    assert!(!viewer.wrong_way());
+    viewer.frames(60);
+    assert!(viewer.wrong_way());
+    viewer.race(|race| race.human.kart.heading += std::f64::consts::PI);
+    viewer.frames(1);
+    assert!(!viewer.wrong_way());
 }
 
 #[test]
