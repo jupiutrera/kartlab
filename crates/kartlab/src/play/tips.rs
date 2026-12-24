@@ -34,10 +34,11 @@ pub enum Tip {
     Throttle,
     Drift,
     Turbo,
+    Launch,
 }
 
 impl Tip {
-    pub const ALL: [Self; 3] = [Self::Throttle, Self::Drift, Self::Turbo];
+    pub const ALL: [Self; 4] = [Self::Throttle, Self::Drift, Self::Turbo, Self::Launch];
 
     /// Its name in the settings file.
     fn key(self) -> &'static str {
@@ -45,6 +46,7 @@ impl Tip {
             Self::Throttle => "throttle",
             Self::Drift => "drift",
             Self::Turbo => "turbo",
+            Self::Launch => "launch",
         }
     }
 
@@ -72,6 +74,7 @@ impl Tip {
                 ("magenta".to_owned(), LEVEL_INKS[LEVELS - 1][0]),
                 say(": más turbo"),
             ],
+            Self::Launch => vec![say("Acelera "), fixed("justo antes"), say(" del ¡YA!")],
         }
     }
 }
@@ -132,10 +135,10 @@ impl Tips {
         (self.shown, self.still) = (None, 0.0);
     }
 
-    /// One step of the countdown: the moment to say how to go.
+    /// One step of the countdown: the moment to say how to go and, to who knows, when.
     pub fn wait_for_the_start(&mut self) {
         self.still = STILL;
-        self.choose(|tip| tip == Tip::Throttle);
+        self.choose(|tip| matches!(tip, Tip::Throttle | Tip::Launch));
     }
 
     /// One step of the player at the wheel, with the drift `before` it and `after` it.
@@ -155,8 +158,13 @@ impl Tips {
         if after.charge() > 0.0 {
             self.learn(Tip::Drift);
         }
-        if after.push_id != before.push_id && level_of(before.charge()) >= WON {
-            self.learn(Tip::Turbo);
+        if after.push_id != before.push_id {
+            // The only turbo without a drift is the one of the start.
+            match level_of(before.charge()) {
+                0 => self.learn(Tip::Launch),
+                WON.. => self.learn(Tip::Turbo),
+                _ => {}
+            }
         }
         if racer.speed().abs() < STOPPED && throttle <= 0.0 {
             self.still += DT;
@@ -168,6 +176,7 @@ impl Tips {
             Tip::Throttle => still,
             Tip::Drift => !after.active && corner_ahead(racer, after),
             Tip::Turbo => after.charge() > 0.0,
+            Tip::Launch => false,
         });
     }
 

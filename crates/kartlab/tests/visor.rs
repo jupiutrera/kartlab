@@ -871,6 +871,29 @@ fn going_the_wrong_way_is_said_in_a_race_too() {
     assert!(!viewer.wrong_way());
 }
 
+/// Only the player steps on it by hand: the autopilot leaves when it is told to.
+#[test]
+fn a_race_starts_with_a_turbo_too() {
+    let run = run("vslaunch");
+    let mut viewer = Viewer::open(options(&run, Some(Mode::Versus)));
+    viewer.frames(170);
+    viewer.stage.ctx.sound.heard.clear();
+    viewer.hold(Key::Up);
+    viewer.frames(4);
+    assert_eq!(viewer.stage.ctx.sound.heard, [Cue::Charge(3)]);
+    let sparks = viewer.get().karts()[0].drift.unwrap();
+    assert!(sparks.active && !viewer.race(|race| race.drift.active));
+    viewer.frames(10);
+    assert!(viewer.race(|race| race.drift.pushing()));
+    let mut viewer = Viewer::open(options(&run, Some(Mode::Versus)));
+    viewer.frames(1);
+    viewer.race(|race| race.autopilot_on = true);
+    viewer.frames(170);
+    viewer.hold(Key::Up);
+    viewer.frames(20);
+    assert_eq!(viewer.race(|race| race.drift.push_id), 0);
+}
+
 /// The race says it too, and writes down what the player has done.
 #[test]
 fn a_beginner_is_told_how_to_go_during_the_countdown() {

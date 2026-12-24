@@ -12,7 +12,7 @@ pub use synth::{Cue, Ride};
 
 use kart_core::drift::DriftState;
 use kart_core::race::Racer;
-use kart_render::sparks::level_of;
+use kart_render::sparks::{level_of, push_charge};
 
 /// The highest volume the player can choose.
 pub const MAX_VOLUME: u8 = 10;
@@ -128,7 +128,7 @@ impl Contact {
 pub fn sweep_cue(before: &DriftState, after: &DriftState) -> Option<Cue> {
     let (was, is) = (level_of(before.charge()), level_of(after.charge()));
     if after.push_id != before.push_id {
-        Some(Cue::Boost(before.charge() as f32))
+        Some(Cue::Boost(push_charge(after) as f32))
     } else if is > was {
         Some(Cue::Charge(is))
     } else {

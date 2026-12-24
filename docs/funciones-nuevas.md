@@ -378,7 +378,8 @@ Los momentos en que cambia el color y la fuerza de la sacudida solo se pueden ju
   - «Acelera con W o ↑», en la cuenta atrás o tras 1,5 s parado.
   - «Mantén Mayús o Espacio y gira», dos segundos antes de una curva con paneles.
   - «Suelta en magenta: más turbo», mientras derrapas.
-- **Hasta que lo haces:** acelerar, derrapar 0,2 s y soltar con chispas amarillas o magenta. Queda en `settings.json` (`tips_done`), así que no vuelve a salir en otra partida. Quien ya sabe jugar no ve ninguno.
+  - «Acelera justo antes del ¡YA!», en la cuenta atrás de quien ya sabe acelerar (F15).
+- **Hasta que lo haces:** acelerar, derrapar 0,2 s, soltar con chispas amarillas o magenta y salir con turbo. Queda en `settings.json` (`tips_done`), así que no vuelve a salir en otra partida. Quien ya sabe jugar no ve ninguno.
 - **Sin insistir:** cada uno está al menos 3 s, para poder leerlo, y sale cuatro veces por partida como mucho. Con el piloto automático, en los resultados y con «Dirección contraria» no hay.
 - Llevan las teclas elegidas por el jugador. En Opciones → Juego, «Consejos» los quita o los vuelve a sacar.
 
@@ -386,6 +387,26 @@ Los momentos en que cambia el color y la fuerza de la sacudida solo se pueden ju
 - Con una carpeta sin `runs/`, «Carrera contra la IA», «Ver a la IA» y «Progresión» se abren sin mensajes.
 - La IA de serie se carga entera, tiene las versiones de la progresión y da tres vueltas limpias en Puerto, Cañón y un circuito de evaluación.
 - Un piloto que nunca derrapa ve el consejo del derrape cuatro veces en tres vueltas, nunca menos de 3 s.
+
+---
+
+## F15. El turbo de salida
+
+**Qué es:** acelerar justo antes del «¡YA!» da un empujón. Vale en contrarreloj, duelo y carrera, solo para el jugador.
+
+- **Cuánto** (`play/launch.rs`): magenta si pisas en los últimos 0,2 s, amarillo en los últimos 0,45 y cian en los últimos 0,8. Antes, o después del «¡YA!», nada. Se puede soltar y volver a pisar.
+- **Se ve al pisar,** no al salir: las ruedas toman el color, se abre el anillo del derrape y suena el tic de ese nivel. Al salir, el estallido, la llama y los km/h de siempre.
+- **Qué da:** es el empujón de un derrape con esa carga (`DriftState::launch`). Con el piloto automático, 0,3, 0,5 y 0,7 s en la primera vuelta.
+- **Los récords siguen valiendo:** el paso de física es el mismo y no ha hecho falta subir `PHYSICS_VERSION`. La primera vuelta, aun con el mejor turbo, es 0,4 s más lenta que una lanzada.
+- Desde arriba, la cuenta atrás va más alta: antes tapaba el kart.
+
+### Aceptación
+- En los tres circuitos fijos y en cinco de evaluación, la mejor salida gana más de 0,5 s y no hace que la primera vuelta sea la más rápida.
+- Llegar con el acelerador pisado desde antes no da nada.
+- Con el piloto automático no hay turbo de salida.
+
+### Sin comprobar
+Si las tres ventanas son fáciles o difíciles solo se sabe jugando. Están en `TURBOS` (`play/launch.rs`).
 
 ---
 

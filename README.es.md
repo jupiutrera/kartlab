@@ -124,7 +124,11 @@ A más de 36 km/h, con el volante girado y sin pisar la hierba, mantén **Mayús
 
 Cada nivel se anuncia con un anillo y un tic más agudo que el anterior. La llama, la estela y los km/h conservan el color mientras dura el empujón. Salirse a la hierba lo pierde todo, con humo gris.
 
-La IA tiene el mismo botón y aprende sola a usarlo: derrapes largos en las curvas y cortos, encadenados, en las rectas.
+**Turbo de salida.** En contrarreloj, duelo y carrera, acelera justo antes del «¡YA!» y sales con un turbo. Cuanto más cerca, mejor: cian en los últimos 0,8 s, amarillo en los últimos 0,45 y magenta en los últimos 0,2. El color sale en las ruedas en cuanto pisas. Si pisas demasiado pronto no ganas ni pierdes nada, y puedes soltar y volver a probar.
+
+![Salida con el turbo máximo](docs/img/turbo-de-salida.png)
+
+La IA tiene el mismo botón de derrape y aprende sola a usarlo: derrapes largos en las curvas y cortos, encadenados, en las rectas.
 
 ## La IA
 
