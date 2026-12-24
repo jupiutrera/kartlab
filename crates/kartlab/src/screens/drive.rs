@@ -37,6 +37,7 @@ use crate::play::Banner;
 use crate::play::choices::kart_color;
 use crate::play::duel::{Duel, Verdict};
 use crate::play::keys::Keys;
+use crate::play::launch::Launch;
 use crate::play::pilots;
 use crate::play::rival::{self, LapRecorder, Medal, RivalLaps};
 use crate::play::session::{BANNER_SECONDS, COUNTDOWN_FRAMES, Row, State, TrialSession};
@@ -81,6 +82,8 @@ const DATA_SECONDS: f64 = 4.0;
 const DATA_LEAVE: f64 = 0.35;
 /// Usual height of the big lettering in the view from above, below its panels.
 const SIGN_Y: i32 = 105;
+/// The countdown goes higher, so that the kart is seen.
+const COUNT_Y: i32 = 50;
 /// There, the bottom of a tip: above the messages.
 const TIP_ABOVE: i32 = 154;
 const HELP: [(&str, &str); 21] = [
@@ -199,6 +202,7 @@ pub struct DriveScreen {
     /// Steering and throttle of the last step.
     controls: (f64, f64),
     drift: DriftState,
+    launch: Launch,
     rng: Rng,
     eval_index: usize,
     time_trial: bool,
@@ -311,6 +315,7 @@ impl DriveScreen {
             autopilot_on: options.autopilot,
             controls: (0.0, 0.0),
             drift: DriftState::default(),
+            launch: Launch::default(),
             rng: Rng::new(0),
             eval_index: 0,
             time_trial: options.time_trial,
@@ -566,6 +571,7 @@ impl DriveScreen {
         self.wall = sound::Contact::default();
         self.wrong_way = WrongWay::default();
         self.tips.restart();
+        self.launch = Launch::default();
         self.drift.reset();
         self.session =
             (self.trial.is_some() && self.options.race_format).then(TrialSession::default);
@@ -855,10 +861,15 @@ impl DriveScreen {
                 State::Countdown => {
                     self.controls = (0.0, 0.0);
                     // A button held through the countdown starts no drift until it is released.
-                    self.drift.hold = hands::controls(input, &self.options.keys).drift;
+                    let hands = hands::controls(input, &self.options.keys);
+                    self.drift.hold = hands.drift;
                     self.drift.reset();
                     if !self.autopilot_on {
                         self.tips.wait_for_the_start();
+                        let left = COUNTDOWN_FRAMES + 1 - session.frame;
+                        if let Some(level) = self.launch.wait(hands.throttle > 0.0, left) {
+                            sound.play(Cue::Charge(level));
+                        }
                     }
                     return;
                 }
@@ -880,6 +891,7 @@ impl DriveScreen {
         let (steer, throttle) = self.controls;
         if manual {
             let before = self.drift;
+            self.launch.go(&mut self.drift);
             self.racer.step_drifting(steer, throttle, &mut self.drift);
             if let Some(cue) = sound::sweep_cue(&before, &self.drift) {
                 sound.play(cue);
@@ -966,7 +978,7 @@ impl DriveScreen {
             i64::from(session.frame),
             i64::from(COUNTDOWN_FRAMES),
             60,
-            sign_y,
+            sign_y.map(|_| COUNT_Y),
         );
         if let Some((medal, step)) = self.medal
             && let age = (self.steps - step) as f64 * DT
@@ -1108,12 +1120,13 @@ impl DriveScreen {
 
     fn draw_3d(&mut self, canvas: &mut Surface, ctx: &Context) {
         let racer = &self.racer;
+        let sparks = self.launch.sparks().unwrap_or(self.drift);
         let player = KartVisual {
             kart: racer.kart,
             ramp: self.options.kart_ramp,
             on_grass: racer.on_grass(),
             throttle: self.controls.1,
-            drift: (!self.autopilot_on).then_some(self.drift),
+            drift: (!self.autopilot_on).then_some(sparks),
             ground: racer.level_z(),
             ..KartVisual::default()
         };
@@ -1217,8 +1230,9 @@ impl DriveScreen {
         let mut kart = racer.kart;
         kart.x += kart.vx * self.ahead;
         kart.y += kart.vy * self.ahead;
+        let sparks = self.launch.sparks().unwrap_or(self.drift);
         let mut karts = vec![TopKart {
-            drift: (!self.autopilot_on).then_some(&self.drift),
+            drift: (!self.autopilot_on).then_some(&sparks),
             road: racer.level_z(),
             ..TopKart::new(kart, kart_color(self.options.kart_ramp))
         }];

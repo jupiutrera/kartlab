@@ -124,7 +124,11 @@ Above 36 km/h, steering and off the grass, hold **Shift** or **Space**: the kart
 
 A ring and a tick, higher each time, announce every level. The flame, the trail and the km/h keep the colour while the push lasts. Touching the grass loses it all, in grey smoke.
 
-The AI has the same button and learns to use it on its own: long drifts in the corners and short ones, one after another, on the straights.
+**Turbo at the start.** In time trials, duels and races, step on the throttle just before «¡YA!» (go) and you leave with a turbo. The closer, the better: cyan in the last 0.8 s, yellow in the last 0.45 and magenta in the last 0.2. The colour shows on the wheels as soon as you press. Too soon, you win and lose nothing, and you can let go and try again.
+
+![A start with the biggest turbo](docs/img/turbo-de-salida.png)
+
+The AI has the same drift button and learns to use it on its own: long drifts in the corners and short ones, one after another, on the straights.
 
 ## The AI
 

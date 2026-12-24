@@ -3,6 +3,7 @@
 
 mod drivers;
 mod duel;
+mod launch;
 mod parity;
 mod race;
 mod rival;
