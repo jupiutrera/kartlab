@@ -10,15 +10,19 @@ use kart_core::timetrial::Signature;
 use kart_core::track::Track;
 use kart_train::run::RunPaths;
 
-use super::{pilots, rival};
+use super::{goals, pilots, rival};
 use crate::paths::Paths;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Answer {
     /// Still driving.
     Pending,
-    /// Its best lap (s).
-    Lap(f64),
+    Lap {
+        /// Its best one (s).
+        time: f64,
+        /// It does the turbos of the goals, so they can be done there.
+        turbos: bool,
+    },
     /// No AI drives it without leaving the road.
     Lost,
 }
@@ -118,8 +122,13 @@ fn start() -> Worker {
     let (done, answers) = channel();
     std::thread::spawn(move || {
         for job in todo {
-            let answer = rival::find(&job.paths, &job.track, job.usual.as_ref())
-                .map_or(Answer::Lost, |(_, laps)| Answer::Lap(laps.best().lap_time));
+            let answer = rival::find(&job.paths, &job.track, job.usual.as_ref()).map_or(
+                Answer::Lost,
+                |(_, laps)| Answer::Lap {
+                    time: laps.best().lap_time,
+                    turbos: laps.turbos >= goals::TURBOS,
+                },
+            );
             if done.send((job.index, answer)).is_err() {
                 return;
             }

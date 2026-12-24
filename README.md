@@ -112,9 +112,11 @@ If the AI knows the track, its ghost races beside you, lap against lap: on the f
 
 **Practise your worst stretch.** On that map, Enter takes you to the place where you lose most time, and 2 and 3 to the next two. You go over it again and again: you start already moving, about 3 s before it, against your own lap and the AI, and see the time of each attempt. Two yellow lines mark where it starts and ends. R repeats the attempt and Esc leaves. The record is never touched.
 
-![Choosing a track: your record, the medal and the time of the AI](docs/img/circuitos.png)
+![Choosing a track: your record, the goals and the time of the AI](docs/img/circuitos.png)
 
-When you choose a track you can see what you already have on each one: your record, the medal and whether the AI knows it, with its best lap.
+When you choose a track you can see what you already have on each one: your record, the medal, the goals and whether the AI knows it, with its best lap.
+
+**Three goals per track.** Win the gold, drive a lap without touching the grass and get three yellow or magenta turbos in the same lap. Those of the start do not count. They are shown at the end and on the card of the track, and kept apart from the record, in `records/objetivos/`.
 
 ### Drift and turbo
 
