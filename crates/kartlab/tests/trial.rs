@@ -35,6 +35,11 @@ impl Folder {
         std::fs::read_dir(self.0.join("records")).map_or(0, |files| files.count())
     }
 
+    fn record(&self) -> Vec<u8> {
+        let mut files = std::fs::read_dir(self.0.join("records")).unwrap();
+        std::fs::read(files.next().unwrap().unwrap().path()).unwrap()
+    }
+
     /// A run whose AI follows the road; `cruise` is how fast (2.4 laps harbor in 66.67 s).
     fn run(&self, cruise: f32) -> RunPaths {
         let root = self
@@ -235,6 +240,47 @@ fn the_ai_sets_the_medals_and_its_ghost_races_beside_the_record() {
         .filter(|cue| matches!(cue, Cue::Lap | Cue::LastLap | Cue::Record | Cue::Finish))
         .collect();
     assert_eq!(laps, [Cue::Record, Cue::LastLap, Cue::Finish]);
+}
+
+/// From the map, the worst stretch again and again. It is never a lap, so it is never a record.
+#[test]
+fn the_worst_stretch_can_be_gone_over_and_the_record_stays() {
+    let folder = Folder::new("practice");
+    // The AI of the game drives faster than the autopilot.
+    let run = RunPaths {
+        root: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/ia/de-serie"),
+    };
+    let mut trial = Trial::new(&folder, Some(run), false);
+    trial.drive_until(finished);
+    trial.keep("trial_worst_results");
+    let record = folder.record();
+    trial.stage.press(Key::Char('m'));
+    trial.stage.frames(1);
+    trial.keep("trial_worst_map");
+    trial.stage.press(Key::Enter);
+    assert_eq!(trial.stage.depth(), 3);
+    trial.stage.event(&Event::KeyDown(Key::Up));
+    for name in ["run_up", "inside", "later", "last"] {
+        trial.stage.frames(150);
+        trial.keep(&format!("trial_practice_{name}"));
+    }
+    trial.stage.press(Key::Char('t'));
+    trial.stage.frames(20);
+    trial.keep("trial_practice_above");
+    // The keys that would change the circuit or the mode do nothing.
+    for key in "kn1".chars() {
+        trial.stage.press(Key::Char(key));
+    }
+    trial.stage.event(&Event::KeyUp(Key::Up));
+    trial.stage.press(Key::Escape);
+    trial.stage.frames(1);
+    trial.keep("trial_practice_paused");
+    trial.stage.press(Key::Up);
+    trial.stage.press(Key::Enter);
+    assert_eq!(trial.stage.depth(), 2, "out of it is the map");
+    assert_eq!(folder.record(), record);
+    trial.stage.press(Key::Escape);
+    assert_eq!(trial.stage.depth(), 1);
 }
 
 #[test]

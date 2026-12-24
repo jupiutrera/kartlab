@@ -108,6 +108,10 @@ Three laps with a countdown. Your best lap on each track is saved in `records/` 
 
 If the AI knows the track, its ghost races beside you, lap against lap: on the first one it starts from a standstill, as you do, and on the other two it drives the best laps it can. The fastest sets the **gold**. Silver is within 5% and bronze within 12%. At the end, «Comparar» (or M) opens a map with the stretches where you win and where you lose.
 
+![Practising the worst stretch, with your own lap and the AI ahead](docs/img/peor-tramo.png)
+
+**Practise your worst stretch.** On that map, Enter takes you to the place where you lose most time, and 2 and 3 to the next two. You go over it again and again: you start already moving, about 3 s before it, against your own lap and the AI, and see the time of each attempt. Two yellow lines mark where it starts and ends. R repeats the attempt and Esc leaves. The record is never touched.
+
 ![Choosing a track: your record, the medal and the time of the AI](docs/img/circuitos.png)
 
 When you choose a track you can see what you already have on each one: your record, the medal and whether the AI knows it, with its best lap.
