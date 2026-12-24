@@ -1,0 +1,174 @@
+//! The settings of the menu, saved in `settings.json`.
+//!
+//! Every value is checked on load: a missing, corrupt or hand-edited file never breaks the
+//! menu, it falls back to the defaults key by key. Keys this program does not know are kept
+//! as they are when saving.
+
+use std::fs;
+use std::path::Path;
+
+use kart_core::io::write_atomic;
+use kart_render::palette::Variant;
+use serde_json::{Map, Value};
+
+pub const SCALES: std::ops::RangeInclusive<u32> = 1..=6;
+pub const CAMERAS: [&str; 4] = ["auto", "chase", "broadcast", "top"];
+pub const DEFAULT_TRACK: &str = "harbor";
+pub const KART_COUNT: usize = 8;
+pub const RACE_LAPS: [u32; 3] = [1, 3, 5];
+pub const RACE_RIVALS: [usize; 3] = [1, 2, 3];
+/// Longest track or run name accepted (characters).
+const MAX_NAME: usize = 300;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    /// Integer scale over 320x180 (`None`: the biggest that fits the screen).
+    pub scale: Option<u32>,
+    pub fullscreen: bool,
+    pub light: Variant,
+    /// `auto`: each mode picks its own camera.
+    pub camera: String,
+    /// `harbor`, `file:tracks/x.json`, `random`, `eval:7`...
+    pub last_track: String,
+    /// Folder name of the run the AI modes use (empty: the latest).
+    pub last_run: String,
+    /// The player's kart colour (an index of the kart ramps).
+    pub kart_ramp: usize,
+    pub race_difficulty: String,
+    pub race_rivals: usize,
+    pub race_laps: u32,
+    pub race_collisions: bool,
+    /// Keys of the file that mean nothing here.
+    pub unknown: Map<String, Value>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            scale: None,
+            fullscreen: false,
+            light: Variant::Day,
+            camera: "auto".into(),
+            last_track: DEFAULT_TRACK.into(),
+            last_run: String::new(),
+            kart_ramp: 0,
+            race_difficulty: super::standings::DEFAULT_DIFFICULTY.into(),
+            race_rivals: 2,
+            race_laps: 3,
+            race_collisions: true,
+            unknown: Map::new(),
+        }
+    }
+}
+
+impl Settings {
+    /// The saved settings, or the defaults for anything missing or invalid.
+    pub fn load(path: &Path) -> Self {
+        let mut settings = Self::default();
+        let Ok(text) = fs::read_to_string(path) else {
+            return settings; // no file, or not UTF-8
+        };
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        let Ok(Value::Object(data)) = serde_json::from_str(text) else {
+            return settings;
+        };
+        for (key, value) in data {
+            if !settings.set(&key, &value) {
+                settings.unknown.insert(key, value);
+            }
+        }
+        settings
+    }
+
+    /// Take `value` for the setting called `key` if it is valid for it. Returns false only
+    /// for a key that is not a setting.
+    fn set(&mut self, key: &str, value: &Value) -> bool {
+        let integer = value.as_u64();
+        let name = value.as_str().filter(|s| s.chars().count() < MAX_NAME);
+        let flag = value.as_bool();
+        match key {
+            "scale" => {
+                let scale = integer.and_then(|n| u32::try_from(n).ok());
+                if let Some(scale) = scale.filter(|n| SCALES.contains(n)) {
+                    self.scale = Some(scale);
+                }
+            }
+            "fullscreen" => self.fullscreen = flag.unwrap_or(self.fullscreen),
+            "light" => {
+                self.light = value
+                    .as_str()
+                    .and_then(Variant::from_key)
+                    .unwrap_or(self.light);
+            }
+            "camera" => {
+                if let Some(camera) = name.filter(|c| CAMERAS.contains(c)) {
+                    self.camera = camera.into();
+                }
+            }
+            "last_track" => {
+                if let Some(name) = name {
+                    self.last_track = name.into();
+                }
+            }
+            "last_run" => {
+                if let Some(name) = name {
+                    self.last_run = name.into();
+                }
+            }
+            "kart_ramp" => {
+                if let Some(ramp) = integer.filter(|&n| n < KART_COUNT as u64) {
+                    self.kart_ramp = ramp as usize;
+                }
+            }
+            "race_difficulty" => {
+                if let Some(level) = name.and_then(super::standings::difficulty_of) {
+                    self.race_difficulty = level.key.into();
+                }
+            }
+            "race_rivals" => {
+                if let Some(&n) = RACE_RIVALS.iter().find(|&&n| integer == Some(n as u64)) {
+                    self.race_rivals = n;
+                }
+            }
+            "race_laps" => {
+                if let Some(&n) = RACE_LAPS.iter().find(|&&n| integer == Some(u64::from(n))) {
+                    self.race_laps = n;
+                }
+            }
+            "race_collisions" => self.race_collisions = flag.unwrap_or(self.race_collisions),
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn to_json(&self) -> String {
+        let known: [(&str, Value); 11] = [
+            ("scale", self.scale.map_or("auto".into(), Value::from)),
+            ("fullscreen", self.fullscreen.into()),
+            ("light", self.light.key().into()),
+            ("camera", self.camera.as_str().into()),
+            ("last_track", self.last_track.as_str().into()),
+            ("last_run", self.last_run.as_str().into()),
+            ("kart_ramp", self.kart_ramp.into()),
+            ("race_difficulty", self.race_difficulty.as_str().into()),
+            ("race_rivals", self.race_rivals.into()),
+            ("race_laps", self.race_laps.into()),
+            ("race_collisions", self.race_collisions.into()),
+        ];
+        let unknown = self.unknown.iter().map(|(k, v)| (k.as_str(), v.clone()));
+        let lines: Vec<String> = known
+            .into_iter()
+            .chain(unknown)
+            .map(|(key, value)| {
+                let value = serde_json::to_string_pretty(&value).expect("JSON values print");
+                format!("  {}: {}", Value::from(key), value.replace('\n', "\n  "))
+            })
+            .collect();
+        format!("{{\n{}\n}}\n", lines.join(",\n"))
+    }
+
+    /// Write atomically; `false` if the disk refuses (the menu keeps working).
+    pub fn save(&self, path: &Path) -> bool {
+        write_atomic(path, self.to_json().as_bytes()).is_ok()
+    }
+}

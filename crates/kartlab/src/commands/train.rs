@@ -7,6 +7,8 @@ use clap::Args;
 use kart_train::config::TrainConfig;
 use kart_train::system::default_threads;
 use kart_train::train::{self, train};
+use kartlab::paths::Paths;
+use kartlab::play::training::hold_lock;
 
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
@@ -23,9 +25,9 @@ pub struct Options {
     /// Semilla (sustituye a seed)
     #[arg(long)]
     seed: Option<u64>,
-    /// Carpeta de los runs
-    #[arg(long, default_value = "runs")]
-    runs_dir: PathBuf,
+    /// Carpeta de los runs (por defecto, la de KART LAB)
+    #[arg(long)]
+    runs_dir: Option<PathBuf>,
     /// Hilos de cálculo (por defecto, la mitad de los del procesador)
     #[arg(long, default_value_t = default_threads(), value_parser = clap::value_parser!(u16).range(1..))]
     threads: u16,
@@ -46,10 +48,19 @@ pub fn run(options: Options) -> Result<(), String> {
         }
     })
     .map_err(|error| format!("no se puede atender Ctrl+C: {error}"))?;
+    // Says to the menu that this trainer is alive, for as long as it runs.
+    let _lock = options
+        .stop_file
+        .as_deref()
+        .map(hold_lock)
+        .transpose()
+        .map_err(|error| format!("no se puede bloquear el fichero de parada: {error}"))?;
+    let runs = options.runs_dir;
+    let runs = runs.unwrap_or_else(|| Paths::discover().runs());
     let run = train(
         &config,
         &train::Options {
-            runs_dir: &options.runs_dir,
+            runs_dir: &runs,
             stop_file: options.stop_file.as_deref(),
             interrupted: &INTERRUPTED,
             threads: options.threads.into(),

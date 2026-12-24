@@ -1,0 +1,270 @@
+//! Opening what an entry leads to, on top of the menu. What cannot be opened is a message,
+//! never a crash.
+
+use std::sync::Arc;
+
+use kart_core::track::Track;
+use kart_core::trackfile::TrackSpec;
+use kart_render::camera::CameraKind;
+use kart_train::run::RunPaths;
+
+use super::MenuScreen;
+use super::entries::{Flow, Launch};
+use super::hub::{Hub, NO_RUN_REASON, Nav};
+use super::tracks::{self, NEW};
+use crate::app::Context;
+use crate::editor::{EditorApp, EditorOptions, new_track};
+use crate::play::standings::{RaceOptions, difficulty_of};
+use crate::play::versions::best_generalist_run;
+use crate::screens::drive::{DriveOptions, DriveScreen};
+use crate::screens::live::{LiveOptions, LiveScreen};
+use crate::screens::viewer::{Mode, ViewerOptions, ViewerScreen};
+
+/// The title and the text of the message about something that cannot be opened.
+type Refusal = (&'static str, String);
+
+/// What waits for the loading notice to be on screen.
+pub enum Pending {
+    Entry(Flow),
+    Live(RunPaths),
+}
+
+pub struct Deferred {
+    pub what: Pending,
+    /// The frame with the notice has been painted.
+    pub shown: bool,
+}
+
+/// The camera chosen in the options; `None` leaves it to the screen.
+fn camera(hub: &Hub) -> Option<CameraKind> {
+    match hub.settings.camera.as_str() {
+        "chase" => Some(CameraKind::Chase),
+        "broadcast" => Some(CameraKind::Broadcast),
+        "top" => Some(CameraKind::Top),
+        _ => None,
+    }
+}
+
+pub fn start(menu: &mut MenuScreen, what: Pending, ctx: &mut Context) {
+    match what {
+        Pending::Entry(flow) => {
+            // The game is opened from the list: it is where Esc leads back to.
+            menu.go_menu();
+            if let Some(launch) = flow.entry.launch {
+                run(menu, launch, &flow, ctx);
+            }
+        }
+        // The live view goes back to the training page.
+        Pending::Live(run) => live(&mut menu.hub, run, ctx),
+    }
+}
+
+pub fn run(menu: &mut MenuScreen, launch: Launch, flow: &Flow, ctx: &mut Context) {
+    let hub = &mut menu.hub;
+    match launch {
+        Launch::Quit => hub.nav = Some(Nav::Leave),
+        Launch::TimeTrial => drive(hub, flow, true, ctx),
+        Launch::FreeDrive => drive(hub, flow, false, ctx),
+        Launch::Watch => view(hub, flow, Mode::Watch, ctx),
+        Launch::Race => view(hub, flow, Mode::Race, ctx),
+        Launch::Progression => view(hub, flow, Mode::Progression, ctx),
+        Launch::Versus => view(hub, flow, Mode::Versus, ctx),
+        Launch::Editor => editor(hub, flow, ctx),
+    }
+}
+
+/// The circuit of the flow, or the message that says why there is none.
+fn track(hub: &mut Hub, choice: &str) -> Result<Arc<Track>, Refusal> {
+    tracks::resolve(choice, &hub.paths, &mut hub.random)
+        .map_err(|error| ("Circuito no válido", error))
+}
+
+fn drive_options(hub: &mut Hub, flow: &Flow, time_trial: bool) -> Result<DriveOptions, Refusal> {
+    let track = track(hub, &flow.track)?;
+    Ok(DriveOptions {
+        kart_ramp: flow.kart,
+        time_trial,
+        camera: camera(hub).unwrap_or(CameraKind::Chase),
+        variant: hub.settings.light,
+        ..DriveOptions::new(track)
+    })
+}
+
+fn drive(hub: &mut Hub, flow: &Flow, time_trial: bool, ctx: &mut Context) {
+    match drive_options(hub, flow, time_trial) {
+        Ok(options) => ctx.open(Box::new(DriveScreen::new(&hub.paths, options))),
+        Err((title, text)) => hub.say(title, text),
+    }
+}
+
+fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOptions, Refusal> {
+    let versus = mode == Mode::Versus;
+    // Against the player, the run chosen in the options; else the best one over all circuits.
+    let run = if versus {
+        hub.chosen_run()
+            .or_else(|| best_generalist_run(&hub.paths.runs()))
+    } else {
+        hub.current_run()
+    };
+    let run = run.ok_or_else(|| ("Sin IA", format!("{NO_RUN_REASON}.")))?;
+    let track = track(hub, &flow.track)?;
+    if versus && track.flat_crossings() > 0 {
+        let text = "La carrera no admite circuitos con cruces a nivel.";
+        return Err(("Circuito no válido", text.to_owned()));
+    }
+    let settings = &hub.settings;
+    let difficulty = difficulty_of(&settings.race_difficulty)
+        .expect("the settings only hold difficulties that exist");
+    Ok(ViewerOptions {
+        run,
+        track,
+        mode: Some(mode),
+        embedded: true,
+        camera: camera(hub),
+        variant: settings.light,
+        version: None,
+        laps: 2,
+        versus: RaceOptions {
+            laps: settings.race_laps,
+            rivals: settings.race_rivals,
+            difficulty,
+            collisions: settings.race_collisions,
+            kart_ramp: if versus {
+                flow.kart
+            } else {
+                settings.kart_ramp
+            },
+        },
+        rays: false,
+        brain: false,
+        diagnostics: false,
+    })
+}
+
+fn view(hub: &mut Hub, flow: &Flow, mode: Mode, ctx: &mut Context) {
+    let screen = viewer_options(hub, flow, mode)
+        .and_then(|options| ViewerScreen::new(options).map_err(|error| ("Error", error)));
+    match screen {
+        Ok(screen) => ctx.open(Box::new(screen)),
+        Err((title, text)) => hub.say(title, text),
+    }
+}
+
+fn live(hub: &mut Hub, run: RunPaths, ctx: &mut Context) {
+    let options = LiveOptions {
+        camera: camera(hub).unwrap_or(CameraKind::Broadcast),
+        variant: hub.settings.light,
+        ..LiveOptions::new(run)
+    };
+    match LiveScreen::new(options) {
+        Ok(screen) => ctx.open(Box::new(screen)),
+        Err(error) => hub.say("Error", error),
+    }
+}
+
+fn editor(hub: &mut Hub, flow: &Flow, ctx: &mut Context) {
+    let (spec, path, new) = if flow.track == NEW {
+        (new_track(), None, true)
+    } else {
+        let file = flow.track.strip_prefix("file:").unwrap_or(&flow.track);
+        let path = hub.paths.root.join(file);
+        match TrackSpec::load(&path) {
+            Ok(spec) => (spec, Some(path), false),
+            Err(error) => return hub.say("No se pudo abrir el circuito", error.to_string()),
+        }
+    };
+    // Trying a design is driving it freely, on top of the editor.
+    let paths = hub.paths.clone();
+    let options = EditorOptions {
+        new,
+        root: hub.paths.root.clone(),
+        try_out: Some(Box::new(move |_, track| {
+            Box::new(DriveScreen::new(&paths, DriveOptions::new(track)))
+        })),
+    };
+    ctx.open(Box::new(EditorApp::new(spec, path, options)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::MenuOptions;
+    use super::super::entries::ENTRIES;
+    use super::*;
+    use crate::paths::Paths;
+
+    fn hub() -> Hub {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        Hub::new(Paths::new(root), MenuOptions::default())
+    }
+
+    fn flow(key: &str, track: &str) -> Flow {
+        let entry = ENTRIES.iter().find(|entry| entry.key == key).unwrap();
+        Flow {
+            kart: 4,
+            track: track.to_owned(),
+            ..Flow::new(entry)
+        }
+    }
+
+    #[test]
+    fn a_game_gets_the_kart_the_circuit_and_the_settings() {
+        let mut hub = hub();
+        hub.settings.camera = "auto".to_owned();
+        let free = drive_options(&mut hub, &flow("conduccion", "canyon"), false).unwrap();
+        assert_eq!((free.kart_ramp, free.time_trial), (4, false));
+        assert_eq!(
+            (free.track.name.as_str(), free.camera),
+            ("Cañón", CameraKind::Chase)
+        );
+        hub.settings.camera = "top".to_owned();
+        let trial = drive_options(&mut hub, &flow("contrarreloj", "eval:20"), true).unwrap();
+        assert!(trial.time_trial && trial.camera == CameraKind::Top);
+        assert_eq!(trial.track.name, "Evaluación 20");
+    }
+
+    #[test]
+    fn a_circuit_is_named_by_key_file_or_number_and_the_rest_is_refused() {
+        let mut hub = hub();
+        for choice in ["tracks/ejemplo.json", "file:tracks/ejemplo.json"] {
+            assert_eq!(track(&mut hub, choice).unwrap().name, "Bahía del Faro");
+        }
+        assert_eq!(track(&mut hub, "eval:1").unwrap().name, "Evaluación 1");
+        let seeded = track(&mut hub, "random:5").unwrap();
+        assert_eq!(track(&mut hub, "random:5").unwrap().points, seeded.points);
+        assert!(track(&mut hub, "random").is_ok());
+        for bad in ["eval:0", "eval:21", "eval:-3", "no-existe", "file:no.json"] {
+            let (title, _) = track(&mut hub, bad).unwrap_err();
+            assert_eq!(title, "Circuito no válido", "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_race_against_the_ai_takes_the_saved_choices() {
+        let folder = std::env::temp_dir().join(format!("kartlab-launch-{}", std::process::id()));
+        let run = folder.join("runs/2026-01-01_0000_ai");
+        std::fs::create_dir_all(run.join("checkpoints")).unwrap();
+        std::fs::write(run.join("config.yaml"), "name: ai\n").unwrap();
+        std::fs::write(run.join("checkpoints/model_000000000000.json"), "").unwrap();
+        let mut hub = Hub::new(Paths::new(&folder), MenuOptions::default());
+        hub.settings.race_difficulty = "dificil".to_owned();
+        (hub.settings.race_rivals, hub.settings.race_laps) = (3, 5);
+        hub.settings.race_collisions = false;
+        let race = viewer_options(&mut hub, &flow("carrera", "harbor"), Mode::Versus).unwrap();
+        assert!(race.embedded && race.mode == Some(Mode::Versus) && race.run.root == run);
+        let versus = race.versus;
+        assert_eq!(
+            (
+                versus.difficulty.key,
+                versus.rivals,
+                versus.laps,
+                versus.collisions,
+                versus.kart_ramp
+            ),
+            ("dificil", 3, 5, false, 4)
+        );
+        let eight = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tracks/ocho.json");
+        let refused = viewer_options(&mut hub, &flow("carrera", eight), Mode::Versus);
+        assert!(refused.is_err_and(|(_, text)| text.contains("cruces a nivel")));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}

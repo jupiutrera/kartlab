@@ -1,0 +1,252 @@
+# Funciones nuevas: qué se hace y cómo se comprueba
+
+Resultado del debate de la noche del 23 de diciembre de 2026 entre un agente que propuso trece ideas, otro que las criticó midiendo y otro que decidió. Es la especificación de la sección D de `docs/plan-rust.md`.
+
+## Lista y orden
+
+Se construyen **después** del port completo (fases 3 y 4 de `docs/plan-rust.md`) y en este orden. Cada una va en su commit y no aparece en el juego hasta que pasa sus criterios. Si la noche se acaba, se corta por abajo.
+
+| Orden | Función | Líneas (con tests) | Acumulado |
+|---|---|---|---|
+| F1 | La IA aprende tu circuito | 700-900 | 900 |
+| F2 | Rival: fantasma de la IA y medallas | 350-450 | 1.350 |
+| F3 | Sabotea a la IA y "qué mira" | 250-300 | 1.650 |
+| F4 | Sonido (solo efectos) | 700-900 | 2.550 |
+| F5 | Enjambre | 250-350 | 2.900 |
+| F6 | Mapa "dónde pierdes" | 150-250 | 3.150 |
+| F7 | Captura con F12 | 30 | 3.180 |
+
+## Hechos comprobados (donde las dos partes no coincidían)
+
+- **Tiempo de aprendizaje:** tiene razón el crítico. El entrenador en Rust hace 1,5M pasos en unos 20 s; "30-60 s de aprendizaje visible" no existe. Por eso F1 no frena el entrenador: dibuja los intentos en cola, a su ritmo.
+- **Hay que crear la opción de arrancar desde una política (`--init`)?** No hace falta: `kartlab train` no la tiene y F1 entrena desde cero. `env.track` admite una ruta `*.json` (`resolve_track`).
+- **`runs/`:** el peligro es real. `current_run` (hub.py) y `latest_run_with_checkpoints` cogen el run más reciente. Nada de lo nuevo escribe en `runs/`.
+- **Muestras del clon:** 3 vueltas son 2.500-3.000, no 600.
+- **Menú:** ya tiene 10 entradas. No se añade ninguna.
+- **Modelos:** los 6 runs del usuario ya tienen sus `.json` junto a los `.zip`; el juego en Rust puede usarlos.
+- **Que ninguna de las dos vio:** CLAUDE.md prohíbe entrenar con las semillas de evaluación. F1 excluye `eval:1-20` además de los circuitos con cruce (cualquier cruce, también con puente).
+- Las cifras "la referencia hace un 13 % de `nuevo-circuito.json`" y "desde cero da 3 vueltas a los 200k" son medidas del crítico (scratchpad/crit). No las he repetido; los criterios de F1 las vuelven a medir.
+
+## Reglas comunes
+
+- No se toca física, recompensa, observaciones ni `PHYSICS_VERSION`. `kart-core` y `kart-train` no dibujan ni suenan.
+- El juego **nunca** escribe en `runs/`. Carpetas nuevas: `pilots/` y `capturas/`, ambas en `.gitignore`.
+- `records/` conserva su formato; ninguna función nueva escribe en él (solo la contrarreloj, como hoy).
+- `settings.json`: escritura atómica, claves nuevas con valor por defecto, un fichero sin ellas carga igual.
+- Todos los tests usan carpetas temporales. Antes y después de la verificación, el hash de `runs/`, `records/`, `settings.json` y `tracks/nuevo-circuito.json` de la carpeta del usuario es el mismo. Nunca se prueba escribiendo sobre esos ficheros: se copian.
+- Todo en el lienzo de 320×180, con la paleta y la letra de píxel. Los textos de abajo son los definitivos. Si uno no cabe, se parte en dos líneas; no se cambia la letra.
+- Toda tecla nueva va a la ayuda (H) y a la tabla de los dos README.
+
+---
+
+## F1. La IA aprende tu circuito
+
+**Qué es:** eliges un circuito, la IA lo aprende desde cero en unos segundos y ves en un mapa cómo cada intento llega un poco más lejos.
+
+### Dónde está
+1. Pantalla "Entrenar a la IA": primera fila nueva, `Aprender un circuito`, con la descripción `La IA aprende el que elijas`. Las configuraciones siguen debajo igual.
+2. Editor de circuitos: **F6**. Exige circuito válido, como F5; usa el diseño actual sin guardar nada en `tracks/`. Añadir `F6 Que la IA lo aprenda` a la ayuda del editor. Al salir de la pantalla se vuelve al editor sin perder cambios.
+
+### Pantallas
+**Elegir circuito:** el selector de siempre. Los de evaluación y los que tienen cruce salen deshabilitados, con `La IA no se entrena en los de evaluación` o `La IA no aprende circuitos con cruces`.
+
+**Si ya lo aprendió** (hay especialista), cuadro con título `Ya sabe este circuito` y botones `Ver cómo aprendió` / `Aprender otra vez` / `Cancelar`.
+
+**Aprendiendo:**
+- Título `APRENDIENDO` y debajo el nombre del circuito.
+- Mapa cenital del circuito entero, lo más grande posible.
+- Columna de datos:
+  - `Pasos 128k de 1,0M`
+  - `Intento 8 de 14`
+  - `Llega al 63 %`, o `Vuelta 1:11,20` cuando completa una
+  - `Antes: se sale al 13 %` (el modelo de referencia; si completa, `Antes: vuelta 1:10,40`; sin modelo, la línea no sale)
+- Cada checkpoint es un **intento**: se simula (determinista, desde la meta, hasta salirse, atascarse o dar 1 vuelta) y su trazada se dibuja animada en 1,2 s. Los intentos se encolan: la animación dura lo mismo aunque el entrenador ya haya acabado. Una X donde se sale.
+- Colores por orden: rojo, naranja, amarillo, verde y blanco (5 tramos); las trazadas viejas en un tono apagado.
+- Pie: `Intro saltar   Esc salir`.
+- Esc con el entrenamiento en marcha: cuadro `¿Dejar de aprender?` con `Seguir` / `Parar`.
+
+**Final:**
+- `¡APRENDIDO!` si el mejor modelo da 3 vueltas limpias. Si no, `Aún no completa la vuelta`.
+- Con éxito: `Intro verlo conducir`, `C correr contra él`, `R repetir`, `Esc volver`.
+- Sin éxito: `Intro probar otra vez` (semilla + 1), `R repetir`, `Esc volver`.
+- `Verlo conducir` abre el visor "Ver conducir" con el run del especialista (M pasa a Carrera de versiones y Progresión sin código extra). `Correr contra él` abre las opciones de carrera con ese circuito.
+
+### Ficheros
+- `pilots/<clave>/`, con `<clave>` = el mismo nombre-hash que usa el récord de ese circuito (sin `.json`). Un circuito editado da otra clave.
+- Dentro: `circuito.json` (copia; los escaparates y aleatorios se exportan), `aprende.yaml` y las carpetas de run que crea el entrenador (`runs_dir = pilots/<clave>`).
+- **Especialista** = el run más reciente de esa carpeta cuyo `best_model.json` da 3 vueltas sin salirse (se comprueba simulando).
+
+### Técnica
+- Proceso aparte: el propio ejecutable con `train pilots/<clave>/aprende.yaml --runs-dir pilots/<clave> --stop-file <ruta>`, hilos por defecto y prioridad baja.
+- `aprende.yaml` (escrito con serde, no a mano por las rutas de Windows): `name: aprende`, `seed: 0`, `total_steps: 1000000`, `n_envs: 8`, `env.track: <ruta de circuito.json>`, `ppo: {n_steps: 512, batch_size: 1024, n_epochs: 10, learning_rate: 0.0003}`, `checkpoint_at: [0, 8000, 16000, 24000, 32000, 48000, 64000, 96000, 128000, 200000, 300000, 500000, 750000, 1000000]`, `checkpoint_every: 1000000`, `eval_every: 100000`, `eval_tracks: [<la misma ruta>]`, `eval_laps: 3`.
+- No usa `logs/current-training.json`. **El proceso hijo muere** al parar, al salir de la pantalla y al cerrar el juego (no se adopta: dura segundos).
+- Si ya hay un entrenamiento del menú en marcha: `Ya hay un entrenamiento en marcha` y no arranca.
+- Si el proceso falla: cuadro `No se pudo aprender` con las últimas líneas del registro.
+
+### Límites y fuera de alcance
+Sin afinar desde el modelo de referencia, sin deslizador de pasos, sin frenar el entrenador, sin nombres ni garaje de pilotos, sin borrar especialistas desde el juego.
+
+### Aceptación
+- En una copia temporal de `tracks/nuevo-circuito.json`, semilla 0: el intento de 0 pasos no completa la vuelta y el especialista da 3 vueltas limpias. Tiempo total en esta máquina anotado, objetivo ≤ 60 s.
+- Mismo `best_model.json` byte a byte con 2 y con 4 hilos.
+- Un circuito con cruce y `eval:1` se rechazan con su mensaje (test).
+- Tras usarlo no hay nada nuevo en `runs/` y el run por defecto del menú es el mismo (test).
+- Salir a mitad no deja ningún proceso hijo vivo (test).
+- Capturas sin ventana con un run pregrabado: a mitad de la animación y final, con trazadas de al menos 3 colores.
+
+---
+
+## F2. Rival: fantasma de la IA y medallas
+
+**Qué es:** en la contrarreloj corres también contra el fantasma de la IA, y su vuelta marca las medallas.
+
+### Tiempo de la IA
+- Candidatos: el especialista del circuito (F1) y el `best_model` del run que usa la carrera contra la IA.
+- Cada uno se simula 3 vueltas, determinista, desde la meta. Solo vale si las completa sin salirse. Su tiempo es la mejor de las vueltas 2 y 3 (lanzadas, como las del jugador). Gana el más rápido; sus poses son el fantasma.
+- **Oro** ≤ tiempo IA. **Plata** ≤ 1,05×. **Bronce** ≤ 1,12×.
+- No se guarda nada: la medalla se calcula del récord actual y del tiempo de la IA.
+
+### En pantalla (contrarreloj)
+- Segundo fantasma, de un color distinto del jugador y del fantasma del récord, con la etiqueta `IA`. Sale de la meta a la vez que el del récord. Tecla **I**: avisos `Fantasma de la IA: Sí` / `Fantasma de la IA: No`. Activado al entrar.
+- Bajo el récord, una sola línea con el siguiente objetivo: `Bronce 1:17,28`, `Plata 1:12,45`, `Oro 1:09,00` o, ya con oro, `Oro conseguido`.
+- Al pasar de medalla con una vuelta: aviso grande `¡BRONCE!`, `¡PLATA!` o `¡ORO!`.
+- Tabla de resultados, dos filas más: `IA 1:09,00` y `Medalla: Oro` (o `Sin medalla`).
+- Sin IA capaz: `La IA aún no sabe este circuito` y, en la tabla, `Enséñale en Entrenar a la IA`. Sin fantasma ni medallas. El piloto automático **no** se usa de sustituto.
+- La diferencia en vivo sigue siendo contra tu récord. La conducción libre no cambia.
+
+### Rival en "Carrera contra la IA"
+Si el run de siempre no completa 3 vueltas en el circuito y hay especialista, se usa el especialista, con el aviso `Rival: especialista de este circuito`. Si no hay ninguno: `La IA no sabe este circuito: enséñale en Entrenar` y la carrera sigue como hoy. No se cambia `last_run`.
+
+### Fuera de alcance
+Sectores, circuito del día, pantalla de medallas, medallas guardadas, medallas en el selector.
+
+### Aceptación
+- Mismo tiempo y mismas medallas en dos ejecuciones (test).
+- El fantasma de la IA nunca escribe en `records/` (hash de una carpeta temporal).
+- Umbrales probados en los bordes exactos; con un tiempo de IA de 69,0 s, 67,13 s da Oro y 74,0 s Bronce.
+- Caso sin IA capaz cubierto por test y captura.
+- Captura con los dos fantasmas visibles.
+- Test: en un circuito donde la referencia falla y hay especialista, la carrera usa el especialista.
+
+---
+
+## F3. Sabotea a la IA y "qué mira"
+
+**Qué es:** con la vista cerebro abierta en "Ver conducir", estropeas sus sensores y ves cómo duda. Demuestra que solo ve números.
+
+### Teclas (solo en "Ver conducir" y con el panel B abierto)
+| Tecla | Efecto | Aviso fijo en pantalla |
+|---|---|---|
+| 4 | Los rayos de la izquierda marcan libre (1,0) | `CIEGO IZQUIERDA` |
+| 5 | Lo mismo a la derecha | `CIEGO DERECHA` |
+| 6 | Ruido gaussiano (σ 0,15, con semilla) en los rayos | `RUIDO` |
+| 7 | Recibe la observación de 3 decisiones antes | `REFLEJOS LENTOS` |
+| 0 | Quitar todo | ninguno |
+
+- Cada tecla conmuta y se combinan. Cerrar el panel, salir del modo o cambiar de circuito lo quita todo.
+- Ojo: el ángulo positivo es la izquierda, así que los índices 0-4 son la **derecha** y 6-10 la izquierda. Test con esto.
+- Una línea en el pie del panel: `4 5 6 7 sabotear   0 quitar`.
+- El abanico muestra lo que la red **recibe**; los rayos tapados se pintan en gris.
+- Con el kart fuera o atascado se aplica el reinicio de siempre del visor.
+
+### Qué mira
+En el mismo abanico, el rayo que más mueve el volante se pinta en blanco, con la etiqueta `MIRA` junto al abanico. Cálculo: restar 0,1 a cada rayo por separado y medir |Δvolante|. 11 inferencias por decisión, solo con el panel abierto.
+
+### Técnica y límites
+Filtro entre la observación y la red, en el conductor del visor. No toca el entorno. No hay panel de 11 interruptores, ni página de neuronas, ni sabotaje en carrera o en `live`.
+
+### Aceptación
+- Sin sabotajes, trayectoria idéntica bit a bit a la de hoy (test).
+- Cada sabotaje, en Meseta y `eval:1-3` con semilla fija, baja el avance medio de 30 s. Se anota la tabla. **El que no lo baje se quita.**
+- Red construida a mano que solo depende del rayo k: se resalta k.
+- Captura con `CIEGO IZQUIERDA`.
+
+---
+
+## F4. Sonido (solo efectos)
+
+Se hace la versión reducida de `SONIDO.md`. Ese fichero **no se toca**. Todo sintetizado por código, sin ficheros de audio.
+
+### Qué suena
+Motor del jugador (o del kart que sigue la cámara), derrape (se agudiza con la carga), turbo, hierba, colisión, pared del puente o túnel, cuenta atrás y `¡YA!`, vuelta, última vuelta, récord o medalla, meta, y clics de menú (mover, aceptar, volver).
+
+**Fuera:** música, eco de túnel, motores de la IA paneados, audio en los vídeos.
+
+### Controles
+- Opciones: `Sonido: Sí / No` y `Volumen` de 0 a 10. Por defecto Sí y 5. Claves `sound` y `sound_volume` en `settings.json`.
+- **F9** silencia o vuelve: avisos `Sonido: No` / `Sonido: Sí`. Funciona en todas las pantallas.
+- Opción `--mute`.
+- El motor va bastante más bajo que los efectos y se calla en pausa, en los menús y al perder el foco.
+
+### Técnica
+- Módulo en la capa de juego. `kart-core` y `kart-train` no dependen de él.
+- Síntesis como función pura (estado y eventos a muestras) separada de la salida `cpal`. Cola de eventos sin bloqueos; nada de reservar memoria en el callback.
+- Sin dispositivo, o si falla: el juego sigue mudo y sin error. Sin ventana no se abre dispositivo.
+- La CI de Linux necesita `libasound2-dev`.
+
+### Aceptación
+- Un test vuelca a WAV cada efecto y 20 s de conducción grabada (en una carpeta temporal o `target/`).
+- Pico ≤ 0,9 también con todos a la vez; salto máximo entre muestras acotado, también entre bloques.
+- Frecuencia fundamental del motor monótona con la velocidad.
+- Silenciado, el búfer es todo ceros. Generar 1 s de audio cuesta < 20 ms.
+- El arranque del menú no empeora más de 100 ms.
+- El resumen de la mañana dice claramente: **nadie lo ha escuchado**, y que F9 lo calla.
+
+---
+
+## F5. Enjambre
+
+**Qué es:** en Progresión, 200 karts salen a la vez y se ve quién sabe conducir.
+
+- Tecla **J** en Progresión. Pie: `J enjambre`.
+- 4 versiones (la primera, dos intermedias en escala logarítmica y la última), 50 karts cada una, un color por versión, con leyenda `0 pasos`, `30k`, etc.
+- Solo vista cenital. Salida escalonada (un kart de cada versión cada 6 pasos). Cada uno conduce con el ruido de exploración guardado en su política y semilla fija. Sin colisiones.
+- Al salirse queda una X de su color y no vuelve. Contador `QUEDAN 37` (los que siguen rodando).
+- Termina a los 90 s o cuando no quede ninguno: `Intro repetir   J volver`.
+- Fuera de alcance: vista 3D, elegir versiones, enjambre desde el menú.
+
+### Aceptación
+- 200 karts y 600 fotogramas sin ventana: media ≤ 8 ms por fotograma.
+- Dos ejecuciones dan el mismo fotograma final.
+- A los 5 s los karts ocupan al menos 40 posiciones distintas del lienzo (si no, es una mancha: subir el escalonado).
+- Captura.
+
+---
+
+## F6. Mapa "dónde pierdes"
+
+**Qué es:** al acabar la contrarreloj, un mapa con tu mejor vuelta pintada según ganes o pierdas contra la IA. Solo tras F2.
+
+- En la tabla de resultados, **M**: `M ver dónde pierdes` (solo si hay IA y al menos una vuelta).
+- Mapa cenital del circuito. Cada tramo de 25 m en verde si tardas menos que la IA, rojo si tardas más de 0,05 s más, gris si es parecido.
+- Una marca numerada en el peor tramo y el texto `Peor tramo: pierdes 0,82 s`. Arriba, `Total: -1,87 s contra la IA`.
+- `Esc volver`. La vuelta se guarda solo en memoria.
+- Fuera: gráficas, cursor, marcas de frenada, numerar curvas.
+
+### Aceptación
+Test con dos vueltas sintéticas: el tramo rojo y el peor son los esperados, y la suma de tramos es la diferencia total (±0,02 s). Captura.
+
+---
+
+## F7. Captura con F12
+
+**F12** guarda lo que se ve en `capturas/AAAA-MM-DD_HHMMSS.png` (sin pisar ficheros) y avisa `Captura guardada`. Test sin ventana con carpeta temporal.
+
+---
+
+## Rechazadas
+
+- **Tu clon:** sin el usuario no se puede comprobar que se parezca a él; el teclado promediado y el derrape (que la IA no tiene) lo dejan en un mal conductor.
+- **Cantera y Gran Premio:** las semillas difieren en fiabilidad más que en estilo; mucho código para repetir las carreras que ya hay.
+- **Aprender con afinado desde la referencia:** sustituida por F1 desde cero, más simple y ya medida.
+- **Caja negra completa:** ilegible en 320×180; queda solo su mapa (F6).
+- **La red por dentro:** 64×64 neuronas parpadeando no explican nada; queda solo "qué mira" (F3).
+- **Mapa de aprendizaje aparte:** absorbido por F1.
+- **Repetición con cámaras de televisión:** la calidad de planos y cortes no se puede comprobar sin ojos.
+- **GIF:** los vídeos 1080p de la fase 4 ya sirven para enseñarlo; queda la captura PNG.
+- **Música chiptune, eco y motores de la IA:** lo más fácil de hacer mal sin poder oírlo; se decide cuando el usuario oiga los efectos.
+- **Medallas con piloto automático de reserva y circuito del día:** tiempos regalados y relleno.
+
+## Para acabar
+
+El resumen de la mañana incluye un recorrido de diez minutos: aprender `Nuevo circuito` (F1), correr contra su fantasma (F2), sabotear a la IA (F3) y soltar el enjambre (F5).

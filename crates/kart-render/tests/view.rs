@@ -1,0 +1,140 @@
+//! The view that joins world, camera and HUD.
+
+use std::sync::Arc;
+
+use kart_core::kart::{DT, KartState};
+use kart_core::track::Track;
+use kart_core::tracksets::showcase_track;
+use kart_render::camera::CameraKind;
+use kart_render::hud::HudInfo;
+use kart_render::palette::Variant;
+use kart_render::surface::Surface;
+use kart_render::view::GameView;
+use kart_render::visual::KartVisual;
+use kart_render::{CANVAS_H, CANVAS_W};
+
+fn plateau() -> Arc<Track> {
+    showcase_track("plateau").unwrap()
+}
+
+fn kart_at(track: &Track, s: f64) -> KartVisual {
+    let (x, y, heading) = track.pose_at(s, 0.0);
+    KartVisual {
+        kart: KartState {
+            x,
+            y,
+            heading,
+            ..KartState::default()
+        },
+        ..KartVisual::default()
+    }
+}
+
+fn canvas() -> Surface {
+    Surface::new(CANVAS_W, CANVAS_H)
+}
+
+/// Draw `count` frames of a parked kart in a window that manages `fps`.
+fn frames(view: &mut GameView, count: usize, fps: f64, mut after: impl FnMut(&mut GameView)) {
+    let visual = [kart_at(&view.track().clone(), 10.0)];
+    let mut canvas = canvas();
+    for frame in 0..count {
+        let now = frame as f64 * DT;
+        let pose = view.update(&visual, 0, DT);
+        view.draw(
+            &mut canvas,
+            &pose,
+            &visual,
+            Some(HudInfo::default()),
+            DT,
+            now,
+        );
+        view.finish(&mut canvas, Some(fps), now);
+        after(view);
+    }
+}
+
+#[test]
+fn a_slow_computer_gets_the_light_mode() {
+    let mut view = GameView::new(plateau(), CameraKind::Chase, Variant::Day);
+    frames(&mut view, 100, 22.0, |_| {});
+    assert!(!view.world.light_mode(), "a moment is not enough");
+    frames(&mut view, 30, 22.0, |_| {});
+    assert!(view.world.light_mode());
+    assert_eq!(view.target_fps(), 30.0);
+    assert_eq!(view.hud.notice(), Some("Modo ligero: Sí (30 fps)"));
+
+    // Loading something is not being slow, and the player can turn it off.
+    let mut view = GameView::new(plateau(), CameraKind::Chase, Variant::Day);
+    frames(&mut view, 130, 22.0, GameView::forget_fps);
+    view.auto_light = false;
+    frames(&mut view, 130, 22.0, |_| {});
+    assert!(!view.world.light_mode());
+
+    // Nor is a window that stopped for a moment: the rate is not known then.
+    let mut view = GameView::new(plateau(), CameraKind::Chase, Variant::Day);
+    frames(&mut view, 100, 22.0, |_| {});
+    view.finish(&mut canvas(), None, 2.0);
+    frames(&mut view, 100, 22.0, |_| {});
+    assert!(!view.world.light_mode());
+}
+
+/// A kart that skids on the grass at full throttle: marks and particles in every frame.
+fn skid(track: &Arc<Track>, seed: u64) -> Vec<u32> {
+    let mut track = Track::clone(track);
+    track.decoration_seed = seed;
+    let mut view = GameView::new(Arc::new(track), CameraKind::Chase, Variant::Day);
+    let mut canvas = canvas();
+    let start = kart_at(view.track(), 30.0);
+    for frame in 0..45 {
+        let mut visual = start.clone();
+        visual.kart.x += f64::from(frame) * 0.1;
+        (visual.kart.vx, visual.kart.vy) = (6.0 * start.kart.heading.cos(), 6.0);
+        visual.on_grass = true;
+        visual.throttle = 1.0;
+        let visual = [visual];
+        let pose = view.update(&visual, 0, DT);
+        view.draw(&mut canvas, &pose, &visual, None, DT, f64::from(frame) * DT);
+    }
+    canvas.pixels
+}
+
+#[test]
+fn the_same_drive_gives_the_same_pixels() {
+    let track = plateau();
+    assert!(skid(&track, 5) == skid(&track, 5));
+    assert!(
+        skid(&track, 5) != skid(&track, 6),
+        "the scenery comes from the seed"
+    );
+}
+
+#[test]
+fn the_hud_can_be_left_out() {
+    let track = plateau();
+    let visual = [kart_at(&track, 30.0)];
+    let mut view = GameView::new(track, CameraKind::Chase, Variant::Day);
+    let pose = view.update(&visual, 0, DT);
+    let (mut with, mut without) = (canvas(), canvas());
+    view.draw(&mut with, &pose, &visual, Some(HudInfo::default()), DT, 1.0);
+    view.draw(&mut with, &pose, &visual, Some(HudInfo::default()), DT, 3.0);
+    assert!(!view.hud.reserved().is_empty());
+    view.draw(&mut without, &pose, &visual, None, DT, 3.0);
+    assert!(view.hud.reserved().is_empty(), "nothing keeps its place");
+    assert!(with.get(12, 8) != without.get(12, 8), "the lap panel");
+    assert!(with.get(160, 100) == without.get(160, 100), "the world");
+}
+
+#[test]
+fn the_rays_start_at_the_kart_and_go_away() {
+    let track = plateau();
+    let visual = kart_at(&track, 30.0);
+    let mut view = GameView::new(track, CameraKind::Top, Variant::Night);
+    view.show_rays(Some(&visual));
+    let rays = view.world.rays.as_ref().unwrap();
+    assert_eq!((rays.x, rays.y), (visual.kart.x, visual.kart.y));
+    assert_eq!(rays.lengths.len(), 11);
+    assert!(rays.lengths.iter().all(|&d| d > 0.0 && d <= rays.range));
+    view.show_rays(None);
+    assert!(view.world.rays.is_none());
+}

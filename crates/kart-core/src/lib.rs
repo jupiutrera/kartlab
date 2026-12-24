@@ -19,6 +19,7 @@ pub mod progress;
 pub mod race;
 pub mod rng;
 pub mod sensors;
+pub mod timetrial;
 pub mod track;
 pub mod trackcheck;
 pub mod trackedit;

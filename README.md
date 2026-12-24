@@ -386,11 +386,14 @@ How the crossing is handled:
 
 ## Rust version (in progress)
 
-The program is moving from Python to Rust in phases. The first two are done: the whole simulation (physics, tracks, sensors and learning environment), in `crates/kart-core`, and training with its evaluation, in `crates/kart-train`. The game, the viewer and the editor are still the Python ones, and everything in this README works as before.
+The program is moving from Python to Rust in phases. All of it is there now: the simulation in `crates/kart-core`, training in `crates/kart-train`, the drawing in `crates/kart-render` and the program in `crates/kartlab`. The Python version stays here while the new one is checked, and everything in this README works as before.
 
 You need [Rust](https://rustup.rs/). On Windows its installer also asks for the Visual Studio Build Tools (C++).
 
 ```sh
+cargo run --release                                                              # the game: a menu with everything
+cargo run --release -- drive --time-trial                                        # time trial (also viewer, live, editor)
+cargo run --release -- video race --run runs/<run> --out videos/x.mp4            # 1080p60 video (needs ffmpeg)
 cargo run --release -- track validate tracks/ejemplo.json                        # check a track
 cargo run --release -- track export --showcase canyon --out tracks/my-canyon.json # save one as an editable file
 cargo run --release -- bench                                                     # simulation steps per second
@@ -434,8 +437,8 @@ src/kartlab/
             live viewer (live.py), track editor (editor.py), videos (video.py);
             shared: overlays.py (panels), versions.py (cached checkpoints of a run),
             drivers.py (the AI at the wheel) and cli.py (argument checks)
-crates/     Rust version: kart-core (the simulation), kart-train (training) and
-            kartlab (the program)
+crates/     Rust version: kart-core (the simulation), kart-train (training),
+            kart-render (the drawing) and kartlab (the program)
 scripts/    entry points: drive, viewer, live, editor, make_video, evaluate, track_file,
             track_gallery, train and the benchmarks
 tracks/     tracks as JSON files (ejemplo.json and ocho.json)

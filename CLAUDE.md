@@ -55,7 +55,7 @@ Decidida por el usuario el 23 de diciembre de 2026, en cuatro fases con su visto
 3. Juego: render, menú, carrera, contrarreloj y visor. Capturas comparadas con las actuales.
 4. Editor y vídeos. Se retira Python y sus tests pasan a Rust.
 
-- `crates/kart-core`: la simulación, sin nada de dibujo. `crates/kart-train`: PPO, runs, modelos y evaluación. `crates/kartlab`: el programa (`kartlab track`, `bench`, `train`, `evaluate`).
+- `crates/kart-core`: la simulación, sin nada de dibujo. `crates/kart-train`: PPO, runs, modelos y evaluación. `crates/kart-render`: todo el dibujo, sin ventana. `crates/kartlab`: el programa (menú, conducir, visor, directo, editor, vídeos y órdenes de consola).
 - Entrenamiento: las mismas `configs/*.yaml`, que tienen que valer en las dos versiones (`vec_env` y `torch_threads` solo cuentan en Python). Cada entorno recoge su parte de la tanda por separado, así que el resultado depende de la semilla y no del número de hilos.
 - Modelos: un JSON por política (`policy.rs` y `train/policyfile.py`). El visor y el evaluador de Python leen los dos formatos; Rust solo el suyo.
 - `metrics.csv` añade a las columnas de Python las del diagnóstico: `approx_kl`, `clip_fraction`, `value_loss`, `explained_variance`, `std` y `learning_rate`. No hay TensorBoard.
