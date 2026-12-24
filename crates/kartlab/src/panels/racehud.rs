@@ -51,7 +51,7 @@ pub fn position(canvas: &mut Surface, hud: &mut Hud, place: usize, total: usize,
 
 /// `x` nudged sideways, away from the panels it would touch (the time-trial panel sits at the
 /// left of the top bar).
-fn clear_of_panels(panels: &[Rect], mut x: i32, y: i32, w: i32, h: i32) -> i32 {
+pub fn clear_of_panels(panels: &[Rect], mut x: i32, y: i32, w: i32, h: i32) -> i32 {
     let mut panels = panels.to_vec();
     panels.sort_by_key(|panel| panel.x);
     for _ in 0..2 {

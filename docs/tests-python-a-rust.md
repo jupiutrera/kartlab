@@ -94,3 +94,4 @@ Las referencias se comparan píxel a píxel, sin margen, en Windows y en Linux. 
   - `drive_bridge.png`, `drive_countdown.png`, `drive_free.png`, `drive_ghost.png`, `drive_help.png`, `drive_results_3d.png`, `live_3d.png` y `live_3d_brain.png`: el mismo mundo y, en la cámara de persecución, la vista que se abre con la velocidad.
   - `menu_options.png`: fila «Velocidad».
   - `cameras.json`, `bridge.json` y `bridge.png` no cambian: con el kart parado, la cámara y el puente son los de siempre.
+- El duelo (24 de diciembre de 2026): `menu_main.png`, `menu_run.png`, `menu_live.png`, `menu_options.png`, `menu_train_empty.png` y `menu_job.png`, por la entrada nueva «Duelo: la IA aprende», que es la primera. En `menu.json`, los recorridos que parten de la primera entrada bajan una o dos filas más para llegar a las mismas páginas; las capturas de esas páginas no cambian.

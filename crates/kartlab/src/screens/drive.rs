@@ -16,7 +16,7 @@ use kart_core::tracksets::{
 use kart_render::bigtext::{AMBER, BRONZE, GOLD, SILVER};
 use kart_render::camera::CameraKind;
 use kart_render::hud::{Goal, Hud, HudInfo, TrialHud, format_delta};
-use kart_render::palette::{Variant, rgb};
+use kart_render::palette::{Variant, kart_ink, rgb};
 use kart_render::rect::Rect;
 use kart_render::surface::Surface;
 use kart_render::topdown::{TopDownView, TopKart};
@@ -32,8 +32,11 @@ use crate::panels::racehud::{self, Results};
 use crate::paths::Paths;
 use crate::play::Banner;
 use crate::play::choices::kart_color;
+use crate::play::duel::{Duel, Verdict};
+use crate::play::pilots;
 use crate::play::rival::{self, LapRecorder, Medal, RivalLaps};
 use crate::play::session::{BANNER_SECONDS, COUNTDOWN_FRAMES, Row, State, TrialSession};
+use crate::screens::duel as duel_hud;
 use crate::screens::losses::LossesScreen;
 use crate::sound::{self, Cue, Sound};
 
@@ -49,6 +52,12 @@ const CAMERA_LEAD: f64 = 0.6;
 const GHOST_RAMP: usize = 1;
 /// The ghost of the AI is teal, or pink if the player picked teal.
 const RIVAL_RAMPS: [usize; 2] = [3, 4];
+/// The karts of a duel: the beginners, and then each generation the next colour.
+const DUEL_RAMPS: [usize; 4] = [3, 4, 5, 2];
+/// The arms of the X where a beginner ended (m).
+const WRECK_REACH: f64 = 1.6;
+/// The keys that a duel has no use for: another circuit, the record, the other ghosts.
+const NOT_IN_A_DUEL: [&str; 6] = ["K", "F", "I", "1 2 3", "E", "N"];
 /// No tag on a ghost closer than this to the player (m).
 const LABEL_MIN_GAP: f64 = 5.0;
 /// The ghosts in the view from above: the record and the AI.
@@ -187,6 +196,12 @@ pub struct DriveScreen {
     rival_ghost: Ghost,
     /// The laps of the AI on this track, if it can drive it.
     rival: Option<RivalLaps>,
+    /// An AI that learns while the player races against it.
+    duel: Option<Duel>,
+    /// The beginners of the duel, on its first lap.
+    beginners: Vec<Ghost>,
+    /// Which of them have left their X on the ground, one bit each.
+    wrecks: u32,
     /// The laps of this session, and the best of them.
     recorder: LapRecorder,
     best: Option<Record>,
@@ -226,6 +241,21 @@ impl DriveScreen {
         Self::build(store, None, options)
     }
 
+    /// Against an AI that learns the circuit at the same time.
+    pub fn with_duel(paths: &Paths, options: DriveOptions, duel: Duel) -> Self {
+        let options = DriveOptions {
+            time_trial: false,
+            ..options
+        };
+        // Where there are no records: an old one would move the finish line, and the AI has
+        // learned with the one of the circuit.
+        let store = RecordStore::new(pilots::duel_folder(paths, &options.track));
+        let mut screen = Self::with_records(store, options);
+        screen.duel = Some(duel);
+        screen.restart();
+        screen
+    }
+
     fn build(store: RecordStore, paths: Option<Paths>, options: DriveOptions) -> Self {
         let track = options.track.clone();
         let racer = Racer::new(track.clone(), Start::default());
@@ -262,6 +292,9 @@ impl DriveScreen {
             ghost: Ghost::default(),
             rival_ghost: Ghost::default(),
             rival: None,
+            duel: None,
+            beginners: Vec::new(),
+            wrecks: 0,
             recorder: LapRecorder::default(),
             best: None,
             medal: None,
@@ -355,6 +388,11 @@ impl DriveScreen {
         self.rival_ghost.visual.as_ref()
     }
 
+    /// The duel, if this is one.
+    pub fn duel(&self) -> Option<&Duel> {
+        self.duel.as_ref()
+    }
+
     /// The laps of the AI to beat, if it can drive this track.
     pub fn rival(&self) -> Option<&RivalLaps> {
         self.rival.as_ref()
@@ -429,6 +467,7 @@ impl DriveScreen {
             let mut game = GameView::new(self.track.clone(), self.camera, self.variant);
             game.diagnostics = self.diagnostics;
             self.game = Some(game);
+            self.wrecks = 0;
             self.built = true;
         }
         self.loading = false;
@@ -454,6 +493,11 @@ impl DriveScreen {
         self.drift.reset();
         self.session =
             (self.trial.is_some() && self.options.race_format).then(TrialSession::default);
+        if let Some(duel) = &mut self.duel {
+            duel.restart();
+            // It lasts as many laps as the player does.
+            self.session = Some(TrialSession::new(u32::MAX));
+        }
         self.focus = (self.racer.kart.x, self.racer.kart.y);
         self.trail.clear();
         self.steps = 0;
@@ -539,6 +583,87 @@ impl DriveScreen {
         sound.play(cue);
     }
 
+    /// The player ends a lap of a duel.
+    fn on_duel_lap(&mut self, sound: &mut Sound) {
+        let (Some(duel), Some(session)) = (&mut self.duel, &mut self.session) else {
+            return;
+        };
+        let lap = *self.racer.lap_times.last().expect("a lap was completed");
+        session.valid &= !self.autopilot_on;
+        let verdict = duel.on_lap(lap);
+        let (banner, cue) = match verdict {
+            Verdict::Waiting => (None, Cue::Lap),
+            Verdict::Beaten => (Some(Banner::Beaten), Cue::Record),
+            Verdict::Lost => (Some(Banner::Lost), Cue::LastLap),
+            Verdict::Won => (Some(Banner::Won), Cue::Finish),
+            Verdict::Over => (Some(Banner::Over), Cue::Finish),
+        };
+        session.banner = banner.map(|banner| (banner, session.steps));
+        if duel.is_over() {
+            session.finished_step = Some(session.steps);
+        }
+        let mut text = duel_hud::announcement(duel, verdict);
+        if session.valid && !duel.save_mark() {
+            text.push_str(", marca sin guardar");
+        }
+        self.notify(text);
+        sound.play(cue);
+    }
+
+    /// The karts of the duel at this moment of the lap, and the X of the beginners that are out.
+    fn update_duel(&mut self) {
+        let Some(duel) = &self.duel else {
+            return;
+        };
+        let mine = self.options.kart_ramp;
+        let ramp = |k: usize| {
+            let free = DUEL_RAMPS.into_iter().filter(|&ramp| ramp != mine);
+            free.cycle().nth(k).unwrap_or_default()
+        };
+        // They are already on the track during the countdown.
+        let waiting = self
+            .session
+            .as_ref()
+            .map_or(0, |session| COUNTDOWN_FRAMES.saturating_sub(session.frame));
+        let clock = self.racer.lap_time() - f64::from(waiting) * DT;
+        let mut beginners = std::mem::take(&mut self.beginners);
+        beginners.resize_with(duel.beginners().len(), Ghost::default);
+        for (k, generation) in duel.beginners().iter().enumerate() {
+            let ghost = std::mem::take(&mut beginners[k]);
+            let tag = duel_hud::tag(duel, generation);
+            let time = clock + generation.head_start();
+            beginners[k] = self.follow_at(time, Some(&generation.drive), &tag, ramp(k), ghost);
+        }
+        self.beginners = beginners;
+        let rival = duel.rival().filter(|_| !duel.is_over());
+        let tag = rival.map_or(String::new(), |rival| duel_hud::tag(duel, rival));
+        let ghost = std::mem::take(&mut self.rival_ghost);
+        let lap = rival.map(|rival| &rival.drive);
+        let ghost = self.follow_lap(lap, &tag, ramp(duel.beaten as usize), ghost);
+        self.rival_ghost = ghost;
+        let first_lap = self.racer.laps() == 0;
+        if let (Some(game), Some(duel)) = (&mut self.game, &self.duel) {
+            for (k, generation) in duel.ladder.beginners.iter().enumerate() {
+                let ended = clock + generation.head_start() >= generation.lap_time();
+                if self.wrecks >> k & 1 == 0 && (!first_lap || ended) {
+                    let (x, y) = generation.wreck();
+                    game.world
+                        .texture
+                        .cross(x, y, WRECK_REACH, kart_ink(ramp(k)));
+                    self.wrecks |= 1 << k;
+                }
+            }
+        }
+    }
+
+    /// The gap to the generation on the track (s): negative is ahead of it.
+    fn duel_delta(&self) -> Option<f64> {
+        let rival = self.duel.as_ref()?.rival()?;
+        let racer = &self.racer;
+        let driven = racer.progress.distance - f64::from(racer.laps()) * self.track.length;
+        (driven > 1.0).then(|| racer.lap_time() - rival.drive.time_at(driven))
+    }
+
     /// Height of the road under a ghost: on a bridge it follows its own branch.
     fn ghost_ground(&self, ghost: &KartState, hint: &mut Option<usize>) -> f64 {
         if self.track.levels.is_none() {
@@ -553,10 +678,22 @@ impl DriveScreen {
     }
 
     /// The ghost of a lap at the current lap time, if it has not finished long ago.
-    fn follow_lap(&self, lap: Option<&Record>, name: &str, ramp: usize, mut ghost: Ghost) -> Ghost {
-        let time = self.racer.lap_time() + self.ahead;
+    fn follow_lap(&self, lap: Option<&Record>, name: &str, ramp: usize, ghost: Ghost) -> Ghost {
+        self.follow_at(self.racer.lap_time(), lap, name, ramp, ghost)
+    }
+
+    /// The same at some other time of that lap: none before it starts.
+    fn follow_at(
+        &self,
+        time: f64,
+        lap: Option<&Record>,
+        name: &str,
+        ramp: usize,
+        mut ghost: Ghost,
+    ) -> Ghost {
+        let time = time + self.ahead;
         let state = lap
-            .filter(|lap| time <= lap.lap_time + GHOST_HOLD)
+            .filter(|lap| (0.0..=lap.lap_time + GHOST_HOLD).contains(&time))
             .map(|lap| {
                 let (x, y, heading) = lap.pose_at(time);
                 KartState::at(x, y, heading)
@@ -578,6 +715,9 @@ impl DriveScreen {
     }
 
     fn update_ghosts(&mut self) {
+        if self.duel.is_some() {
+            return self.update_duel();
+        }
         let mine = self.options.kart_ramp;
         let ramp = if mine == GHOST_RAMP { 0 } else { GHOST_RAMP };
         let record = self
@@ -687,7 +827,11 @@ impl DriveScreen {
         let lap = self.recorder.update(&self.racer);
         let Some(trial) = &mut self.trial else {
             if lap.is_some_and(|_| laps > 0) {
-                sound.play(Cue::Lap);
+                if self.duel.is_some() {
+                    self.on_duel_lap(sound);
+                } else {
+                    sound.play(Cue::Lap);
+                }
             }
             return;
         };
@@ -706,6 +850,8 @@ impl DriveScreen {
     fn mode_label(&self) -> &'static str {
         if self.autopilot_on {
             "Piloto automático"
+        } else if self.duel.is_some() {
+            "Duelo"
         } else if self.trial.is_some() {
             "Contrarreloj"
         } else {
@@ -728,14 +874,20 @@ impl DriveScreen {
         };
         let lap_time = if finished { 0.0 } else { racer.lap_time() };
         let best = racer.best_lap().map(|best| fmt_clock(Some(best)));
-        racehud::lap_counter(
-            canvas,
-            hud,
-            (i64::from(session.lap_number()), i64::from(session.laps)),
-            &fmt_clock(Some(total)),
-            &fmt_clock(Some(lap_time)),
-            best.as_deref(),
-        );
+        if let Some(duel) = &self.duel {
+            if !finished {
+                duel_hud::panel(canvas, hud, duel, self.duel_delta());
+            }
+        } else {
+            racehud::lap_counter(
+                canvas,
+                hud,
+                (i64::from(session.lap_number()), i64::from(session.laps)),
+                &fmt_clock(Some(total)),
+                &fmt_clock(Some(lap_time)),
+                best.as_deref(),
+            );
+        }
         racehud::countdown(
             canvas,
             hud,
@@ -758,17 +910,16 @@ impl DriveScreen {
         } else if let (Some((banner, _)), Some(age)) = (session.banner, session.banner_age())
             && age < BANNER_SECONDS
         {
-            let look = if banner == Banner::Finish {
-                GOLD
-            } else {
-                AMBER
-            };
+            let look = if banner.is_good() { GOLD } else { AMBER };
             racehud::banner(canvas, hud, banner.text(), age, look, sign_y);
         }
         if !finished {
             return false;
         }
-        let rows = self.result_rows(session);
+        let rows = match &self.duel {
+            Some(duel) => duel_hud::result_rows(duel, session.valid),
+            None => self.result_rows(session),
+        };
         let lines: Vec<(&str, u8)> = rows
             .iter()
             .map(|(text, ink)| (text.as_str(), *ink))
@@ -831,9 +982,19 @@ impl DriveScreen {
     }
 
     fn draw_help(&mut self, canvas: &mut Surface) {
-        let plate = self
-            .help
-            .get_or_insert_with(|| help_plate(&HELP, HELP_LEFT));
+        let duel = self.duel.is_some();
+        let plate = self.help.get_or_insert_with(|| {
+            let mut rows = HELP.to_vec();
+            if duel {
+                rows.retain(|(key, _)| !NOT_IN_A_DUEL.contains(key));
+            }
+            let left = if duel {
+                rows.len().div_ceil(2)
+            } else {
+                HELP_LEFT
+            };
+            help_plate(&rows, left)
+        });
         draw_help(canvas, plate);
     }
 
@@ -851,6 +1012,7 @@ impl DriveScreen {
         let mut karts = vec![player.ahead(self.ahead)];
         karts.extend(self.ghost.visual.clone());
         karts.extend(self.rival_ghost.visual.clone());
+        karts.extend(self.beginners.iter().filter_map(|g| g.visual.clone()));
         let Some(mut game) = self.game.take() else {
             return;
         };
@@ -884,7 +1046,7 @@ impl DriveScreen {
         };
         if let Some(session) = &self.session {
             // The lap bar shows the laps; the mode panel only at first.
-            info.lap_panel = false;
+            info.lap_panel = self.duel.is_some() && session.state() == State::Racing;
             info.label_panel = session.state() == State::Countdown || self.show_help || self.paused;
         }
         game.draw(canvas, &pose, &karts, Some(info), ctx.dt, ctx.now);
@@ -930,19 +1092,15 @@ impl DriveScreen {
             road: racer.level_z(),
             ..TopKart::new(kart, kart_color(self.options.kart_ramp))
         }];
-        let ghosts = [&self.ghost, &self.rival_ghost];
-        karts.extend(
-            ghosts
-                .into_iter()
-                .zip(GHOST_INKS)
-                .filter_map(|(ghost, ink)| {
-                    let visual = ghost.visual.as_ref()?;
-                    Some(TopKart {
-                        road: visual.ground,
-                        ..TopKart::new(visual.kart, rgb(ink))
-                    })
-                }),
-        );
+        let ghosts = [&self.ghost, &self.rival_ghost].into_iter().zip(GHOST_INKS);
+        let beginners = self.beginners.iter().map(|ghost| (ghost, GHOST_INKS[1]));
+        karts.extend(ghosts.chain(beginners).filter_map(|(ghost, ink)| {
+            let visual = ghost.visual.as_ref()?;
+            Some(TopKart {
+                road: visual.ground,
+                ..TopKart::new(visual.kart, rgb(ink))
+            })
+        }));
         above.view.draw(
             canvas,
             &karts,
@@ -951,8 +1109,13 @@ impl DriveScreen {
             self.trail.make_contiguous(),
         );
         above.hud.begin_frame();
-        // Below the lap bar of the race format.
-        let top = if self.session.is_some() { 27 } else { 3 };
+        // Below the bar of the race format or of the duel, which goes away at the end.
+        let over = self.duel.as_ref().is_some_and(Duel::is_over);
+        let top = if self.session.is_some() && !over {
+            27
+        } else {
+            3
+        };
         self.draw_blocks(canvas, &mut above.hud, top, ctx.fps);
         let results_up = self.draw_session(canvas, &mut above.hud, Some(SIGN_Y));
         if !results_up {
@@ -1089,6 +1252,10 @@ impl DriveScreen {
             .session
             .as_ref()
             .is_some_and(|session| session.state() == State::Finished);
+        if self.duel.is_some() && matches!(key, Key::Char('1'..='3' | 'e' | 'n' | 'k' | 'f' | 'i'))
+        {
+            return;
+        }
         match key {
             Key::Escape => {
                 ctx.sound.play(Cue::Back);
@@ -1199,6 +1366,13 @@ impl Activity for DriveScreen {
     }
 
     fn frame(&mut self, canvas: &mut Surface, ctx: &mut Context) {
+        if let Some(duel) = &mut self.duel {
+            if ctx.interactive {
+                duel.follow();
+            } else {
+                duel.wait();
+            }
+        }
         // What the last frame spent building is not time to catch up with.
         let late = std::mem::take(&mut self.built);
         if !self.build_view(canvas, ctx) {

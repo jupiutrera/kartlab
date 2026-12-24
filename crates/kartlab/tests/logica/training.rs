@@ -248,7 +248,7 @@ fn a_trainer_that_ignores_the_stop_file_is_ended_after_the_grace() {
     assert!(!job.running());
 }
 
-fn write_job(folders: &Folders, pid: u32, stop: &Path, format: u32) {
+pub fn write_job(folders: &Folders, pid: u32, stop: &Path, format: u32) {
     let job = serde_json::json!({
         "format": format, "pid": pid, "started_at": 1_700_000_000_000_u64, "name": "previo",
         "total_steps": 400_000, "config": "previo.yaml", "log": folders.logs.join("x.log"),

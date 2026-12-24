@@ -16,6 +16,27 @@ Registro de los entrenamientos relevantes, el más reciente arriba. Cada entrada
 
 Los entrenamientos de noviembre de 2026 se hicieron con la versión en Python. Los scripts que nombran están en la etiqueta `python-final`.
 
+## 2026-12-24 · receta corta para el duelo (4 pruebas)
+
+- **Commit:** rama `feat/rival-que-aprende`, sin commit propio: se midió antes de guardar el código.
+- **Run:** no se guardan. Se repiten con `drive --duel`.
+- **Configuración:** `duel_recipe` en `crates/kartlab/src/play/pilots.rs`: semilla 0, 1M de pasos, 8 entornos, lote de 1.024, sin derrape y un solo circuito. El resto, lo de fábrica.
+- **Qué se probó:** si una IA que empieza de cero llega a ser un rival en lo que se tarda en dar una vuelta, y si mejora de forma que se note de una vuelta a la siguiente.
+- **Resultados:** 16 s de entrenamiento en Puerto, con 4 hilos; entre 18 y 23 s en los otros, medidos de dos en dos.
+
+  | Circuito | Primera vuelta entera | Última generación | Mejor IA que ya había |
+  | --- | --- | --- | --- |
+  | Puerto | 42,7 s | 40,8 s | 39,0 s |
+  | Cañón | 49,3 s | 44,5 s | 43,4 s |
+  | Meseta | 57,0 s | 54,7 s | 52,5 s |
+  | Un circuito propio | 71,0 s | 68,7 s | 64,9 s |
+
+- **Conclusiones:**
+  - Da la primera vuelta entera antes de que el jugador acabe la suya.
+  - El salto de la generación 1 a la 2 es grande: pasa de no llegar a ser más rápida que el piloto automático (46,2 s en Puerto).
+  - En el circuito propio, el mejor tiempo hecho a mano (67,1 s) queda entre la última generación y la mejor IA.
+- **Siguiente paso:** jugarlo. Si la generación 2 resulta dura para quien empieza, guardar más a menudo entre 64k y 200k pasos.
+
 ## 2026-12-24 · la IA aprende a derrapar (unas 100 pruebas)
 
 - **Commit:** `d7eb2a9`

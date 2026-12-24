@@ -12,7 +12,6 @@ use crate::app::Key;
 use crate::panels::brain::Side;
 use crate::panels::overlays::{Standing, standings};
 use crate::panels::racehud::{self, Results};
-use crate::play::Banner;
 use crate::play::drivers::PolicyDriver;
 use crate::play::session::COUNTDOWN_FRAMES;
 use crate::play::standings::{Controls, HumanRace, classify};
@@ -211,10 +210,7 @@ impl Scene for Versus {
             None,
         );
         if let Some((banner, since)) = race.banner {
-            let look = match banner {
-                Banner::Finish => GOLD,
-                Banner::LastLap => AMBER,
-            };
+            let look = if banner.is_good() { GOLD } else { AMBER };
             racehud::banner(canvas, hud, banner.text(), t - since, look, None);
         }
         if race.ended_at.is_some() {

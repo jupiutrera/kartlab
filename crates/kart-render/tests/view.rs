@@ -9,6 +9,7 @@ use kart_render::camera::CameraKind;
 use kart_render::hud::HudInfo;
 use kart_render::palette::Variant;
 use kart_render::surface::Surface;
+use kart_render::texture::build_floor_texture;
 use kart_render::view::GameView;
 use kart_render::visual::KartVisual;
 use kart_render::{CANVAS_H, CANVAS_W};
@@ -137,4 +138,34 @@ fn the_rays_start_at_the_kart_and_go_away() {
     assert!(rays.lengths.iter().all(|&d| d > 0.0 && d <= rays.range));
     view.show_rays(None);
     assert!(view.world.rays.is_none());
+}
+
+#[test]
+fn a_cross_on_the_ground_is_seen_from_afar() {
+    let track = plateau();
+    let (x, y, _) = track.pose_at(100.0, 0.0);
+    let mut texture = build_floor_texture(&track, 0);
+    let before = texture.clone();
+    let ink = 40;
+    texture.cross(x, y, 1.6, ink);
+    for (dx, dy, painted) in [
+        (0.0, 0.0, true),
+        (1.0, 1.0, true),
+        (-1.0, 1.0, true),
+        (1.4, 0.0, false),
+        (0.0, -1.4, false),
+        (3.0, 3.0, false),
+    ] {
+        let was = before.sample(x + dx, y + dy);
+        let expected = if painted { ink } else { was };
+        assert_eq!(texture.sample(x + dx, y + dy), expected, "{dx}, {dy}");
+    }
+    // The far levels have it too, and at the border nothing is written outside.
+    let count = |level: usize| {
+        let texels = texture.levels[level].texels.iter();
+        texels.filter(|&&texel| texel == ink).count()
+    };
+    assert!(count(1) > 4 && count(0) > 2 * count(1));
+    texture.cross(texture.origin.0, texture.origin.1, 5.0, ink);
+    texture.cross(-1e6, 1e6, 5.0, ink);
 }

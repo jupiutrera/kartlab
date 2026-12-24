@@ -18,9 +18,26 @@ cargo run --release
 
 La primera vez tarda uno o dos minutos en compilar. En Windows también vale con abrir `Jugar.bat`.
 
-Conducir y editar circuitos funciona desde el principio. Para ver a la IA o correr contra ella hay que entrenarla antes: en el menú, «Entrenar a la IA» y `random-tracks`. Tarda unos tres minutos.
+El duelo, conducir y editar circuitos funcionan desde el principio. Para los demás modos con la IA hay que entrenarla antes: en el menú, «Entrenar a la IA» y `random-tracks`. Tarda unos tres minutos.
 
-### Diez minutos de visita
+## Duelo: la IA aprende mientras corres
+
+![El duelo: en la primera vuelta, los karts que aún no saben conducir se salen en la curva](docs/img/duelo.png)
+
+```sh
+cargo run --release -- drive --duel --track harbor
+```
+
+La IA empieza a aprender el circuito desde cero cuando tú empiezas a correr. No está grabado: es un entrenamiento de verdad, que va en segundo plano y dura unos veinte segundos.
+
+- **Primera vuelta.** Corres entre karts con minutos de práctica. Se salen en las curvas y dejan una X en el suelo. Acabar la vuelta ya los supera.
+- **Las siguientes.** En cada una te espera una generación más rápida, con su tiempo y lo que ha practicado: la primera que da una vuelta entera en Puerto lleva 2,8 horas al volante. Si la superas, viene la siguiente.
+- **Tres vidas.** Cada vuelta perdida cuesta una y la misma generación repite. Un empate es tuyo.
+- **La última** es la mejor IA que tengas para ese circuito, si has entrenado alguna.
+
+En un mismo circuito las generaciones son siempre las mismas, así que tu marca, cuántas has superado, se puede comparar. Se guarda en `pilots/`. No vale para circuitos con cruces ni para los de evaluación.
+
+## Diez minutos de visita
 
 1. **Enséñale un circuito.** «Entrenar a la IA» → «Aprender un circuito». Verás en el mapa hasta dónde llega cada intento, hasta que da la vuelta entera; en naranja, donde derrapa. Tarda algo más de un minuto.
 2. **Corre contra su fantasma.** «Contrarreloj» en ese mismo circuito: su mejor vuelta marca el oro.

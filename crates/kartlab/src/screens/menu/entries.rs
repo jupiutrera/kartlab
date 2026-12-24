@@ -22,6 +22,7 @@ pub enum Step {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Launch {
+    Duel,
     Versus,
     TimeTrial,
     FreeDrive,
@@ -81,7 +82,15 @@ const PLAY: Option<&str> = Some("JUGAR");
 const WATCH: Option<&str> = Some("VER A LA IA");
 const CREATE: Option<&str> = Some("CREAR");
 
-pub const ENTRIES: [Entry; 10] = [
+pub const ENTRIES: [Entry; 11] = [
+    entry(
+        "duelo",
+        "Duelo: la IA aprende",
+        "Empieza sin saber y mejora en cada vuelta",
+        PLAY,
+        &[Step::Kart, Step::LearnTrack],
+        Some(Launch::Duel),
+    ),
     Entry {
         needs_run: true,
         no_crossings: true,

@@ -16,7 +16,7 @@ Se construyen **después** del port completo (fases 3 y 4 de `docs/plan-rust.md`
 | F6 | Mapa "dónde pierdes" | 150-250 | 3.150 |
 | F7 | Captura con F12 | 30 | 3.180 |
 
-F8 se añadió el 24 de diciembre, a petición del usuario.
+F8 y F9 se añadieron el 24 de diciembre, a petición del usuario. F9 salió de otro debate, entre dos agentes que eligieron por separado la misma idea.
 
 ## Hechos comprobados (donde las dos partes no coincidían)
 
@@ -268,6 +268,30 @@ Test con dos vueltas sintéticas: el tramo rojo y el peor son los esperados, y l
 - Una vuelta entera dibujada pegado a los postes y bajo los pórticos no falla.
 - Media por fotograma en persecución por debajo de 0,5 ms (0,35 ms medidos; antes, 0,26).
 - Récords, modelos y `PHYSICS_VERSION` no cambian.
+
+---
+
+## F9. Duelo: la IA aprende mientras corres
+
+**Qué es:** lo que ningún otro juego de karts tiene. El rival no sabe conducir cuando se apaga el semáforo; aprende el circuito mientras el jugador corre, y en cada vuelta sale la siguiente generación.
+
+- **Entrenamiento de verdad.** Un proceso aparte con prioridad baja: 1M de pasos, unos 20 s. Solo ve ese circuito y no derrapa: así da vueltas enteras a los pocos segundos. La receta (`duel_recipe`) no es la de los especialistas y no la toca.
+- **Generación 1.** Hasta cuatro karts con 0, 16k, 32k y 64k pasos. Salen antes que el jugador, cada uno a tiempo de acabar justo delante de él, y dejan una X. Cualquier vuelta los supera.
+- **Las demás.** De los guardados cada 50k pasos solo corren los que dan tres vueltas limpias y mejoran en 0,3 s o más a la generación anterior. Corre su mejor vuelta lanzada contra la del jugador.
+- **La última** es la mejor IA que ya hubiera para el circuito (`rival::find`).
+- **Reglas.** Tres vidas; un empate en centésimas es del jugador; una vuelta perdida cuesta una vida y repite la misma generación. Si la siguiente aún no ha aprendido, la vuelta no cuenta.
+- **La práctica en horas** es el tiempo simulado: un paso son 1/15 s, así que 1M de pasos son 19 h.
+- **Marca:** generaciones superadas, en `pilots/<circuito>/duelo.json`. No se guarda si se ha usado el piloto automático.
+- **No deja rastro:** la carpeta del entrenamiento se borra al acabar de aprender o al salir. No escribe en `runs/` ni en `records/`.
+
+### Aceptación
+- Con la misma semilla, las mismas generaciones.
+- Salir a mitad del entrenamiento lo para y borra su carpeta.
+- Ningún fotograma espera: el entrenador va en su proceso y las pruebas de cada generación, en un hilo.
+- No admite circuitos de evaluación ni con cruces, ni arranca si ya hay un entrenamiento del menú en marcha.
+
+### Sin comprobar
+Nadie lo ha jugado todavía con las manos. La dificultad está medida con tiempos, no con sensaciones: ver `docs/experimentos.md`.
 
 ---
 
