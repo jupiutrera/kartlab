@@ -6,6 +6,18 @@
 use crate::rect::Rect;
 use crate::surface::Surface;
 
+/// A coordinate without the noise of its last digits, which is not the same on every system: what
+/// is centred on the screen falls exactly between two pixels, and a hair decided to which it went.
+pub fn steady(v: f64) -> f64 {
+    const GRID: f64 = (1 << 20) as f64;
+    (v * GRID).round_ties_even() / GRID
+}
+
+/// The pixel nearest to a coordinate.
+pub fn nearest(v: f64) -> i32 {
+    steady(v).round_ties_even() as i32
+}
+
 /// Coordinates in pixels. Fractions are cut off, not rounded.
 pub type Point = (f64, f64);
 
@@ -249,5 +261,28 @@ fn paint_ellipse(picture: &mut Surface, colour: u32, w: i32, h: i32, inset: i32)
         for y in [cy - away as i32, cy + away as i32 - even_y] {
             picture.span(cx - reach, cx + reach - even_x, y, colour);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_digits_do_not_move_what_falls_between_two_pixels() {
+        for middle in [-3.5, -0.5, 0.5, 123.5, 124.5] {
+            let there = nearest(middle);
+            for noise in [-1e-9, -1e-12, 1e-12, 1e-9] {
+                assert_eq!(nearest(middle + noise), there, "{middle} {noise}");
+            }
+        }
+    }
+
+    #[test]
+    fn whole_pixels_and_clear_fractions_stay_where_they_were() {
+        for whole in [-4.0, 0.0, 160.0] {
+            assert_eq!(steady(whole).to_bits(), f64::to_bits(whole));
+        }
+        assert_eq!([nearest(-4.4), nearest(7.49), nearest(7.51)], [-4, 7, 8]);
     }
 }

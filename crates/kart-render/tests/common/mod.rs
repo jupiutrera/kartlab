@@ -16,26 +16,13 @@ pub fn golden_json<T: serde::de::DeserializeOwned>(name: &str) -> T {
     serde_json::from_str(&text).expect("the golden file has the expected shape")
 }
 
-/// The pictures were recorded on Windows, where they have to be equal. The sines and square roots
-/// of other systems differ in the last digit, which moves the odd pixel one place: there a few
-/// may differ, and a glow by a shade.
-const EXACT: bool = cfg!(windows);
-const SLACK: usize = if EXACT { 0 } else { 40 };
-const SHADE: u32 = if EXACT { 0 } else { 16 };
-
-fn alike(a: u32, b: u32) -> bool {
-    [0, 8, 16]
-        .iter()
-        .all(|shift| (a >> shift & 0xFF).abs_diff(b >> shift & 0xFF) <= SHADE)
-}
-
 /// How many pixels of two pictures differ.
 pub fn differing(ours: &Surface, theirs: &Surface) -> usize {
     assert_eq!(ours.size(), theirs.size());
     ours.pixels
         .iter()
         .zip(&theirs.pixels)
-        .filter(|&(&a, &b)| !alike(a, b))
+        .filter(|(a, b)| a != b)
         .count()
 }
 
@@ -48,7 +35,7 @@ pub fn assert_picture(ours: &Surface, name: &str, allowed: usize) {
     let wrong = theirs
         .as_ref()
         .map_or(usize::MAX, |theirs| differing(ours, theirs));
-    if wrong > allowed + SLACK {
+    if wrong > allowed {
         ours.save_png(&shown).expect("the picture can be written");
         if let Ok(theirs) = theirs {
             let mut marked = theirs.clone();
