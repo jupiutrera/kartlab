@@ -70,7 +70,7 @@ const HELP: [(&str, &str); 22] = [
     ("P", "pausa"),
     ("Mayús", "derrape y turbo"),
     ("Tab", "piloto automático"),
-    ("1 2 3", "Puerto, Cañón, Meseta"),
+    ("1 2 3", "circuitos fijos"),
     ("E", "otra evaluación"),
     ("N", "circuito aleatorio"),
     ("L", "modo ligero"),

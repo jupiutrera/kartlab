@@ -20,7 +20,7 @@ const HELP_ROWS: [(&str, &str); 17] = [
     ("F2", "cambiar el nombre"),
     ("C", "hacer cruce donde se corta"),
     ("Clic en una X", "elegir un cruce"),
-    ("B / O", "puente o a nivel / rama de arriba"),
+    ("B / O", "puente / rama de arriba"),
     ("Ctrl + Z / Ctrl + Y", "deshacer / rehacer"),
     ("Ctrl + S", "guardar (Mayús: guardar como)"),
     ("F5 / T", "probar conduciendo"),
@@ -109,6 +109,8 @@ fn draw_help(canvas: &mut Surface) {
     for (row, (key, what)) in (0..).zip(HELP_ROWS) {
         let y = plate.y + 19 + row * LINE;
         ui::text(canvas, key, plate.x + 6, y, ui::TEXT);
-        ui::text(canvas, what, plate.x + 6 + column, y, ui::STONE_LIGHT);
+        let x = plate.x + 6 + column;
+        debug_assert!(x + ui::measure(what) < plate.right(), "cut: {what}");
+        ui::text(canvas, what, x, y, ui::STONE_LIGHT);
     }
 }

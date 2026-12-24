@@ -78,3 +78,10 @@ Los datos de referencia de `tests/golden/` se grabaron con Python y se quedan co
 Las referencias se comparan píxel a píxel, sin margen, en Windows y en Linux. Solo se regraba una cuando el dibujo cambia a propósito, y se anota aquí.
 
 - `drive_countdown.png`, `drive_help.png` y `drive_results_3d.png` (24 de diciembre de 2026): el halo del fantasma o el kart quedan un píxel al lado. El kart está en el centro de la pantalla (x = 160 ± 10⁻¹²) y, si el dibujo mide un número impar de píxeles, su borde cae justo entre dos. Lo decidía el último decimal de los senos, que no es igual en todos los sistemas. Ahora `draw::steady` quita ese ruido antes de redondear. Se probaron 27 reglas fijas de redondeo y ninguna reproducía todas las referencias, porque unas se grabaron con el ruido hacia un lado y otras hacia el otro.
+- Funciones nuevas y repaso de los paneles (24 de diciembre de 2026):
+  - `title.png`: las versiones ya no quedan debajo de «Pulsa una tecla», y sobra la línea con el nombre del entrenamiento.
+  - `chart.png` y `overlays.png`: «Esperando datos…», los nombres largos y la línea de versiones caben en su sitio.
+  - `menu_options.png`: filas de sonido y volumen.
+  - `menu_train.png` y `menu_job.png`: fila «Aprender un circuito» y barra de desplazamiento. En `menu.json`, el recorrido de `train` baja una fila más para llegar al mismo entrenamiento largo.
+  - `drive_help.png`, `drive_above_help.png` y `editor/help.png`: teclas nuevas, y ningún texto cortado.
+  - `live_3d.png`, `live_3d_brain.png` y `live_above_brain.png`: ayuda con la H, la gráfica separada del panel, el rayo que más mira la IA, y el cerebro sin el minimapa asomando por debajo.

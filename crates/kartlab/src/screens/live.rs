@@ -453,9 +453,13 @@ impl LiveScreen {
         game.show_rays(self.rays.then(|| &karts[focus]));
         game.draw(canvas, &pose, &karts, Some(info), ctx.dt, ctx.now);
         let (w, h) = CHART_3D.size;
-        let at = game
-            .hud
-            .reserve(Rect::new(CANVAS_W - w - 4, (CANVAS_H - h) / 2, w, h));
+        let x = CANVAS_W - w - 4;
+        // Half way down, or lower to leave some air under the panel of the version.
+        let above = game.hud.reserved().iter();
+        let above = above.filter(|panel| panel.right() > x && panel.y < CANVAS_H / 2);
+        let y = above.map(|panel| panel.y + panel.h + 3).max().unwrap_or(0);
+        let at = Rect::new(x, y.max((CANVAS_H - h) / 2), w, h);
+        let at = game.hud.reserve(at);
         CHART_3D.draw(canvas, (at.x, at.y), self.metrics.rows(), Some(marker));
         self.game = Some(game);
         let whole = canvas.rect();

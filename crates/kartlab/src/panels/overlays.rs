@@ -345,7 +345,10 @@ pub fn help_plate(rows: &[(&'static str, &'static str)], left: usize) -> Surface
             })
             .collect()
     };
-    build_help(None, &[column(&rows[..left]), column(&rows[left..])])
+    let plate = build_help(None, &[column(&rows[..left]), column(&rows[left..])]);
+    // As wide as it can be: something did not fit.
+    debug_assert!(plate.width() < CANVAS_W - 4, "the help is cut");
+    plate
 }
 
 /// A help plate in the middle of a dimmed frame.
