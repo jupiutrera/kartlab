@@ -72,3 +72,9 @@ Los datos de referencia de `tests/golden/` se grabaron con Python y se quedan co
 | `test_viewer.py` | `app/visor.rs` (título, modos, versiones, teclas, circuitos, errores y órdenes), `app/logica/versions.rs` | La carga en hilo, la caché de vistas y VecNormalize no existen en Rust. |
 | `test_vsai.py` | `app/logica/race.rs`, `drivers.rs`, `versions.rs`, `app/panels.rs`, `app/visor.rs` (`the_player_drives_with_the_arrows_or_wasd_and_s_brakes`, `enter_races_again_once_the_results_are_out`, `the_command_takes_its_options_and_saves_a_screenshot`) | Los casos que usaban un run concreto del usuario: los tests no dependen de sus ficheros. |
 | `test_vsai_bridge.py` | `app/logica/race.rs`, `app/visor.rs` (`every_kart_is_drawn_at_the_height_of_its_road`, `the_standings_work_all_the_way_round_a_circuit_with_a_bridge`) | Nada relevante. |
+
+## Capturas regrabadas
+
+Las referencias se comparan píxel a píxel, sin margen, en Windows y en Linux. Solo se regraba una cuando el dibujo cambia a propósito, y se anota aquí.
+
+- `drive_countdown.png`, `drive_help.png` y `drive_results_3d.png` (24 de diciembre de 2026): el halo del fantasma o el kart quedan un píxel al lado. El kart está en el centro de la pantalla (x = 160 ± 10⁻¹²) y, si el dibujo mide un número impar de píxeles, su borde cae justo entre dos. Lo decidía el último decimal de los senos, que no es igual en todos los sistemas. Ahora `draw::steady` quita ese ruido antes de redondear. Se probaron 27 reglas fijas de redondeo y ninguna reproducía todas las referencias, porque unas se grabaron con el ruido hacia un lado y otras hacia el otro.

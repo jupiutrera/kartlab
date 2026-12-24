@@ -753,8 +753,8 @@ impl WorldRenderer {
                 Item::Dot { ramp, x, y } => {
                     let light = KART_RAMPS[ramp % KART_RAMPS.len()][2];
                     canvas.set(
-                        x.round_ties_even() as i32,
-                        y.round_ties_even() as i32,
+                        draw::nearest(x),
+                        draw::nearest(y),
                         rgb(palette().remap(self.variant)[usize::from(light)]),
                     );
                 }
@@ -790,8 +790,8 @@ impl WorldRenderer {
             let size = f64::from(halo.width());
             canvas.blit_add(
                 halo,
-                (x - size / 2.0).round_ties_even() as i32,
-                (y - size * 0.6).round_ties_even() as i32,
+                draw::nearest(x - size / 2.0),
+                draw::nearest(y - size * 0.6),
             );
         }
         let shrink = 1.0 - (v.lift / LIFT_SHRINK).min(1.0) / 3.0;
@@ -816,7 +816,7 @@ impl WorldRenderer {
         let sprite = self
             .sprites
             .kart(v.ramp, kart.heading - bearing, elevation, scale);
-        let top = (y - sprite.anchor.1).round_ties_even() as i32;
+        let top = draw::nearest(y - sprite.anchor.1);
         blit_at(
             canvas,
             &sprite.image,
@@ -826,7 +826,7 @@ impl WorldRenderer {
         if let Some(label) = v.label.as_deref().filter(|label| !label.is_empty()) {
             // The interface font with an outline, in the light ink of the kart.
             let (w, h) = (font::measure(label) + 2, font::GLYPH_H + 2);
-            let mut area = Rect::new(x.round_ties_even() as i32 - w / 2, top - 1 - h, w, h);
+            let mut area = Rect::new(draw::nearest(x) - w / 2, top - 1 - h, w, h);
             while labels.iter().any(|other| area.overlaps(other)) {
                 area.y -= area.h; // karts side by side: stack
             }
@@ -924,11 +924,7 @@ fn rear_wheels(kart: &KartState) -> [(f64, f64); 2] {
 
 /// Copy with the corner at a point given in fractions of pixel.
 fn blit_at(canvas: &mut Surface, picture: &Surface, x: f64, y: f64) {
-    canvas.blit(
-        picture,
-        x.round_ties_even() as i32,
-        y.round_ties_even() as i32,
-    );
+    canvas.blit(picture, draw::nearest(x), draw::nearest(y));
 }
 
 #[cfg(test)]

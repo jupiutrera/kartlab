@@ -203,8 +203,9 @@ impl EditorApp {
                 let l0 = -width / 2.0 + f64::from(column) * square;
                 let l1 = l0 + square;
                 let quad = [(s0, l0), (s1, l0), (s1, l1), (s0, l1)].map(|(s, lateral)| {
-                    self.view
-                        .to_screen([p[0] + tx * s + nx * lateral, p[1] + ty * s + ny * lateral])
+                    let at = [p[0] + tx * s + nx * lateral, p[1] + ty * s + ny * lateral];
+                    let (x, y) = self.view.to_screen(at);
+                    (draw::steady(x), draw::steady(y))
                 });
                 draw::polygon(canvas, rgb(colour), &quad);
             }

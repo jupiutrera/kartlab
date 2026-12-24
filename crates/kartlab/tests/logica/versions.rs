@@ -148,4 +148,8 @@ fn new_versions_are_noticed_every_few_seconds() {
     assert!(library.refresh(10.0));
     assert_eq!(library.steps(), [1, 2]);
     assert!(!library.refresh(10.0));
+    // A folder that goes away does not take what is on screen with it.
+    fs::remove_dir_all(run.checkpoints()).unwrap();
+    assert!(!library.refresh(10.0));
+    assert_eq!(library.steps(), [1, 2]);
 }

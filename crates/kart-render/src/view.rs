@@ -166,7 +166,7 @@ impl GameView {
     }
 
     /// The last touch of a frame, once every panel is on it: the notice goes where none of them
-    /// is. `fps` is what the window manages, if it is known.
+    /// is. `fps` is what the window manages; `None` just after something held it up.
     pub fn finish(&mut self, canvas: &mut Surface, fps: Option<f64>, now: f64) {
         let since = self.since_opened(now);
         self.hud.draw_notice(canvas, since);
@@ -174,8 +174,9 @@ impl GameView {
             self.hud
                 .draw_diagnostics(canvas, fps, &self.timings, self.world.light_mode());
         }
-        if let Some(fps) = fps {
-            self.watch_fps(fps, now);
+        match fps {
+            Some(fps) => self.watch_fps(fps, now),
+            None => self.forget_fps(),
         }
     }
 

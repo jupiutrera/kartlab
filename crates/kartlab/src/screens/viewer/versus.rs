@@ -197,7 +197,7 @@ impl Scene for Versus {
             hud,
             (i64::from((me.laps_done() + 1).min(laps)), i64::from(laps)),
             &ui::fmt_clock(Some(race.ended_at.unwrap_or(t))),
-            &ui::fmt_clock(Some(me.lap_time_at(t))),
+            &ui::fmt_clock(Some(me.lap_time_at(race.ended_at.unwrap_or(t)))),
             me.best_lap()
                 .map(|best| ui::fmt_clock(Some(best)))
                 .as_deref(),
