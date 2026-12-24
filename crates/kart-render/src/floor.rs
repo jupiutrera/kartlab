@@ -10,12 +10,26 @@ use crate::texture::{BAYER4, FloorTexture};
 
 /// Above 0 picks coarser mipmap levels sooner: less shimmer far away.
 const MIP_BIAS: f64 = 0.35;
+/// Far away a pixel covers much more ground along the view than across it. The levels are chosen
+/// as if it covered this many times less along: at full length a road of 12 m melts into the grass
+/// from 80 m on, and with nothing taken off it shimmers.
+const ALONG_SHARE: f64 = 7.0;
 
 /// What one computed screen row needs.
 struct Row {
     /// Distance along the view, in texels.
     ahead: f32,
     level: i32,
+    /// The screen row, from the centre of the picture, and the distance along the ray (texels).
+    below: f64,
+    along_ray: f64,
+}
+
+/// Where a row looks from a camera that sees more than its lens: distance along the view, and how
+/// much farther to the sides than in the table.
+struct Reach {
+    ahead: f32,
+    side: f32,
 }
 
 pub struct FloorRenderer {
@@ -68,13 +82,16 @@ impl FloorRenderer {
             } else {
                 1.0
             };
-            let footprint = (t[row] / focal).max(spacing * row_step as f64) * tpm;
+            let along = spacing * row_step as f64 / ALONG_SHARE;
+            let footprint = (t[row] / focal).max(along) * tpm;
             let level = (footprint.max(1e-9).log2() + MIP_BIAS)
                 .floor()
                 .clamp(0.0, (texture.levels.len() - 1) as f64);
             rows.push(Row {
                 ahead: (ahead[row] * tpm) as f32,
                 level: level as i32,
+                below: row as f64 + 0.5 - cy,
+                along_ray: t[row] * tpm,
             });
             let haze =
                 ((ahead[row] - lens.fog_start) / (lens.fog_end - lens.fog_start)).clamp(0.0, 1.0);
@@ -113,6 +130,25 @@ impl FloorRenderer {
         )
     }
 
+    /// Where every row looks with the view opened up `wide` more. The horizon does not move, so
+    /// the rows are the same ones.
+    fn reach(&self, row: &Row, wide: f64, tpm: f64) -> Reach {
+        if wide == 0.0 {
+            return Reach {
+                ahead: row.ahead,
+                side: 1.0,
+            };
+        }
+        let (focal, pitch) = self.projection.widened(wide);
+        let (sin_p, cos_p) = pitch.sin_cos();
+        let b = row.below / focal;
+        let along_ray = self.projection.lens.height * tpm / (sin_p + b * cos_p);
+        Reach {
+            ahead: (along_ray * (cos_p - b * sin_p)) as f32,
+            side: (along_ray / focal / (row.along_ray / self.projection.focal)) as f32,
+        }
+    }
+
     /// Write the palette indices of the floor into `out`, a picture of the projection's size.
     /// Rows above the floor are left alone.
     pub fn render(
@@ -144,16 +180,23 @@ impl FloorRenderer {
             let level = (row.level + shift).clamp(0, last);
             let mip = &texture.levels[level as usize];
             let scale = 0.5f32.powi(level);
-            let (base_u, base_v) = (u0 + forward_u * row.ahead, v0 - forward_v * row.ahead);
-            let (right, bottom) = (mip.width as i32 - 1, mip.height as i32 - 1);
+            let reach = self.reach(row, pose.wide, texture.tpm);
+            let (base_u, base_v) = (u0 + forward_u * reach.ahead, v0 - forward_v * reach.ahead);
+            let (side_u, side_v) = (side_u * reach.side, side_v * reach.side);
+            let (width_in, height_in) = (mip.width as u32, mip.height as u32);
             let start = (self.first_row + index * self.row_step) * width;
             let lateral = &self.lateral[index * width..][..width];
             let fog = &self.fog[index * width..][..width];
             for ((pixel, &side), &fog) in out[start..start + width].iter_mut().zip(lateral).zip(fog)
             {
-                let u = (((side * side_u + base_u) * scale) as i32).clamp(0, right);
-                let v = (((side * side_v + base_v) * scale) as i32).clamp(0, bottom);
-                let texel = mip.texels[v as usize * mip.width + u as usize];
+                let (u, v) = (side * side_u + base_u, side * side_v + base_v);
+                let (column, line) = ((u * scale) as i32, (v * scale) as i32);
+                // A negative one is a huge one.
+                let texel = if (column as u32) < width_in && (line as u32) < height_in {
+                    mip.texels[line as usize * mip.width + column as usize]
+                } else {
+                    texture.beyond(u, v, level)
+                };
                 // The table has 8 levels of 64 colours: the mask only removes a bounds check.
                 *pixel = fog_table[(usize::from(fog) + usize::from(texel)) & 511];
             }
@@ -190,7 +233,7 @@ mod tests {
             x: x - 8.0 * heading.cos(),
             y: y - 8.0 * heading.sin(),
             heading,
-            z: 0.0,
+            ..CameraPose::default()
         };
         for lens in [CHASE, BROADCAST, TOP] {
             let projection = Projection::new(320, 180, lens);
@@ -212,6 +255,38 @@ mod tests {
                 }
             }
             assert!(checked > 50);
+        }
+    }
+
+    /// Opened up by the speed, the floor still goes under what stands on it, and the horizon does
+    /// not move.
+    #[test]
+    fn a_wider_view_sees_the_same_ground_the_scenery_stands_on() {
+        let projection = Projection::new(320, 180, CHASE);
+        let texture = texture();
+        let floor = FloorRenderer::new(projection, &texture, 1);
+        let mut pose = CameraPose {
+            z: -0.7,
+            ..CameraPose::default()
+        };
+        let horizon = |pose: &CameraPose| projection.from(pose).project(1e9, 0.0, 0.0).y;
+        let narrow = horizon(&pose);
+        for wide in [0.0, 0.1, 0.32, 0.64] {
+            pose.wide = wide;
+            assert!((horizon(&pose) - narrow).abs() < 1e-3, "{wide}");
+            let eye = (CHASE.height + pose.z) / CHASE.height;
+            for row in (floor.first_row + 4..180).step_by(9) {
+                let reach = floor.reach(&floor.rows[row - floor.first_row], wide, texture.tpm);
+                let ahead = f64::from(reach.ahead) / texture.tpm * eye;
+                let table = floor.lateral[(row - floor.first_row) * 320 + 40];
+                let right = f64::from(table * reach.side) / texture.tpm * eye;
+                let seen = projection.from(&pose).project(ahead, -right, 0.0);
+                assert!((seen.x - 40.5).abs() < 0.05, "{wide} {row}: {seen:?}");
+                assert!(
+                    (seen.y - row as f64 - 0.5).abs() < 0.05,
+                    "{wide} {row}: {seen:?}"
+                );
+            }
         }
     }
 
@@ -244,7 +319,7 @@ mod tests {
             x: 10.0,
             y: 5.0,
             heading: 1.0,
-            z: 0.0,
+            ..CameraPose::default()
         };
         floor.render(
             &mut buffer,

@@ -22,3 +22,14 @@ pub struct KartVisual {
     /// Where it has been, newest first; a ghost shows it as dots.
     pub trail: Vec<(f64, f64)>,
 }
+
+impl KartVisual {
+    /// The same kart `seconds` later, if it keeps going as it was: for what is drawn between two
+    /// steps of the simulation.
+    #[must_use]
+    pub fn ahead(mut self, seconds: f64) -> Self {
+        self.kart.x += self.kart.vx * seconds;
+        self.kart.y += self.kart.vy * seconds;
+        self
+    }
+}

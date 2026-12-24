@@ -145,14 +145,16 @@ pub fn polygon(target: &mut Surface, colour: u32, points: &[Point]) {
             let crossed = upper.1 != lower.1
                 && ((y >= upper.1 && y < lower.1) || (y == bottom && lower.1 == bottom));
             if crossed {
-                let along =
-                    ((y - upper.1) * (lower.0 - upper.0)) as f32 / (lower.1 - upper.1) as f32;
+                // Something right beside the camera has corners very far off the screen.
+                let wide = |from: i32, to: i32| i64::from(to) - i64::from(from);
+                let along = wide(upper.1, y).saturating_mul(wide(upper.0, lower.0)) as f32
+                    / wide(upper.1, lower.1) as f32;
                 let along = if crossings.len().is_multiple_of(2) {
                     along.floor()
                 } else {
                     along.ceil()
                 };
-                crossings.push(along as i32 + upper.0);
+                crossings.push((along as i32).saturating_add(upper.0));
             }
         }
         crossings.sort_unstable();

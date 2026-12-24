@@ -1196,6 +1196,7 @@ mod tests {
                 y: y - 8.0 * heading.sin(),
                 heading,
                 z,
+                ..CameraPose::default()
             };
             bridge.fit_margin = 1e12;
             let whole = picture(&mut bridge, &pose, lens);

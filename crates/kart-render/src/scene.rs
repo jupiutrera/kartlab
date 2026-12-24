@@ -15,11 +15,13 @@ use kart_core::rng::Rng;
 use kart_core::track::Track;
 
 use crate::bridge::{BridgePart, BridgeRenderer};
-use crate::camera::{CameraPose, Lens, Projection};
+use crate::camera::{CameraPose, Lens, Projection, View};
 use crate::draw;
 use crate::floor::FloorRenderer;
 use crate::font;
-use crate::palette::{Ink, KART_RAMPS, RAY_RAMP, Variant, channels, ink, palette, rgb};
+use crate::palette::{
+    COLOURS, FOG_LEVELS, Ink, KART_RAMPS, RAY_RAMP, Variant, channels, ink, palette, rgb,
+};
 use crate::rect::Rect;
 use crate::sky::Sky;
 use crate::sparks::{
@@ -27,7 +29,7 @@ use crate::sparks::{
 };
 use crate::sprites::{PropKind, SpriteBank, VOXEL};
 use crate::surface::Surface;
-use crate::texture::{FloorTexture, SUN, paint_floor};
+use crate::texture::{FloorTexture, SUN, hash_noise, paint_floor};
 use crate::ui::Text;
 use crate::visual::KartVisual;
 use crate::{CANVAS_H, CANVAS_SIZE, CANVAS_W};
@@ -47,6 +49,30 @@ const LIFT_SHRINK: f64 = 0.5;
 const MARKS_BELOW: f64 = 0.15;
 /// In a tunnel, karts on a road higher than this are hidden by the deck (m).
 const HIDDEN_ABOVE: f64 = 0.5;
+/// Scenery smaller than this on the screen is not drawn (px).
+const SMALLEST: f64 = 1.4;
+/// Between the marker posts of each side (m).
+const POST_EVERY: f64 = 12.0;
+/// Between the gates, more or less (m), and the tightest bend they stand on (1/m).
+const GATE_EVERY: f64 = 210.0;
+const GATE_BEND: f64 = 1.0 / 70.0;
+/// The beam of a gate: from here to here over the road, and the width of the posts (m).
+const GATE_BEAM: (f64, f64) = (4.6, 5.8);
+const GATE_POST: f64 = 0.45;
+const GATE_BLOCKS: usize = 14;
+/// The woods reach this far beyond the track, with a tree in most squares of this size (m).
+const WOODS_REACH: f64 = 320.0;
+const WOODS_CELL: f64 = 30.0;
+/// The air: a mote in some of the squares of this size (m), as far as this.
+const AIR_CELL: f64 = 3.0;
+const AIR_REACH: i32 = 9;
+/// Below the first speed (m/s) nothing shows, and from the second on every mote does.
+const AIR_FROM: f64 = 13.0;
+const AIR_FULL: f64 = 32.0;
+/// The middle of the picture that is left without air, as a share of its width.
+const AIR_CLEAR: f64 = 0.4;
+/// A streak is what a mote moves on the screen in this long (s).
+const AIR_STREAK: f64 = 0.06;
 
 /// An item of scenery standing beside the road.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,6 +81,106 @@ pub struct Prop {
     pub x: f64,
     pub y: f64,
     pub seed: u32,
+}
+
+/// A gate over the road: two posts and a beam to drive under.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gate {
+    /// The feet of the posts.
+    pub left: (f64, f64),
+    pub right: (f64, f64),
+    /// The one on the finish line is chequered.
+    pub finish: bool,
+}
+
+impl Gate {
+    fn centre(&self) -> (f64, f64) {
+        (
+            (self.left.0 + self.right.0) / 2.0,
+            (self.left.1 + self.right.1) / 2.0,
+        )
+    }
+}
+
+/// Whether something can stand beside or over the road at `s` without getting in the way of a
+/// bridge or of the other road of a crossing.
+fn clear_of_crossings(track: &Track, s: f64) -> bool {
+    let (x, y, _) = track.pose_at(s, 0.0);
+    let reach = 2.5 * track.width + 10.0;
+    track.height_at(s) == 0.0
+        && track
+            .crossings
+            .iter()
+            .all(|crossing| (x - crossing.x).hypot(y - crossing.y) > reach)
+}
+
+/// One gate on the finish line and the others spread along the straighter parts of the lap.
+pub fn place_gates(track: &Track) -> Vec<Gate> {
+    let count = (track.length / GATE_EVERY).round_ties_even().max(1.0) as usize;
+    let aside = track.half_width + 1.2;
+    (0..count)
+        .filter_map(|k| {
+            let s = track.length * k as f64 / count as f64;
+            let bend = track.curvature[track.index_at(s)].abs();
+            if !clear_of_crossings(track, s) || (k > 0 && bend > GATE_BEND) {
+                return None;
+            }
+            let ((lx, ly, _), (rx, ry, _)) = (track.pose_at(s, aside), track.pose_at(s, -aside));
+            Some(Gate {
+                left: (lx, ly),
+                right: (rx, ry),
+                finish: k == 0,
+            })
+        })
+        .collect()
+}
+
+/// What goes by close to the road, and what stands far beyond it: the first tells the speed and
+/// the second how far one can see.
+fn place_surroundings(track: &Track, seed: u64, props: &mut Vec<Prop>) {
+    let mut rng = Rng::from_seeds(&[seed, 2]);
+    let hw = track.half_width;
+    let mut add = |rng: &mut Rng, kind, x: f64, y: f64, clearance: f64| {
+        if track.locate(x, y).lateral.abs() >= clearance {
+            let seed = rng.integers(4);
+            props.push(Prop { kind, x, y, seed });
+        }
+    };
+    let posts = (track.length / POST_EVERY).round_ties_even().max(1.0) as usize;
+    for k in 0..posts {
+        let s = track.length * k as f64 / posts as f64;
+        if !clear_of_crossings(track, s) {
+            continue;
+        }
+        for side in [-1.0, 1.0] {
+            let (x, y, _) = track.pose_at(s, side * (hw + 1.5));
+            add(&mut rng, PropKind::Post, x, y, hw + 1.2);
+            if rng.random() < 0.55 {
+                let along = s + rng.uniform(0.0, POST_EVERY);
+                let (x, y, _) = track.pose_at(along, side * (hw + rng.uniform(4.0, 8.0)));
+                add(&mut rng, PropKind::Bush, x, y, hw + 3.0);
+            }
+        }
+    }
+    let [xmin, ymin, xmax, ymax] = track.bounds;
+    let (wide, tall) = (
+        xmax - xmin + 2.0 * WOODS_REACH,
+        ymax - ymin + 2.0 * WOODS_REACH,
+    );
+    let columns = (wide / WOODS_CELL).ceil() as usize;
+    for cell in 0..columns * (tall / WOODS_CELL).ceil() as usize {
+        let (column, row) = ((cell % columns) as f64, (cell / columns) as f64);
+        let x = xmin - WOODS_REACH + (column + rng.random()) * WOODS_CELL;
+        let y = ymin - WOODS_REACH + (row + rng.random()) * WOODS_CELL;
+        let kind = if rng.random() < 0.6 {
+            PropKind::Pine
+        } else {
+            PropKind::Tree
+        };
+        if rng.random() < 0.7 {
+            add(&mut rng, kind, x, y, hw + 26.0);
+        }
+    }
 }
 
 /// Scenery along the track, always the same for a track and seed.
@@ -147,6 +273,7 @@ pub fn place_props(track: &Track, seed: u64) -> Vec<Prop> {
             hw + 2.0,
         );
     }
+    place_surroundings(track, seed, &mut props);
     props
 }
 
@@ -261,6 +388,7 @@ impl RenderTimes {
 #[derive(Clone, Copy, Debug)]
 enum Item {
     Bridge(usize),
+    Gate(usize),
     Prop {
         index: usize,
         x: f64,
@@ -298,6 +426,7 @@ pub struct WorldRenderer {
     track: Arc<Track>,
     pub texture: FloorTexture,
     pub props: Vec<Prop>,
+    pub gates: Vec<Gate>,
     pub sprites: SpriteBank,
     pub particles: Particles,
     /// The rays to show, if any.
@@ -339,6 +468,7 @@ impl WorldRenderer {
         let floor = FloorRenderer::new(projection, &texture, row_step(light_mode));
         let sky = Sky::new(&projection, variant, floor.first_row(), 0);
         Self {
+            gates: place_gates(&track),
             track,
             texture,
             props,
@@ -610,10 +740,18 @@ impl WorldRenderer {
         }
     }
 
+    /// How many levels of fog there are at a distance (m): the same as on the floor.
+    fn fog_at(&self, depth: f64) -> usize {
+        let lens = self.projection.lens;
+        let haze = (depth - lens.fog_start) / (lens.fog_end - lens.fog_start);
+        (haze.clamp(0.0, 1.0) * (FOG_LEVELS - 1) as f64) as usize
+    }
+
     fn draw_sprites(&mut self, canvas: &mut Surface, pose: &CameraPose, karts: &[KartVisual]) {
         let projection = self.projection;
-        let (lens, focal) = (projection.lens, projection.focal);
+        let lens = projection.lens;
         let view = projection.from(pose);
+        let focal = view.focal;
         let width = f64::from(projection.width);
         let mut drawables = std::mem::take(&mut self.drawables);
         drawables.clear();
@@ -643,7 +781,7 @@ impl WorldRenderer {
             }
             let height = prop.kind.height() * focal / at.depth;
             // In a tunnel the scenery is only seen through the far mouth.
-            if height >= 2.0
+            if height >= SMALLEST
                 && at.x > -height * 2.0
                 && at.x < width + height * 2.0
                 && at.y > -height
@@ -658,6 +796,26 @@ impl WorldRenderer {
                         y: at.y,
                         height,
                     },
+                });
+            }
+        }
+
+        // Straight from above a gate would only hide the karts.
+        let gates = if lens.pitch < 1.0 && !in_tunnel {
+            self.gates.as_slice()
+        } else {
+            &[]
+        };
+        for (index, gate) in gates.iter().enumerate() {
+            let (x, y) = gate.centre();
+            let depth = view.depth(x, y, 0.0);
+            // The camera looks down: the top of a gate gets behind it before the feet do.
+            let ahead = |(x, y)| view.depth(x, y, 0.0).min(view.depth(x, y, GATE_BEAM.1)) > NEAR;
+            if ahead(gate.left) && ahead(gate.right) && depth < far {
+                drawables.push(Drawable {
+                    depth,
+                    order: 0,
+                    item: Item::Gate(index),
                 });
             }
         }
@@ -739,7 +897,8 @@ impl WorldRenderer {
                     height,
                 } => {
                     let prop = self.props[index];
-                    let sprite = self.sprites.prop(prop.kind, height, prop.seed);
+                    let fog = self.fog_at(drawable.depth);
+                    let sprite = self.sprites.prop(prop.kind, height, prop.seed, fog);
                     blit_at(
                         canvas,
                         &sprite.image,
@@ -747,6 +906,7 @@ impl WorldRenderer {
                         y - sprite.anchor.1,
                     );
                 }
+                Item::Gate(index) => self.draw_gate(canvas, &view, &self.gates[index]),
                 Item::Kart { index, x, y, depth } => {
                     self.draw_kart(canvas, pose, &karts[index], (x, y), depth, &mut labels);
                 }
@@ -764,8 +924,112 @@ impl WorldRenderer {
             }
         }
         self.drawables = drawables;
+        self.draw_air(canvas, pose, &view);
         if let Some(rays) = &self.rays {
             self.draw_rays(canvas, pose, rays);
+        }
+    }
+
+    fn draw_gate(&self, canvas: &mut Surface, view: &View, gate: &Gate) {
+        let (low, high) = GATE_BEAM;
+        let across = (gate.right.0 - gate.left.0, gate.right.1 - gate.left.1);
+        let wide = across.0.hypot(across.1);
+        // A point of the gate, by the share of its width and the height.
+        let at = |share: f64, z: f64| {
+            let p = view.project(
+                gate.left.0 + across.0 * share,
+                gate.left.1 + across.1 * share,
+                z,
+            );
+            (draw::steady(p.x), draw::steady(p.y))
+        };
+        let (x, y) = gate.centre();
+        let fog = self.fog_at(view.depth(x, y, 0.0)) * COLOURS;
+        let table = palette().fog_table(self.variant);
+        let colour = |ink: Ink| rgb(table[fog + usize::from(ink)]);
+        let post = GATE_POST / wide;
+        let mut panel = |from: f64, to: f64, bottom: f64, top: f64, ink: Ink| {
+            let corners = [at(from, bottom), at(from, top), at(to, top), at(to, bottom)];
+            draw::polygon(canvas, colour(ink), &corners);
+        };
+        for (from, to) in [(0.0, post), (1.0 - post, 1.0)] {
+            panel(from, to, 0.0, low, ink::STONE_LIGHT);
+        }
+        let (dark, light) = if gate.finish {
+            (ink::BLACK, ink::WHITE)
+        } else {
+            (ink::KERB_RED, ink::WHITE)
+        };
+        let middle = (low + high) / 2.0;
+        for block in 0..GATE_BLOCKS {
+            let edge = |k: usize| k as f64 / GATE_BLOCKS as f64;
+            let (from, to) = (edge(block), edge(block + 1));
+            if gate.finish {
+                let (above, below) = if block % 2 == 0 {
+                    (dark, light)
+                } else {
+                    (light, dark)
+                };
+                panel(from, to, middle, high, above);
+                panel(from, to, low, middle, below);
+            } else {
+                panel(
+                    from,
+                    to,
+                    low,
+                    high,
+                    if block % 2 == 0 { dark } else { light },
+                );
+            }
+        }
+    }
+
+    /// Motes that hang in the air and streak past the camera: the faster, the more and the
+    /// longer. They stay put in the world, so they also tell where it is turning.
+    fn draw_air(&self, canvas: &mut Surface, pose: &CameraPose, view: &View) {
+        let (vx, vy) = pose.motion;
+        let rush = (vx.hypot(vy) - AIR_FROM) / (AIR_FULL - AIR_FROM);
+        if rush <= 0.0 || self.light_mode {
+            return;
+        }
+        let rush = rush.min(1.0);
+        let remap = palette().remap(self.variant);
+        let (sin, cos) = pose.heading.sin_cos();
+        let middle = f64::from(AIR_REACH) * AIR_CELL * 0.8;
+        let cell = |v: f64| (v / AIR_CELL).floor() as i64;
+        let (ci, cj) = (cell(pose.x + cos * middle), cell(pose.y + sin * middle));
+        for i in ci - i64::from(AIR_REACH)..=ci + i64::from(AIR_REACH) {
+            for j in cj - i64::from(AIR_REACH)..=cj + i64::from(AIR_REACH) {
+                let noise = |k: u64| f64::from(hash_noise(i as u32, j as u32, k));
+                if noise(1) > 0.04 + 0.30 * rush * rush {
+                    continue;
+                }
+                let x = (i as f64 + noise(2)) * AIR_CELL;
+                let y = (j as f64 + noise(3)) * AIR_CELL;
+                let z = pose.z + 0.2 + 4.5 * noise(4);
+                let now = view.project(x, y, z);
+                let past = view.project(x + vx * AIR_STREAK, y + vy * AIR_STREAK, z);
+                if now.depth <= NEAR || past.depth <= NEAR {
+                    continue;
+                }
+                // Not over the kart nor over the road ahead: there it would only be in the way.
+                let aside = |x: f64| ((x - view.centre.0) / view.centre.0).abs();
+                if aside(now.x).min(aside(past.x)) < AIR_CLEAR {
+                    continue;
+                }
+                let length = (now.x - past.x).hypot(now.y - past.y);
+                if length < 2.0 {
+                    continue;
+                }
+                let ink = if length > 9.0 { ink::WHITE } else { ink::MIST };
+                draw::line(
+                    canvas,
+                    rgb(remap[usize::from(ink)]),
+                    (past.x, past.y),
+                    (now.x, now.y),
+                    1,
+                );
+            }
         }
     }
 
@@ -779,7 +1043,7 @@ impl WorldRenderer {
         labels: &mut Vec<Rect>,
     ) {
         let kart = &v.kart;
-        let focal = self.projection.focal;
+        let (focal, _) = self.projection.widened(pose.wide);
         let bearing = (kart.y - pose.y).atan2(kart.x - pose.x);
         let horizontal = (kart.x - pose.x).hypot(kart.y - pose.y);
         let elevation =
@@ -955,7 +1219,7 @@ mod tests {
             x,
             y,
             heading,
-            z: 0.0,
+            ..CameraPose::default()
         }
     }
 
@@ -1436,12 +1700,19 @@ mod tests {
         let crossing = track.crossings[0];
         let hw = track.half_width;
         let road = [ink::ASPHALT, ink::ASPHALT_LIGHT, ink::ASPHALT_DARK];
+        // The line along the middle stops before the other road.
+        let dash = |x: f64, y: f64, d: f64| {
+            d < 0.5 && (x - crossing.x).hypot(y - crossing.y) > track.width
+        };
         let (mut inside, mut lines) = (0, 0);
         for i in -90..90 {
             for j in -90..90 {
                 let x = crossing.x + f64::from(i) * 0.5;
                 let y = crossing.y + f64::from(j) * 0.5;
                 let (d, texel) = (distance_to_track(&track, x, y), texture.sample(x, y));
+                if texel == ink::MIST && dash(x, y, d) {
+                    continue;
+                }
                 if d < hw - 1.0 {
                     inside += 1;
                     assert!(road.contains(&texel), "{texel} on the road at {x}, {y}");
@@ -1451,7 +1722,9 @@ mod tests {
                     assert!(d > hw - 0.7, "a line in the middle of the road at {x}, {y}");
                 }
                 if [ink::KERB_RED, ink::RED, ink::MIST].contains(&texel) {
-                    assert!(d > hw, "a kerb on the road at {x}, {y}");
+                    // The blocks of the edge start right at it: within a texel.
+                    let edge = hw - 1.0 / texture.tpm;
+                    assert!(d > edge, "a kerb on the road at {x}, {y}: {d}");
                 }
                 if d > hw + 4.0 {
                     assert!(texel != ink::ASPHALT && texel != ink::WHITE);

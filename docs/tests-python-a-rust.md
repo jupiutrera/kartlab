@@ -89,3 +89,8 @@ Las referencias se comparan píxel a píxel, sin margen, en Windows y en Linux. 
   - `drive_countdown.png`: el aviso del récord ya no se pone encima de la cuenta atrás.
   - `brain.png`: las flechas de LAT y RUE no tocan la etiqueta.
 - `chart.png` (24 de diciembre de 2026, al alargar los entrenamientos): las etiquetas de pasos ya no pisan el borde del panel, ni se cortan ni se tocan («1M» en vez de «1,0M»).
+- Sensación de velocidad y distancia de dibujado (24 de diciembre de 2026). Las 113 escenas del mundo se miraron una a una antes de regrabarlas:
+  - `mundo.json`, `bridge_world.json` y `mundo-*.png`: asfalto a franjas claras y oscuras con el grano a lo largo, línea central, hierba segada a través junto a la pista, postes, arbustos, bosque lejano y pórticos. La niebla empieza a 220 m (antes 110) y se ve hasta 1500 m (antes 420). `crates/kart-render/tests/world.rs` escribe los dos JSON con `KARTLAB_RECORD=1`.
+  - `drive_bridge.png`, `drive_countdown.png`, `drive_free.png`, `drive_ghost.png`, `drive_help.png`, `drive_results_3d.png`, `live_3d.png` y `live_3d_brain.png`: el mismo mundo y, en la cámara de persecución, la vista que se abre con la velocidad.
+  - `menu_options.png`: fila «Velocidad».
+  - `cameras.json`, `bridge.json` y `bridge.png` no cambian: con el kart parado, la cámara y el puente son los de siempre.

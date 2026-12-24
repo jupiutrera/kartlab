@@ -25,7 +25,7 @@ pub struct Lens {
     pub fog_start: f64,
     /// Fully fogged from this distance on (m).
     pub fog_end: f64,
-    /// Floor rows farther than this are left to the sky (m).
+    /// Floor rows and scenery farther than this are left to the sky (m).
     pub far: f64,
 }
 
@@ -33,17 +33,17 @@ pub const CHASE: Lens = Lens {
     height: 3.2,
     pitch: 7.0 * DEGREE,
     fov: 70.0 * DEGREE,
-    fog_start: 110.0,
-    fog_end: 320.0,
-    far: 420.0,
+    fog_start: 220.0,
+    fog_end: 1300.0,
+    far: 1500.0,
 };
 pub const BROADCAST: Lens = Lens {
     height: 20.0,
     pitch: 30.0 * DEGREE,
     fov: 62.0 * DEGREE,
-    fog_start: 110.0,
-    fog_end: 300.0,
-    far: 380.0,
+    fog_start: 220.0,
+    fog_end: 1300.0,
+    far: 1500.0,
 };
 pub const TOP: Lens = Lens {
     height: 60.0,
@@ -61,6 +61,10 @@ pub struct CameraPose {
     pub heading: f64,
     /// Height of the camera above its lens height: on a bridge, in a tunnel (m).
     pub z: f64,
+    /// How much wider than its lens it sees, as a fraction: it opens up with the speed.
+    pub wide: f64,
+    /// How fast it moves over the ground (m/s): the air streaks past it.
+    pub motion: (f64, f64),
 }
 
 /// Screen geometry of a lens on a picture of a given size.
@@ -95,10 +99,21 @@ impl Projection {
         f64::from(self.height) / 2.0 - self.focal * self.lens.pitch.tan()
     }
 
+    /// Focal length (px) and tilt (rad) of a camera that sees `wide` more than the lens. The
+    /// horizon stays on its row, so the sky does not move.
+    pub fn widened(&self, wide: f64) -> (f64, f64) {
+        if wide == 0.0 || self.lens.pitch >= FRAC_PI_2 - 1e-6 {
+            return (self.focal, self.lens.pitch);
+        }
+        let pitch = (self.lens.pitch.tan() * (1.0 + wide)).atan();
+        (self.focal / (1.0 + wide), pitch)
+    }
+
     /// The projection from one camera pose, ready for many points.
     pub fn from(&self, pose: &CameraPose) -> View {
         let (sin_h, cos_h) = pose.heading.sin_cos();
-        let (sin_p, cos_p) = self.lens.pitch.sin_cos();
+        let (focal, pitch) = self.widened(pose.wide);
+        let (sin_p, cos_p) = pitch.sin_cos();
         let eye = self.lens.height + pose.z;
         View {
             x: pose.x,
@@ -108,7 +123,7 @@ impl Projection {
             cos_h,
             sin_p,
             cos_p,
-            focal: self.focal,
+            focal,
             centre: self.centre(),
         }
     }
@@ -172,6 +187,32 @@ fn approach_angle(current: f64, target: f64, rate: f64, max_speed: f64, dt: f64)
 /// The share of a distance covered in `dt` when easing at `rate` (1/s).
 fn eased(rate: f64, dt: f64) -> f64 {
     1.0 - (-rate * dt).exp()
+}
+
+/// The chase camera feels no speed below the first one (m/s) and all of it at the second, the
+/// cruising speed. A turbo goes beyond.
+const RUSH_FROM: f64 = 9.0;
+const RUSH_FULL: f64 = 24.0;
+/// What a turbo adds for every m/s over the cruising speed.
+const RUSH_TURBO: f64 = 0.16;
+const RUSH_MAX: f64 = 2.0;
+/// How fast it reacts (1/s): at once to a turbo, calmly to everything else.
+const RUSH_UP: f64 = 7.0;
+const RUSH_DOWN: f64 = 2.5;
+/// At full speed the view opens up this much...
+const RUSH_WIDE: f64 = 0.32;
+/// ...the camera comes this much closer to the kart, which keeps its size on the screen (m)...
+const RUSH_CLOSER: f64 = 4.2;
+/// ...and goes down this much: the nearer the ground, the faster it goes by (m).
+const RUSH_LOWER: f64 = 0.7;
+/// But never closer to the road than this (m).
+const LOWEST_EYE: f64 = 1.9;
+
+/// How fast a speed (m/s) feels: 0 slow, 1 at the cruising speed, more with a turbo.
+fn rush_of(speed: f64) -> f64 {
+    let ahead = ((speed - RUSH_FROM) / (RUSH_FULL - RUSH_FROM)).clamp(0.0, 1.0);
+    let eased = ahead * ahead * (3.0 - 2.0 * ahead);
+    (eased + (speed - RUSH_FULL).max(0.0) * RUSH_TURBO).min(RUSH_MAX)
 }
 
 /// The camera ducks this far before the mouth of a tunnel (m).
@@ -305,6 +346,8 @@ pub struct Camera {
     /// Centerline index of the previous frame.
     hint: Option<usize>,
     ride: RideHeight,
+    /// How fast it feels, eased.
+    rush: f64,
 }
 
 impl Camera {
@@ -327,6 +370,7 @@ impl Camera {
             focus: (0.0, 0.0),
             hint: None,
             ride,
+            rush: 0.0,
         }
     }
 
@@ -344,6 +388,7 @@ impl Camera {
         if self.pose.is_none() {
             self.hint = None;
             self.ride.reset();
+            self.rush = rush_of(kart.forward_speed());
         }
         let pose = match self.kind {
             CameraKind::Chase => self.chase(kart, dt, track),
@@ -363,7 +408,7 @@ impl Camera {
                     x,
                     y,
                     heading: FRAC_PI_2,
-                    z: 0.0,
+                    ..CameraPose::default()
                 }
             }
         };
@@ -376,7 +421,7 @@ impl Camera {
             x: kart.x,
             y: kart.y,
             heading: kart.heading,
-            z: 0.0,
+            ..CameraPose::default()
         });
         let heading = approach_angle(
             last.heading,
@@ -385,12 +430,31 @@ impl Camera {
             self.max_turn,
             dt,
         );
-        let x = kart.x - heading.cos() * self.distance;
-        let y = kart.y - heading.sin() * self.distance;
+        let wanted = rush_of(kart.forward_speed());
+        let rate = if wanted > self.rush.max(1.0) {
+            RUSH_UP
+        } else {
+            RUSH_DOWN
+        };
+        self.rush += (wanted - self.rush) * eased(rate, dt);
+        // With a turbo the kart gets away from the camera.
+        let cruise = self.rush.min(1.0);
+        let distance = self.distance - RUSH_CLOSER * cruise;
+        let x = kart.x - heading.cos() * distance;
+        let y = kart.y - heading.sin() * distance;
         let k = eased(12.0, dt);
         let (x, y) = (last.x + (x - last.x) * k, last.y + (y - last.y) * k);
-        let z = self.ride.update(kart, (x, y), dt, track, &CHASE);
-        CameraPose { x, y, heading, z }
+        let ride = self.ride.update(kart, (x, y), dt, track, &CHASE);
+        // Over the road: on a bridge it is up there, and in a tunnel it is already low.
+        let room = CHASE.height + ride.min(0.0) - LOWEST_EYE;
+        CameraPose {
+            x,
+            y,
+            heading,
+            z: ride - (RUSH_LOWER * cruise).min(room.max(0.0)),
+            wide: RUSH_WIDE * self.rush,
+            motion: (kart.vx, kart.vy),
+        }
     }
 
     /// It looks along the track at the kart's position, not along the kart's own heading, so an
@@ -407,7 +471,7 @@ impl Camera {
                 x: kart.x,
                 y: kart.y,
                 heading: target,
-                z: 0.0,
+                ..CameraPose::default()
             }
         });
         let k = eased(3.0, dt);
@@ -417,6 +481,12 @@ impl Camera {
         let x = self.focus.0 - heading.cos() * self.distance;
         let y = self.focus.1 - heading.sin() * self.distance;
         let z = self.ride.update(kart, (x, y), dt, track, &BROADCAST);
-        CameraPose { x, y, heading, z }
+        CameraPose {
+            x,
+            y,
+            heading,
+            z,
+            ..CameraPose::default()
+        }
     }
 }
