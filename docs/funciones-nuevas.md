@@ -103,7 +103,8 @@ Sin afinar desde el modelo de referencia, sin deslizador de pasos, sin frenar el
 
 ### Tiempo de la IA
 - Candidatos: el especialista del circuito (F1) y el `best_model` del run que usa la carrera contra la IA.
-- Cada uno se simula 3 vueltas, determinista, desde la meta. Solo vale si las completa sin salirse. Su tiempo es la mejor de las vueltas 2 y 3 (lanzadas, como las del jugador). Gana el más rápido; sus poses son el fantasma.
+- Cada uno se simula 3 vueltas, determinista, desde la meta. Solo vale si las completa sin salirse. Gana el más rápido.
+- Desde el 24 de diciembre de 2026 el jugador corre contra tres vueltas de la IA, una por cada una suya: la primera, saliendo parada a su lado, y las dos mejores de las siguientes, la mejor al final. Para elegirlas da hasta 6. Antes su fantasma era siempre una vuelta lanzada, y en la primera ganaba desde la salida. Las medallas salen de la mejor.
 - **Oro** ≤ tiempo IA. **Plata** ≤ 1,05×. **Bronce** ≤ 1,12×.
 - No se guarda nada: la medalla se calcula del récord actual y del tiempo de la IA.
 

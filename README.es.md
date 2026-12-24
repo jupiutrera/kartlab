@@ -65,7 +65,7 @@ cargo run --release -- drive --time-trial --track-file tracks/ejemplo.json
 
 Tres vueltas con cuenta atrás. Tu mejor vuelta en cada circuito se guarda en `records/` y reaparece como un fantasma azul, con la diferencia en vivo bajo el cronómetro. Solo cuentan las vueltas completas y conducidas a mano. Si cambia el circuito o la física del kart, el récord se ignora con un aviso.
 
-Si la IA sabe el circuito, su fantasma corre a tu lado y su mejor vuelta marca el **oro**. La plata está a un 5 % y el bronce a un 12 %. Al acabar, la M abre un mapa con los tramos donde ganas y donde pierdes.
+Si la IA sabe el circuito, su fantasma corre a tu lado, vuelta contra vuelta: en la primera sale parada, como tú, y en las otras dos da las mejores que sabe. La más rápida marca el **oro**. La plata está a un 5 % y el bronce a un 12 %. Al acabar, la M abre un mapa con los tramos donde ganas y donde pierdes.
 
 ### Derrape y turbo
 

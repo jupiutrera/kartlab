@@ -65,7 +65,7 @@ cargo run --release -- drive --time-trial --track-file tracks/ejemplo.json
 
 Three laps with a countdown. Your best lap on each track is saved in `records/` and comes back as a blue ghost, with the live gap under the clock. Only whole laps driven by hand count. If the track or the physics of the kart change, the record is ignored with a notice.
 
-If the AI knows the track, its ghost races beside you and its best lap sets the **gold**. Silver is within 5% and bronze within 12%. At the end, M opens a map with the stretches where you win and where you lose.
+If the AI knows the track, its ghost races beside you, lap against lap: on the first one it starts from a standstill, as you do, and on the other two it drives the best laps it can. The fastest sets the **gold**. Silver is within 5% and bronze within 12%. At the end, M opens a map with the stretches where you win and where you lose.
 
 ### Drift and turbo
 

@@ -527,8 +527,8 @@ fn the_specialist_is_the_rival_where_the_usual_ai_does_not_drive() {
     let (run, notice) = on(&circuit.track);
     assert_eq!(run, learned);
     assert_eq!(notice, Some("Rival: especialista de este circuito"));
-    let (run, lap) = rival::find(&project.0, &circuit.track, Some(&usual)).unwrap();
-    assert!(run == learned && lap.lap_time > 10.0);
+    let (run, laps) = rival::find(&project.0, &circuit.track, Some(&usual)).unwrap();
+    assert!(run == learned && laps.best().lap_time > 10.0);
     // On another circuit it is not a rival.
     assert_eq!(on(&project.harbor().track).0, usual);
 

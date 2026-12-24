@@ -18,8 +18,13 @@ use super::runs::env_config;
 use super::versions::{best_generalist_run, load_best_version};
 use crate::paths::Paths;
 
-/// Laps the AI must drive without leaving the road for its time to count.
+/// Laps the AI must drive without leaving the road for its times to count: those of a session.
 pub const RIVAL_LAPS: u32 = 3;
+/// Laps it drives, if it can, to choose the best ones.
+const DRIVEN_LAPS: usize = 6;
+/// It starts level with the player, who is in the middle of the road, and this far to their
+/// left (m): both do the same on the first straight, and one on top of the other they are one kart.
+const START_SIDE: f64 = 2.0;
 /// It has the laps at this average speed to do it (m/s), as when it is evaluated.
 const MIN_AVERAGE_SPEED: f64 = 6.0;
 /// One sample every so many physics steps, as in the records.
@@ -73,46 +78,78 @@ impl LapRecorder {
     }
 }
 
-/// The best flying lap of `version` if it drives [`RIVAL_LAPS`] laps from the line without
-/// leaving the road: the first lap starts from standstill, and those of the player do not.
-pub fn clean_lap(version: &Version, track: &Arc<Track>, config: &EnvConfig) -> Option<Record> {
+/// The three laps of the AI that the player races against: the first from standstill, like
+/// theirs, and then its two best flying laps, the best one last.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RivalLaps {
+    laps: [Record; RIVAL_LAPS as usize],
+}
+
+impl RivalLaps {
+    /// From all the laps of a drive, in order. `None` if there are not enough.
+    pub fn choose(mut driven: Vec<Record>) -> Option<Self> {
+        if driven.len() < RIVAL_LAPS as usize {
+            return None;
+        }
+        let standing = driven.remove(0);
+        driven.sort_by(|a, b| b.lap_time.total_cmp(&a.lap_time));
+        let best = driven.pop()?;
+        Some(Self {
+            laps: [standing, driven.pop()?, best],
+        })
+    }
+
+    /// The one to race against after `done` laps. From the third on it is always the best.
+    pub fn after(&self, done: u32) -> &Record {
+        &self.laps[done.min(RIVAL_LAPS - 1) as usize]
+    }
+
+    /// The fastest flying lap: it sets the medals.
+    pub fn best(&self) -> &Record {
+        self.after(RIVAL_LAPS)
+    }
+
+    /// The time of the three (s).
+    pub fn total(&self) -> f64 {
+        self.laps.iter().map(|lap| lap.lap_time).sum()
+    }
+}
+
+/// The laps of `version` if it drives [`RIVAL_LAPS`] from the line, starting from standstill,
+/// without leaving the road. It then goes on for a few more, to choose the best of them.
+pub fn best_laps(version: &Version, track: &Arc<Track>, config: &EnvConfig) -> Option<RivalLaps> {
     let mut driver = PolicyDriver::new(version.clone(), Arc::clone(track), config).ok()?;
+    driver.place(0.0, START_SIDE);
     let limit = track.half_width + config.off_track_tolerance;
-    let patience = f64::from(RIVAL_LAPS) * track.length / MIN_AVERAGE_SPEED;
     let mut recorder = LapRecorder::default();
     recorder.begin(driver.racer());
-    let mut best: Option<Record> = None;
-    while driver.racer().laps() < RIVAL_LAPS {
+    let mut laps: Vec<Record> = Vec::new();
+    while laps.len() < DRIVEN_LAPS {
         let event = driver.step();
         let racer = driver.racer();
         let off = racer.position.lateral.abs() > limit;
+        let expected = (laps.len() + 1).max(RIVAL_LAPS as usize) as f64;
+        let patience = expected * track.length / MIN_AVERAGE_SPEED;
         if off || event == Some(Event::Restart) || racer.time > patience {
-            return None;
+            break;
         }
-        if let Some(lap) = recorder.update(racer)
-            && racer.laps() > 1
-            && best
-                .as_ref()
-                .is_none_or(|best| lap.lap_time < best.lap_time)
-        {
-            best = Some(lap);
-        }
+        laps.extend(recorder.update(racer));
     }
-    best
+    RivalLaps::choose(laps)
 }
 
-/// The run whose best version is the fastest on `track`, with its lap. `None` if none of them
+/// The run whose best version is the fastest on `track`, with its laps. `None` if none of them
 /// knows the track.
 pub fn rival_among<'a>(
     runs: impl IntoIterator<Item = &'a RunPaths>,
     track: &Arc<Track>,
-) -> Option<(&'a RunPaths, Record)> {
+) -> Option<(&'a RunPaths, RivalLaps)> {
     runs.into_iter()
         .filter_map(|run| {
             let (version, config) = (load_best_version(run).ok()?, env_config(run).ok()?);
-            Some((run, clean_lap(&version, track, &config)?))
+            Some((run, best_laps(&version, track, &config)?))
         })
-        .min_by(|(_, a), (_, b)| a.lap_time.total_cmp(&b.lap_time))
+        .min_by(|(_, a), (_, b)| a.total().total_cmp(&b.total()))
 }
 
 /// The AI that races when none has been chosen: the best that knows circuits in general or, if
@@ -127,11 +164,11 @@ pub fn find(
     paths: &Paths,
     track: &Arc<Track>,
     chosen: Option<&RunPaths>,
-) -> Option<(RunPaths, Record)> {
+) -> Option<(RunPaths, RivalLaps)> {
     let usual = chosen.cloned().or_else(|| usual(paths));
     let learned = pilots::specialist(paths, track);
-    let (run, lap) = rival_among(usual.iter().chain(&learned), track)?;
-    Some((run.clone(), lap))
+    let (run, laps) = rival_among(usual.iter().chain(&learned), track)?;
+    Some((run.clone(), laps))
 }
 
 /// What to tell the player when no AI drives `track`, if there is something to do about it.
