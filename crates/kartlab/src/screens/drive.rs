@@ -27,7 +27,7 @@ use kart_render::{CANVAS_H, CANVAS_W, font};
 use kart_train::run::RunPaths;
 
 use crate::app::{Activity, Context, Event, Input, Key, Stepper};
-use crate::panels::overlays::{HelpRow, build_help, dim, toggle_text};
+use crate::panels::overlays::{draw_help, help_plate, toggle_text};
 use crate::panels::racehud::{self, Results};
 use crate::paths::Paths;
 use crate::play::Banner;
@@ -810,10 +810,10 @@ impl DriveScreen {
     }
 
     fn draw_help(&mut self, canvas: &mut Surface) {
-        let panel = self.help.get_or_insert_with(help_plate);
-        dim(canvas, 0.5);
-        let (w, h) = panel.size();
-        canvas.blit(panel, (CANVAS_W - w) / 2, (CANVAS_H - h) / 2);
+        let plate = self
+            .help
+            .get_or_insert_with(|| help_plate(&HELP, HELP_LEFT));
+        draw_help(canvas, plate);
     }
 
     fn draw_3d(&mut self, canvas: &mut Surface, ctx: &Context) {
@@ -1145,23 +1145,6 @@ fn medal_ink(medal: Medal) -> u8 {
         Medal::Silver => ui::WHITE,
         Medal::Bronze => ui::ORANGE,
     }
-}
-
-/// The help of the screen, in two columns.
-fn help_plate() -> Surface {
-    let column = |rows: &[(&'static str, &'static str)]| -> Vec<HelpRow<'static>> {
-        rows.iter()
-            .map(|&(key, action)| HelpRow {
-                key,
-                action,
-                heading: false,
-            })
-            .collect()
-    };
-    build_help(
-        None,
-        &[column(&HELP[..HELP_LEFT]), column(&HELP[HELP_LEFT..])],
-    )
 }
 
 impl Activity for DriveScreen {

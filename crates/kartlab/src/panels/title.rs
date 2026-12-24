@@ -210,14 +210,7 @@ impl TitleScreen {
         self.entries[self.selected]
     }
 
-    pub fn draw(
-        &self,
-        canvas: &mut Surface,
-        now: f64,
-        run_line: &str,
-        versions_line: &str,
-        hint: &str,
-    ) {
+    pub fn draw(&self, canvas: &mut Surface, now: f64, versions_line: &str, hint: &str) {
         let age = now - self.opened_at;
         let width = canvas.width();
         let centre = width / 2;
@@ -243,15 +236,8 @@ impl TitleScreen {
         self.draw_menu(canvas, strip_y + 26, age);
 
         if age > 0.5 {
-            let base = 140;
-            let mut line = |text: &str, y: i32, ink: u8| {
-                let text = font::ellipsize(text, 300);
-                ui::caption(canvas, &text, centre, y, ink, ui::SLATE);
-            };
-            if !run_line.is_empty() {
-                line(run_line, base, ui::STONE_LIGHT);
-            }
-            line(versions_line, base + 12, ui::YELLOW);
+            let versions = font::ellipsize(versions_line, 300);
+            ui::caption(canvas, &versions, centre, 143, ui::YELLOW, ui::SLATE);
             // The invitation blinks in whole steps.
             if (now * 2.0 / BLINK_PERIOD) as i64 % 2 == 0 {
                 ui::caption(canvas, "PULSA UNA TECLA", centre, 157, ui::YELLOW, ui::NAVY);

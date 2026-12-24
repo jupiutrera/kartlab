@@ -233,6 +233,8 @@ impl Production {
                         name.to_owned(),
                         format!("{} de {}", index + 1, self.versions.len()),
                     ],
+                    // The counter, the card and the timeline say all of it.
+                    label_panel: false,
                     ..HudInfo::default()
                 };
                 stage.world(&[driver.visual()], info);
@@ -243,7 +245,7 @@ impl Production {
                 let hud = &mut game.hud;
                 overlays::counter(canvas, hud, shown, "pasos de entrenamiento");
                 overlays::chart_panel(canvas, hud, chart, metrics.rows(), Some(version.steps));
-                overlays::timeline(canvas, hud, &names, index);
+                overlays::timeline(canvas, hud, &names, index, 0);
                 let title = if version.steps == 0 {
                     "Sin entrenar".to_owned()
                 } else {
@@ -314,10 +316,7 @@ impl Production {
                 best_lap: best.best_lap,
                 speed: best.racer().speed(),
                 label: "Carrera de versiones".to_owned(),
-                extra: vec![
-                    name.to_owned(),
-                    format!("{laps_text}, cámara de retransmisión"),
-                ],
+                extra: vec![name.to_owned(), laps_text.clone()],
                 ..HudInfo::default()
             };
             stage.world(&visuals, info);
@@ -399,8 +398,8 @@ impl Production {
                 },
                 best_lap: driver.best_lap,
                 speed: racer.speed(),
-                label: format!("Mejor versión: {} pasos", format_steps(version.steps)),
-                extra: vec![name.to_owned(), unseen.to_owned()],
+                label: format!("Versión {}", version_name(version.steps)),
+                extra: vec![name.to_owned(), "Nunca visto".to_owned()],
                 ..HudInfo::default()
             };
             stage.world(&[driver.visual()], info);

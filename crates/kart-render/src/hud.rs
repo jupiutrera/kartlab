@@ -64,6 +64,8 @@ pub struct HudInfo {
     pub lap_panel: bool,
     /// `false` hides the model panel.
     pub label_panel: bool,
+    /// `false`: something else is in the corner of the minimap.
+    pub minimap: bool,
     pub camera: CameraKind,
     pub variant: Variant,
 }
@@ -81,6 +83,7 @@ impl Default for HudInfo {
             trial: None,
             lap_panel: true,
             label_panel: true,
+            minimap: true,
             camera: CameraKind::Chase,
             variant: Variant::Day,
         }
@@ -285,8 +288,10 @@ impl Hud {
             self.label_panel(canvas, info, right, top);
         }
         self.speed_panel(canvas, info.speed, dt, right);
-        let height = self.minimap.picture.height();
-        self.draw_minimap(canvas, karts, (left, CANVAS_H - MARGIN - height));
+        if info.minimap {
+            let height = self.minimap.picture.height();
+            self.draw_minimap(canvas, karts, (left, CANVAS_H - MARGIN - height));
+        }
     }
 
     fn panel(&mut self, canvas: &mut Surface, rect: Rect) {

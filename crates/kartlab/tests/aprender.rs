@@ -349,7 +349,15 @@ fn a_trainer_whose_parent_is_gone_ends_by_itself() {
     )
     .unwrap();
     let mut child = Command::new(PROGRAM)
-        .args(["train", "largo.yaml", "--die-with-parent", "--threads", "2"])
+        .args([
+            "train",
+            "largo.yaml",
+            "--runs-dir",
+            "runs",
+            "--die-with-parent",
+            "--threads",
+            "2",
+        ])
         .current_dir(&project.0.root)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())

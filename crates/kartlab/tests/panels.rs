@@ -133,7 +133,7 @@ fn overlays_match_the_reference() {
         (&twice[..], 11),
     ] {
         let (mut canvas, mut hud) = stage(&[]);
-        overlays::timeline(&mut canvas, &mut hud, names, current);
+        overlays::timeline(&mut canvas, &mut hud, names, current, 0);
         frames.push(canvas);
     }
     let chart = RewardChart {
@@ -606,29 +606,28 @@ fn entries() -> Vec<MenuEntry> {
 #[test]
 fn title_matches_the_reference() {
     let mut screen = TitleScreen::new(entries());
-    let run = "random-tracks, 4 nov";
     let mut chosen = 0;
     let mut frames = Vec::new();
-    for (now, selected, run_line) in [
-        (0.0, 0, ""),
-        (0.3, 0, ""),
-        (0.55, 0, run),
-        (0.75, 0, ""),
-        (1.0, 1, ""),
-        (1.3, 2, ""),
-        (2.0, 3, run),
-        (5.0, 0, ""),
-        (5.2, 0, ""),
-        (5.45, 1, ""),
-        (5.9, 0, LONG),
-        (10.3, 0, ""),
+    for (now, selected) in [
+        (0.0, 0),
+        (0.3, 0),
+        (0.55, 0),
+        (0.75, 0),
+        (1.0, 1),
+        (1.3, 2),
+        (2.0, 3),
+        (5.0, 0),
+        (5.2, 0),
+        (5.45, 1),
+        (5.9, 0),
+        (10.3, 0),
     ] {
         screen.move_by(selected - chosen);
         chosen = selected;
         let mut canvas = frame();
         let versions = "8 versiones, hasta 1,5M pasos";
         let hint = "↑↓ elegir, Intro empezar, H ayuda";
-        screen.draw(&mut canvas, now, run_line, versions, hint);
+        screen.draw(&mut canvas, now, versions, hint);
         frames.push(canvas);
     }
     for extra in [0, 70, 120] {

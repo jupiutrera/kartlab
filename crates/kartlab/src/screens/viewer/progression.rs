@@ -17,6 +17,8 @@ use crate::play::versions::{PROGRESSION_TARGETS, Pick, pick_checkpoints};
 use crate::sound::Cue;
 
 const FPS: f64 = 60.0;
+/// Where the brain panel ends (px).
+const BESIDE_BRAIN: i32 = 103;
 /// Longest a version drives (s); twice that for the last one, to finish a lap.
 const SEGMENT_SECONDS: f64 = 30.0;
 const FINAL_FACTOR: f64 = 2.0;
@@ -180,18 +182,27 @@ impl Scene for Progression {
         );
         let names: Vec<String> = self.picks.iter().map(|&s| short_label(s)).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        timeline(canvas, hud, &names, self.index);
-        // Under the lap panel.
-        let keys = hud.reserve(Rect::new(3, 47, 56, LINE + 4));
-        ui::plate(canvas, keys, ui::SLATE);
-        let width = ui::text(canvas, "J", keys.x + 4, keys.y + 3, ui::YELLOW);
-        ui::text(
+        // Beside the brain panel, if it is open.
+        timeline(
             canvas,
-            "enjambre",
-            keys.x + 8 + width,
-            keys.y + 3,
-            ui::STONE_LIGHT,
+            hud,
+            &names,
+            self.index,
+            if shared.brain { BESIDE_BRAIN } else { 0 },
         );
+        if !shared.brain {
+            // Under the lap panel.
+            let keys = hud.reserve(Rect::new(3, 47, 56, LINE + 4));
+            ui::plate(canvas, keys, ui::SLATE);
+            let width = ui::text(canvas, "J", keys.x + 4, keys.y + 3, ui::YELLOW);
+            ui::text(
+                canvas,
+                "enjambre",
+                keys.x + 8 + width,
+                keys.y + 3,
+                ui::STONE_LIGHT,
+            );
+        }
         let title = if steps == 0 {
             "Sin entrenar".to_owned()
         } else {

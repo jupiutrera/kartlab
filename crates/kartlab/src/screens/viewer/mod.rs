@@ -40,7 +40,7 @@ pub use watch::{Watch, bar};
 use crate::app::{Activity, Context, Event, Key, MouseButton, Stepper};
 use crate::panels::brain::{BrainPanel, Side};
 use crate::panels::chart::{MetricsReader, RewardChart};
-use crate::panels::overlays::{dim, ease_in_out, toggle_text};
+use crate::panels::overlays::{dim, draw_help, ease_in_out, toggle_text};
 use crate::panels::title::{MenuEntry, TitleScreen};
 use crate::play::drivers::format_steps;
 use crate::play::runs::env_config;
@@ -684,8 +684,8 @@ impl ViewerScreen {
         if std::mem::take(&mut self.brain_opening) {
             panel.open(now);
         }
-        // On the left it covers the minimap; on the right it sits under the model panel.
-        let top = if side == Side::Left { 47 } else { 54 };
+        // On the left it goes under the lap panel; on the right, above the speed.
+        let top = if side == Side::Left { 47 } else { 3 };
         let at = panel.position(canvas.rect(), side, top, 157, now);
         let hud = Some(&mut self.shared.game.hud);
         panel.draw(canvas, hud, at, &driver.brain());
@@ -698,7 +698,17 @@ impl ViewerScreen {
         let in_scene = !matches!(self.show, Show::Title(_));
         let shot = self.shot();
         let (karts, focus, info, driving) = match shot {
-            Some(shot) => (shot.karts, shot.focus, shot.info, true),
+            Some(mut shot) => {
+                if self.brain {
+                    // The brain panel goes in the place of one of these.
+                    let info = &mut shot.info;
+                    match self.show.scene().brain_side() {
+                        Side::Left => info.minimap = false,
+                        Side::Right => info.label_panel = false,
+                    }
+                }
+                (shot.karts, shot.focus, shot.info, true)
+            }
             None => (vec![self.parked()], 0, HudInfo::default(), false),
         };
         let now = self.shared.now;
@@ -708,8 +718,9 @@ impl ViewerScreen {
         let hud = (in_scene && driving).then_some(info);
         self.shared.game.draw(canvas, &pose, &karts, hud, dt, now);
         if in_scene {
-            self.show.scene().overlays(canvas, &mut self.shared);
+            // First, so that the cards know where it is and are never under it.
             self.draw_brain(canvas);
+            self.show.scene().overlays(canvas, &mut self.shared);
         } else {
             self.draw_title(canvas);
         }
@@ -717,7 +728,7 @@ impl ViewerScreen {
             draw_loading(canvas, &loading.track.name, now);
         }
         if self.help_open {
-            help::draw(canvas, &self.help);
+            draw_help(canvas, &self.help);
         }
         dim(canvas, black);
         self.shared.game.finish(canvas, fps, now);
@@ -747,8 +758,7 @@ impl ViewerScreen {
         let count = ui::plural(steps.len() as u64, "versión", "versiones");
         let versions = format!("{count}, de {first} a {last} pasos");
         let hint = "↑↓ elegir, Intro empezar, H ayuda";
-        self.title
-            .draw(canvas, self.shared.now, "", &versions, hint);
+        self.title.draw(canvas, self.shared.now, &versions, hint);
     }
 }
 
