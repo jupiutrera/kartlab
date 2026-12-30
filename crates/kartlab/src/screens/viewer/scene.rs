@@ -18,7 +18,7 @@ use crate::play::drivers::{PolicyDriver, Version, format_steps};
 use crate::play::standings::{Controls, RaceOptions};
 use crate::play::tips::Tips;
 use crate::play::versions::{Pick, VersionLibrary};
-use crate::sound::{self, Cue, Ride};
+use crate::sound::{self, Cue, Music, Ride};
 
 /// What the app owns and the scenes work with.
 pub(crate) struct Shared {
@@ -138,6 +138,11 @@ pub(crate) trait Scene {
         let driver = drivers.get(focus)?;
         let (racer, throttle) = (driver.racer(), driver.throttle());
         Some(sound::ride_of(racer, throttle, driver.drift()))
+    }
+
+    /// The music that goes with it now.
+    fn music(&self) -> Music {
+        Music::Calm
     }
 
     /// The edge of the screen the brain panel sits against.

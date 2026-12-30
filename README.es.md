@@ -80,7 +80,7 @@ cargo run --release -- drive --time-trial --track-file tracks/ejemplo.json
 | C, V | Cámara; día, atardecer o noche |
 | T, G | Vista cenital; rayos que ve la IA |
 | L | Modo ligero (30 fps) |
-| F3, F9, F11, F12 | Diagnóstico; sonido; pantalla completa; captura en `capturas/` |
+| F3, F9, F11, F12 | Diagnóstico; todo el sonido; pantalla completa; captura en `capturas/` |
 | H | Ayuda, que también para el juego |
 
 \* WASD y Mayús se cambian en **Opciones** → «Teclas». Las flechas y Espacio valen siempre.
@@ -96,7 +96,9 @@ En contrarreloj, duelo y carrera, las teclas de probar cosas (Tab, 1, 2, 3, E y 
 - En carrera, la **clasificación** dice a cuántos segundos de ti va cada uno.
 - Si vas al revés más de un segundo, sale «Dirección contraria».
 
-Las **Opciones** van por secciones: juego, pantalla, sonido, teclas e IA. «Velocidad» decide a qué ritmo va todo: Normal, Rápida (la de fábrica, un 25 % más) o Muy rápida (un 50 % más). Son más pasos de la misma simulación por segundo, así que el cronómetro del juego corre igual de deprisa que los karts, y los récords y la IA valen en las tres. «Vibración de cámara» quita la sacudida de los golpes. «Consejos» los quita todos o los vuelve a sacar.
+Las **Opciones** van por secciones: juego, pantalla, sonido, teclas e IA. «Velocidad» decide a qué ritmo va todo: Normal, Rápida (la de fábrica, un 25 % más) o Muy rápida (un 50 % más). Son más pasos de la misma simulación por segundo, así que el cronómetro del juego corre igual de deprisa que los karts, y los récords y la IA valen en las tres. «Vibración de cámara» quita la sacudida de los golpes. «Consejos» los quita todos o los vuelve a sacar. Los efectos y la música tienen cada uno su volumen.
+
+La **música** son dos temas propios, uno para los menús y otro para correr, que se acelera en la última vuelta. Los toca el propio juego: no hay ficheros de audio.
 
 ### Contrarreloj y medallas
 

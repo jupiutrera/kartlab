@@ -26,6 +26,7 @@ Todo lo demás se dibuja o se sintetiza por código, sin recursos externos:
 - **Circuitos de exhibición** (Puerto, Cañón y Meseta): trazados diseñados para este proyecto (`crates/kart-core/src/tracksets.rs`).
 - **Circuitos en fichero** (`tracks/ejemplo.json`, «Bahía del Faro»; `tracks/ocho.json` y `tracks/ocho_puente.json`, «Lazo del Molino»): diseños originales. No copian ningún circuito de otros juegos.
 - **Circuitos aleatorios y de evaluación**: generados a partir de una semilla (`crates/kart-core/src/track.rs`).
-- **Sonidos** (motor, derrape y sus niveles, hierba, golpes, cuenta atrás, vueltas y menú): osciladores y ruido (`crates/kartlab/src/sound/synth.rs`). No hay ficheros de audio ni música.
+- **Sonidos** (motor, derrape y sus niveles, hierba, golpes, cuenta atrás, vueltas y menú): osciladores y ruido (`crates/kartlab/src/sound/synth.rs`). No hay ficheros de audio.
+- **Música** (tema de los menús y tema de carrera): compuesta para este juego y escrita nota a nota en `crates/kartlab/src/sound/music.rs`.
 - **IA de serie** (`assets/ia/de-serie/`): el entrenamiento del 24 de diciembre de 2026 (`docs/experimentos.md`), hecho con este programa y sin datos de nadie. Lleva la configuración, las métricas, el mejor modelo y 8 de sus versiones.
 - **Capturas de la documentación** (`docs/img/`): hechas con el propio juego.

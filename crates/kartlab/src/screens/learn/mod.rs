@@ -27,7 +27,7 @@ use crate::play::training::{Folders, TrainingJob};
 use crate::play::versions::load_best_version;
 use crate::screens::menu::MenuScreen;
 use crate::screens::viewer::{Mode, ViewerOptions, ViewerScreen};
-use crate::sound::Cue;
+use crate::sound::{Cue, Music};
 
 pub const BUSY: &str = "Ya hay un entrenamiento en marcha";
 
@@ -522,6 +522,7 @@ impl Activity for LearnScreen {
     }
 
     fn frame(&mut self, canvas: &mut Surface, ctx: &mut Context) {
+        ctx.sound.music(Music::Calm);
         let stage = self.stage;
         self.follow(ctx);
         // Time stands still behind a question.

@@ -43,7 +43,11 @@ pub fn show(activity: Box<dyn Activity>, options: &WindowOptions) -> Result<(), 
             activity,
             Setup {
                 window: wishes,
-                sound: Sound::open(settings.sound && !options.mute, settings.sound_volume),
+                sound: Sound::open(
+                    settings.sound && !options.mute,
+                    settings.sound_volume,
+                    settings.music_volume,
+                ),
                 captures: paths.captures(),
             },
         );

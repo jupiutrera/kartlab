@@ -1,12 +1,14 @@
-//! The sound of the game: short effects and an engine, all made by code.
+//! The sound of the game: short effects, an engine and two tunes, all made by code.
 //!
 //! The screens say what happens ([`Sound::play`]) and, on every frame, how the kart that the
-//! camera follows is going ([`Sound::ride`]). A frame that says nothing has no engine: the menus
-//! and a paused race are quiet without doing anything.
+//! camera follows is going ([`Sound::ride`]) and what music goes with it ([`Sound::music`]). A
+//! frame that says nothing has neither: a paused race is quiet without doing anything.
 
+mod music;
 mod output;
 pub mod synth;
 
+pub use music::Music;
 use output::Speaker;
 pub use synth::{Cue, Ride};
 
@@ -21,8 +23,11 @@ pub struct Sound {
     speaker: Option<Speaker>,
     on: bool,
     volume: u8,
+    music_volume: u8,
     ride: Ride,
     next_ride: Ride,
+    music: Music,
+    next_music: Music,
     /// Without a speaker, what would have been heard: the tests listen here.
     pub heard: Vec<Cue>,
 }
@@ -34,18 +39,21 @@ impl Sound {
             speaker: None,
             on: true,
             volume: MAX_VOLUME / 2,
+            music_volume: MAX_VOLUME / 2,
             ride: Ride::default(),
             next_ride: Ride::default(),
+            music: Music::default(),
+            next_music: Music::default(),
             heard: Vec::new(),
         }
     }
 
-    pub fn open(on: bool, volume: u8) -> Self {
+    pub fn open(on: bool, volume: u8, music: u8) -> Self {
         let mut sound = Self {
             speaker: Some(Speaker::open()),
             ..Self::silent()
         };
-        sound.set(on, volume);
+        sound.set(on, volume, music);
         sound
     }
 
@@ -53,20 +61,23 @@ impl Sound {
         self.on
     }
 
+    /// Of the effects and the engine.
     pub fn volume(&self) -> u8 {
         self.volume
     }
 
-    pub fn set(&mut self, on: bool, volume: u8) {
+    pub fn music_volume(&self) -> u8 {
+        self.music_volume
+    }
+
+    /// `on` is for everything; the effects and the music have a volume each.
+    pub fn set(&mut self, on: bool, volume: u8, music: u8) {
         self.on = on;
         self.volume = volume.min(MAX_VOLUME);
-        let volume = if on {
-            f32::from(self.volume) / f32::from(MAX_VOLUME)
-        } else {
-            0.0
-        };
+        self.music_volume = music.min(MAX_VOLUME);
+        let part = |volume: u8| f32::from(u8::from(on) * volume) / f32::from(MAX_VOLUME);
         if let Some(speaker) = &self.speaker {
-            speaker.set_volume(volume);
+            speaker.set_volumes(part(self.volume), part(self.music_volume));
         }
     }
 
@@ -82,17 +93,28 @@ impl Sound {
         self.next_ride = ride;
     }
 
+    /// What should be playing in this frame.
+    pub fn music(&mut self, music: Music) {
+        self.next_music = music;
+    }
+
     /// After every frame: pass on what the screen said, or silence if it said nothing.
     pub fn end_frame(&mut self) {
         self.ride = std::mem::take(&mut self.next_ride);
+        self.music = std::mem::take(&mut self.next_music);
         if let Some(speaker) = &self.speaker {
-            speaker.set_ride(self.ride);
+            speaker.set_scene(self.ride, self.music);
         }
     }
 
     /// The ride of the last frame.
     pub fn current_ride(&self) -> Ride {
         self.ride
+    }
+
+    /// The music of the last frame.
+    pub fn current_music(&self) -> Music {
+        self.music
     }
 }
 

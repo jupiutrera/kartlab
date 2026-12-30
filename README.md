@@ -80,7 +80,7 @@ cargo run --release -- drive --time-trial --track-file tracks/ejemplo.json
 | C, V | Camera; day, sunset or night |
 | T, G | View from above; rays the AI sees |
 | L | Light mode (30 fps) |
-| F3, F9, F11, F12 | Diagnostics; sound; full screen; screenshot in `capturas/` |
+| F3, F9, F11, F12 | Diagnostics; all the sound; full screen; screenshot in `capturas/` |
 | H | Help, which stops the game too |
 
 \* WASD and Shift can be changed in **Opciones** → «Teclas». The arrows and Space always work.
@@ -96,7 +96,9 @@ In time trials, duels and races, the keys to try things out (Tab, 1, 2, 3, E and
 - In a race, the **standings** say how many seconds away from you each one is.
 - After more than a second going backwards, «Dirección contraria» (wrong way) shows up.
 
-The **Opciones** come in sections: game, screen, sound, keys and AI. «Velocidad» sets the pace of everything: Normal, Rápida (the default, 25% faster) or Muy rápida (50% faster). It is the same simulation with more steps per second, so the game's clock speeds up along with the karts, and records and the AI are valid at all three. «Vibración de cámara» turns off the shake of a blow. «Consejos» (tips) puts them all away or brings them back.
+The **Opciones** come in sections: game, screen, sound, keys and AI. «Velocidad» sets the pace of everything: Normal, Rápida (the default, 25% faster) or Muy rápida (50% faster). It is the same simulation with more steps per second, so the game's clock speeds up along with the karts, and records and the AI are valid at all three. «Vibración de cámara» turns off the shake of a blow. «Consejos» (tips) puts them all away or brings them back. Effects («Efectos») and music («Música») each have their own volume.
+
+The **music** is two original tunes, one for the menus and one for racing, which speeds up on the last lap. The game itself plays them: there are no audio files.
 
 ### Time trial and medals
 

@@ -28,7 +28,7 @@ use kartlab::play::settings::Settings;
 use kartlab::play::standings::{DIFFICULTIES, HumanRace, RaceOptions};
 use kartlab::play::tips::{Learned, Tip};
 use kartlab::screens::viewer::{Mode, Show, ViewerOptions, ViewerScreen, bar, help};
-use kartlab::sound::Cue;
+use kartlab::sound::{Cue, Music};
 
 const VERSIONS: [u64; 4] = [0, 10_000, 30_000, 100_000];
 
@@ -869,6 +869,25 @@ fn going_the_wrong_way_is_said_in_a_race_too() {
     viewer.race(|race| race.human.kart.heading += std::f64::consts::PI);
     viewer.frames(1);
     assert!(!viewer.wrong_way());
+}
+
+/// The race has its own, and looking at the AI that of the menu.
+#[test]
+fn the_music_goes_with_what_is_on_screen() {
+    let run = run("music");
+    let playing = |viewer: &Viewer| viewer.stage.ctx.sound.current_music();
+    let mut watch = Viewer::open(options(&run, Some(Mode::Watch)));
+    watch.frames(2);
+    assert_eq!(playing(&watch), Music::Calm);
+    let mut race = options(&run, Some(Mode::Versus));
+    race.versus.laps = 1;
+    let mut race = Viewer::open(race);
+    race.frames(100);
+    assert_eq!(playing(&race), Music::Silence);
+    race.frames(100);
+    assert_eq!(playing(&race), Music::Race, "one lap is not a last lap");
+    race.press(Key::Char('p'));
+    assert_eq!(playing(&race), Music::Silence);
 }
 
 /// Only the player steps on it by hand: the autopilot leaves when it is told to.

@@ -48,7 +48,7 @@ use crate::screens::duel as duel_hud;
 use crate::screens::hands;
 use crate::screens::losses::LossesScreen;
 use crate::screens::menu::MenuScreen;
-use crate::sound::{self, Cue, Sound};
+use crate::sound::{self, Cue, Music, Sound};
 
 const TITLE: &str = "KART LAB: conducción libre";
 /// The trail of the view from above: 4 s, a point every 3 physics steps.
@@ -1399,6 +1399,17 @@ impl DriveScreen {
             .draw(canvas, CANVAS_W / 2, 161);
     }
 
+    /// The music that goes with this moment: none for the countdown and the results.
+    fn music(&self) -> Music {
+        match &self.session {
+            None => Music::Race,
+            Some(session) if session.state() == State::Racing => {
+                Music::of_lap(session.lap_number(), session.laps)
+            }
+            Some(_) => Music::Silence,
+        }
+    }
+
     // -- pause, results and keys ------------------------------------------------------------
 
     fn finished(&self) -> bool {
@@ -1656,6 +1667,7 @@ impl Activity for DriveScreen {
             let sweep = (!self.autopilot_on).then_some(&self.drift);
             let ride = sound::ride_of(&self.racer, self.controls.1, sweep);
             ctx.sound.ride(ride);
+            ctx.sound.music(self.music());
         }
         if let Some((text, since @ None)) = &mut self.message {
             *since = Some(ctx.now);

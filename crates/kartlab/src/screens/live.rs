@@ -31,6 +31,7 @@ use crate::panels::overlays::{draw_help, help_plate, run_title};
 use crate::play::choices::kart_color;
 use crate::play::drivers::{PolicyDriver, Version, format_steps};
 use crate::play::runs::checkpoints;
+use crate::sound::Music;
 
 const TITLE: &str = "KART LAB: entrenamiento en directo";
 const POLL_SECONDS: f64 = 1.0;
@@ -707,6 +708,7 @@ impl Activity for LiveScreen {
     }
 
     fn frame(&mut self, canvas: &mut Surface, ctx: &mut Context) {
+        ctx.sound.music(Music::Calm);
         self.read_run(ctx);
         let steps = if ctx.interactive {
             self.stepper.steps(ctx.dt)

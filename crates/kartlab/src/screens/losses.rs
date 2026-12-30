@@ -16,7 +16,7 @@ use kart_render::{CANVAS_H, CANVAS_W};
 use crate::app::{Activity, Context, Event, Key};
 use crate::panels::map::{CircuitMap, HEADER, header, hints};
 use crate::play::rival::{LOSS, Stretch, WIN, compare, losses};
-use crate::sound::Cue;
+use crate::sound::{Cue, Music};
 
 const STRIP: i32 = 153;
 const KEYS: i32 = 167;
@@ -150,7 +150,8 @@ impl Activity for LossesScreen {
         }
     }
 
-    fn frame(&mut self, canvas: &mut Surface, _ctx: &mut Context) {
+    fn frame(&mut self, canvas: &mut Surface, ctx: &mut Context) {
+        ctx.sound.music(Music::Calm);
         canvas.blit(&self.picture, 0, 0);
     }
 }

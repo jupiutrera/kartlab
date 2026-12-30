@@ -92,8 +92,9 @@ pub struct Settings {
     pub race_laps: u32,
     pub race_collisions: bool,
     pub sound: bool,
-    /// From 0 to [`MAX_VOLUME`].
+    /// Of the effects and the engine, from 0 to [`MAX_VOLUME`].
     pub sound_volume: u8,
+    pub music_volume: u8,
     pub keys: Keys,
     pub last_game: Option<Game>,
     /// What there is no need to tell the player any more.
@@ -120,6 +121,7 @@ impl Default for Settings {
             race_collisions: true,
             sound: true,
             sound_volume: MAX_VOLUME / 2,
+            music_volume: MAX_VOLUME / 2,
             keys: Keys::default(),
             last_game: None,
             tips_done: Learned::default(),
@@ -211,10 +213,14 @@ impl Settings {
             }
             "race_collisions" => self.race_collisions = flag.unwrap_or(self.race_collisions),
             "sound" => self.sound = flag.unwrap_or(self.sound),
-            "sound_volume" => {
+            "sound_volume" | "music_volume" => {
                 let volume = integer.and_then(|n| u8::try_from(n).ok());
                 if let Some(volume) = volume.filter(|&n| n <= MAX_VOLUME) {
-                    self.sound_volume = volume;
+                    if key == "sound_volume" {
+                        self.sound_volume = volume;
+                    } else {
+                        self.music_volume = volume;
+                    }
                 }
             }
             "keys" => self.keys = Keys::from_value(value),
@@ -235,7 +241,7 @@ impl Settings {
 
     pub fn to_json(&self) -> String {
         let last_game = self.last_game.as_ref();
-        let known: [(&str, Value); 18] = [
+        let known: [(&str, Value); 19] = [
             ("scale", self.scale.map_or("auto".into(), Value::from)),
             ("fullscreen", self.fullscreen.into()),
             ("light", self.light.key().into()),
@@ -260,6 +266,7 @@ impl Settings {
                 ),
             ),
             ("tips_done", self.tips_done.to_value()),
+            ("music_volume", self.music_volume.into()),
         ];
         let unknown = self.unknown.iter().map(|(k, v)| (k.as_str(), v.clone()));
         let lines: Vec<String> = known

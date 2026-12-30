@@ -34,7 +34,7 @@ use crate::app::{Activity, Context, Event, Key, MouseButton, Wish};
 use crate::paths::Paths;
 use crate::play::settings::Settings;
 use crate::play::training::TrainingJob;
-use crate::sound::Cue;
+use crate::sound::{Cue, Music};
 pub use launch::editor_options;
 
 use backdrop::Backdrop;
@@ -400,9 +400,11 @@ impl MenuScreen {
     }
 
     fn apply_sound(&self, ctx: &mut Context) {
-        let volume = self.hub.settings.sound_volume;
-        if (ctx.sound.is_on(), ctx.sound.volume()) != (self.hub.sound, volume) {
-            ctx.sound.set(self.hub.sound, volume);
+        let settings = &self.hub.settings;
+        let wanted = (self.hub.sound, settings.sound_volume, settings.music_volume);
+        let sound = &mut ctx.sound;
+        if (sound.is_on(), sound.volume(), sound.music_volume()) != wanted {
+            sound.set(wanted.0, wanted.1, wanted.2);
         }
     }
 
@@ -573,6 +575,7 @@ impl Activity for MenuScreen {
     fn frame(&mut self, canvas: &mut Surface, ctx: &mut Context) {
         self.notice_fullscreen(ctx);
         self.notice_sound(ctx);
+        ctx.sound.music(Music::Calm);
         self.hub.t += ctx.dt;
         self.frames += 1;
         if self.hub.update() {

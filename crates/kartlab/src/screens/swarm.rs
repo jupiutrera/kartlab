@@ -16,7 +16,7 @@ use crate::app::{Activity, Context, Event, Key, Stepper};
 use crate::panels::map::{CircuitMap, HEADER, header, hints};
 use crate::play::drivers::{Version, format_steps};
 use crate::play::swarm::{Fate, Swarm, SwarmKart};
-use crate::sound::Cue;
+use crate::sound::{Cue, Music};
 
 /// The strip with the versions, above the keys.
 const STRIP: i32 = 153;
@@ -182,6 +182,7 @@ impl Activity for SwarmScreen {
     }
 
     fn frame(&mut self, canvas: &mut Surface, ctx: &mut Context) {
+        ctx.sound.music(Music::Calm);
         let steps = if ctx.interactive {
             self.stepper.steps(ctx.dt)
         } else {

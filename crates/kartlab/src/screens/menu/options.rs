@@ -34,6 +34,7 @@ enum Item {
     Fullscreen,
     Sound,
     Volume,
+    MusicVolume,
     Key(Action),
     UsualKeys,
     Ai,
@@ -51,7 +52,8 @@ impl Item {
             Self::Scale => "Ventana",
             Self::Fullscreen => "Pantalla completa",
             Self::Sound => "Sonido",
-            Self::Volume => "Volumen",
+            Self::Volume => "Efectos",
+            Self::MusicVolume => "Música",
             Self::Key(action) => action.label(),
             Self::UsualKeys => "Volver a las de fábrica",
             Self::Ai => "IA",
@@ -69,7 +71,8 @@ impl Item {
             Self::Scale => "Cuántas veces se amplía la imagen",
             Self::Fullscreen => "También con F11",
             Self::Sound => "También con F9",
-            Self::Volume => "De 0 a 10",
+            Self::Volume => "El motor y los avisos, de 0 a 10",
+            Self::MusicVolume => "De 0 a 10",
             Self::Key(Action::Drift) => "Espacio vale siempre",
             Self::Key(_) => "Las flechas valen siempre",
             Self::UsualKeys => "WASD y Mayús",
@@ -96,7 +99,7 @@ const SECTIONS: [(&str, &[Item]); 5] = [
         ],
     ),
     ("Pantalla", &[Item::Scale, Item::Fullscreen]),
-    ("Sonido", &[Item::Sound, Item::Volume]),
+    ("Sonido", &[Item::Sound, Item::Volume, Item::MusicVolume]),
     (
         "Teclas",
         &[
@@ -241,6 +244,7 @@ impl OptionsPage {
             Item::Fullscreen => yes_or_no(settings.fullscreen).to_owned(),
             Item::Sound => yes_or_no(settings.sound).to_owned(),
             Item::Volume => settings.sound_volume.to_string(),
+            Item::MusicVolume => settings.music_volume.to_string(),
             Item::Key(action) => settings.keys.name(action),
             Item::UsualKeys => String::new(),
             Item::Ai if runs.is_empty() => "Ninguna".to_owned(),
@@ -288,9 +292,12 @@ impl OptionsPage {
                 settings.sound = !settings.sound;
                 hub.sound = settings.sound;
             }
-            Item::Volume => {
-                let volume = settings.sound_volume.saturating_add_signed(delta as i8);
-                settings.sound_volume = volume.min(MAX_VOLUME);
+            Item::Volume | Item::MusicVolume => {
+                let volume = match item {
+                    Item::Volume => &mut settings.sound_volume,
+                    _ => &mut settings.music_volume,
+                };
+                *volume = volume.saturating_add_signed(delta as i8).min(MAX_VOLUME);
             }
             // A key is not one of a few: these two only answer to Enter.
             Item::Key(_) | Item::UsualKeys => return,
