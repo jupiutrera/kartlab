@@ -166,6 +166,29 @@ impl DriveOptions {
             from_menu: false,
         }
     }
+
+    /// Take what the player has changed in the settings, and only that: the rest may come from
+    /// the command line.
+    pub fn take_changes(&mut self, before: &Settings, now: &Settings) {
+        if now.light != before.light {
+            self.variant = now.light;
+        }
+        if now.camera != before.camera {
+            self.camera = now.camera_kind().unwrap_or(CameraKind::Chase);
+        }
+        if now.tempo != before.tempo {
+            self.tempo = now.tempo.factor();
+        }
+        if now.shake != before.shake {
+            self.shakes = now.shake;
+        }
+        if now.keys != before.keys {
+            self.keys = now.keys;
+        }
+        if now.tips_done != before.tips_done {
+            self.tips_done = now.tips_done;
+        }
+    }
 }
 
 /// The point of a kart that touches the wall of a bridge or of a tunnel.
@@ -325,7 +348,7 @@ impl DriveScreen {
         screen.practice = Some(practice);
         screen.home = Some(paths.clone());
         screen.restart();
-        screen.notify("R repite el intento, Esc sale");
+        screen.notify("R repite el intento, Esc pausa");
         screen
     }
 
@@ -1702,20 +1725,11 @@ impl DriveScreen {
             return;
         };
         let now = Settings::load(&home.settings());
-        if now.light != before.light {
-            self.variant = now.light;
-        }
-        if now.camera != before.camera {
-            self.camera = now.camera_kind().unwrap_or(CameraKind::Chase);
-        }
-        if now.tempo != before.tempo {
-            self.options.tempo = now.tempo.factor();
-        }
-        if now.shake != before.shake {
-            self.options.shakes = now.shake;
-        }
+        // V and C may have changed these two in the game.
+        (self.options.variant, self.options.camera) = (self.variant, self.camera);
+        self.options.take_changes(&before, &now);
+        (self.variant, self.camera) = (self.options.variant, self.options.camera);
         if now.keys != before.keys {
-            self.options.keys = now.keys;
             self.tips.keys = now.keys;
             self.help = None;
         }

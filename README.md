@@ -110,7 +110,7 @@ If the AI knows the track, its ghost races beside you, lap against lap: on the f
 
 ![Practising the worst stretch, with your own lap and the AI ahead](docs/img/peor-tramo.png)
 
-**Practise your worst stretch.** On that map, Enter takes you to the place where you lose most time, and 2 and 3 to the next two. You go over it again and again: you start already moving, about 3 s before it, against your own lap and the AI, and see the time of each attempt. Two yellow lines mark where it starts and ends. R repeats the attempt and Esc leaves. The record is never touched.
+**Practise your worst stretch.** On that map, Enter takes you to the place where you lose most time, and 2 and 3 to the next two. You go over it again and again: you start already moving, about 3 s before it, against your own lap and the AI, and see the time of each attempt. Two yellow lines mark where it starts and ends. R repeats the attempt and Esc pauses it; from there, «Salir» goes back to the map. The record is never touched.
 
 ![Choosing a track: your record, the goals and the time of the AI](docs/img/circuitos.png)
 

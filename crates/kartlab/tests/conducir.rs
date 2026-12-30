@@ -821,6 +821,51 @@ fn the_attempts_at_a_stretch_go_on_until_the_player_leaves() {
     assert_eq!(folder.files(), 0, "no record");
 }
 
+/// What is chosen in the options of a stretch is for the next one too.
+#[test]
+fn the_options_changed_in_a_stretch_go_on_to_the_next_one() {
+    let folder = Folder::new();
+    let paths = Paths::new(folder.path());
+    let (mine, ai) = flying_lap(0.9);
+    let track = track("harbor");
+    let map = LossesScreen::new(&track, &mine.lap, &ai);
+    // The camera is not the one of the settings: it was chosen in the time trial.
+    let options = DriveOptions {
+        camera: CameraKind::Top,
+        ..DriveOptions::new(track)
+    };
+    let map = map.with_practice(&paths, options, mine, ai);
+    let mut stage = Stage::new(Box::new(map), false);
+    let stretch = |stage: &mut Stage| {
+        stage.press(Key::Enter);
+        stage.frames(2);
+        assert_eq!(stage.depth(), 2);
+        stage.canvas.clone()
+    };
+    let day = stretch(&mut stage);
+    // Pause, options, light: sunset.
+    stage.press(Key::Escape);
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        stage.press(key);
+    }
+    stage.frames(1);
+    assert_eq!(stage.depth(), 3);
+    for key in [Key::Down, Key::Down, Key::Down, Key::Right] {
+        stage.press(key);
+    }
+    assert_eq!(Settings::load(&paths.settings()).light, Variant::Sunset);
+    // Back in the pause, and from there out of the stretch.
+    for key in [Key::Escape, Key::Down, Key::Enter] {
+        stage.press(key);
+    }
+    stage.frames(1);
+    assert_eq!(stage.depth(), 1);
+    let sunset = stretch(&mut stage);
+    let alike = day.pixels.iter().zip(&sunset.pixels);
+    let alike = alike.filter(|(day, sunset)| day == sunset).count();
+    assert!(alike < day.pixels.len() / 2, "{alike} pixels as by day");
+}
+
 /// As fast as the AI, once: it is told apart from a better attempt.
 #[test]
 fn matching_the_ai_in_a_stretch_is_heard() {

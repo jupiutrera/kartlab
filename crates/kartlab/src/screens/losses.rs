@@ -18,6 +18,7 @@ use crate::panels::map::{CircuitMap, HEADER, header, hints};
 use crate::paths::Paths;
 use crate::play::practice::{BestLap, Practice};
 use crate::play::rival::{LOSS, Stretch, WIN, compare, losses};
+use crate::play::settings::Settings;
 use crate::screens::drive::{DriveOptions, DriveScreen};
 use crate::sound::{Cue, Music};
 
@@ -41,6 +42,8 @@ pub struct LossesScreen {
 struct Setup {
     paths: Paths,
     options: DriveOptions,
+    /// The settings that `options` goes with: they can be changed from a stretch.
+    settings: Settings,
     mine: BestLap,
     ai: Record,
 }
@@ -72,6 +75,7 @@ impl LossesScreen {
         self.practice = Some(Setup {
             paths: paths.clone(),
             options,
+            settings: Settings::load(&paths.settings()),
             mine,
             ai,
         });
@@ -79,10 +83,13 @@ impl LossesScreen {
     }
 
     /// Drive the stretch at `index` of the worst ones.
-    fn drive(&self, index: usize, ctx: &mut Context) {
-        let (Some(setup), Some(&zone)) = (&self.practice, self.worst.get(index)) else {
+    fn drive(&mut self, index: usize, ctx: &mut Context) {
+        let (Some(setup), Some(&zone)) = (&mut self.practice, self.worst.get(index)) else {
             return;
         };
+        let now = Settings::load(&setup.paths.settings());
+        setup.options.take_changes(&setup.settings, &now);
+        setup.settings = now;
         ctx.sound.play(Cue::Accept);
         let (mine, ai) = (setup.mine.clone(), setup.ai.clone());
         let practice = Practice::new(&self.track, zone, index + 1, mine, ai);
