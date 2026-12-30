@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use kart_core::drift::DriftState;
-use kart_core::kart::KartState;
+use kart_core::kart::{KartParams, KartState};
 use kart_core::math::modulo;
 use kart_core::rng::Rng;
 use kart_core::track::Track;
@@ -76,6 +76,12 @@ const GATE_BEND: f64 = 1.0 / 70.0;
 const GATE_BEAM: (f64, f64) = (4.6, 5.8);
 const GATE_POST: f64 = 0.45;
 const GATE_BLOCKS: usize = 14;
+/// The arrow panels of a corner, how far apart they stand and how far off the road (m).
+const ARROWS: usize = 3;
+const ARROW_GAP: (f64, f64) = (3.5, 8.0);
+const ARROW_ASIDE: f64 = 4.6;
+/// A corner begins where the road bends this share of its tightest point.
+const CORNER_BEGINS: f64 = 0.4;
 /// The woods reach this far beyond the track, with a tree in most squares of this size (m).
 const WOODS_REACH: f64 = 320.0;
 const WOODS_CELL: f64 = 30.0;
@@ -149,6 +155,51 @@ pub fn place_gates(track: &Track) -> Vec<Gate> {
             })
         })
         .collect()
+}
+
+/// The tightest samples of the corners of a lap: those that bend more than `least` (1/m).
+fn apexes(track: &Track, least: f64) -> impl Iterator<Item = usize> {
+    let n = track.len();
+    let bend = move |i: usize| track.curvature[i % n].abs();
+    (0..n)
+        .filter(move |&i| bend(i) > least && (0..31).all(|k| bend(i + n * 15 + k - 15) <= bend(i)))
+}
+
+/// Panels on the outside of every corner that cannot be taken flat out, from where it begins to
+/// its tightest point: at the end of a straight they are right ahead.
+fn place_arrows(track: &Track, props: &mut Vec<Prop>) {
+    let (n, hw) = (track.len(), track.half_width);
+    let params = KartParams::default();
+    for apex in apexes(track, params.max_path_curvature(params.cruise_speed())) {
+        let bend = track.curvature[apex];
+        let begins = (1..n / 4)
+            .find(|k| track.curvature[(apex + n - k) % n] / bend < CORNER_BEGINS)
+            .unwrap_or(n / 4);
+        let length = modulo(
+            track.s[apex] - track.s[(apex + n - begins) % n],
+            track.length,
+        );
+        let gap = (length / (ARROWS - 1) as f64).clamp(ARROW_GAP.0, ARROW_GAP.1);
+        let kind = if bend > 0.0 {
+            PropKind::ArrowLeft
+        } else {
+            PropKind::ArrowRight
+        };
+        for k in 0..ARROWS {
+            let s = track.s[apex] - gap * k as f64;
+            let (x, y, _) = track.pose_at(s, -(hw + ARROW_ASIDE).copysign(bend));
+            // Not beside another stretch of the road, where it would say something else.
+            let clear = track.locate(x, y).lateral.abs() >= hw + 0.9 * ARROW_ASIDE;
+            if clear && clear_of_crossings(track, s) {
+                props.push(Prop {
+                    kind,
+                    x,
+                    y,
+                    seed: 0,
+                });
+            }
+        }
+    }
 }
 
 /// What goes by close to the road, and what stands far beyond it: the first tells the speed and
@@ -234,12 +285,7 @@ pub fn place_props(track: &Track, seed: u64) -> Vec<Prop> {
         }
     }
 
-    let n = track.len();
-    let bend = |i: usize| track.curvature[i].abs();
-    for i in 0..n {
-        if bend(i) <= 1.0 / 40.0 || (0..31).any(|k| bend((i + n * 15 + k - 15) % n) > bend(i)) {
-            continue; // not the apex of a corner
-        }
+    for i in apexes(track, 1.0 / 40.0) {
         let inside = 1.0f64.copysign(track.curvature[i]);
         let s = track.s[i];
         for k in [-4.0, 0.0, 4.0] {
@@ -290,6 +336,7 @@ pub fn place_props(track: &Track, seed: u64) -> Vec<Prop> {
         );
     }
     place_surroundings(track, seed, &mut props);
+    place_arrows(track, &mut props);
     props
 }
 

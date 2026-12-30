@@ -15,7 +15,8 @@ use crate::panels::overlays::{Standing, standings};
 use crate::panels::racehud::{self, Results};
 use crate::play::drivers::PolicyDriver;
 use crate::play::session::COUNTDOWN_FRAMES;
-use crate::play::standings::{HumanRace, classify};
+use crate::play::standings::{HumanRace, classify, gap};
+use crate::play::wrongway::WrongWay;
 use crate::screens::drive::wall_side;
 use crate::sound::{self, Contact, Cue, Ride};
 
@@ -32,6 +33,7 @@ pub struct Versus {
     /// The player against a wall, and against another kart.
     wall: Contact,
     kart: Contact,
+    pub wrong_way: WrongWay,
 }
 
 impl Versus {
@@ -50,6 +52,11 @@ impl Versus {
         cues.extend(sound::countdown(race.frame, COUNTDOWN_FRAMES));
         let (laps, sweep) = (race.me().laps_done(), race.drift);
         race.step(input);
+        if race.manual() {
+            self.wrong_way.follow(&race.human);
+        } else {
+            self.wrong_way = WrongWay::default();
+        }
         let step = u64::from(race.steps);
         cues.extend(sound::sweep_cue(&sweep, &race.drift));
         if race.human.wall_hit && self.wall.is_blow(step) {
@@ -173,15 +180,16 @@ impl Scene for Versus {
         let laps = shared.versus.laps;
         let t = race.time();
         let order = classify(&race.entrants);
+        let me = race.me();
+        // How far each one is from the player; the lap is in the bar.
         let notes: Vec<String> = order
             .iter()
-            .map(|&i| {
-                let e = &race.entrants[i];
-                if e.finished() {
-                    "META".to_owned()
-                } else {
-                    format!("{}/{laps}", (e.laps_done() + 1).min(laps))
-                }
+            .map(|&i| match &race.entrants[i] {
+                e if e.finished() => "META".to_owned(),
+                e if e.human => String::new(),
+                e => gap(e, me).map_or("-,- s".to_owned(), |gap| {
+                    format!("{} s", ui::fmt_decimal(gap, 1))
+                }),
             })
             .collect();
         let rows: Vec<Standing> = order
@@ -200,7 +208,6 @@ impl Scene for Versus {
             (3, 3),
             order.iter().position(|&i| i == 0),
         );
-        let me = race.me();
         let total = race.entrants.len();
         racehud::position(canvas, hud, race.place, total, t - race.place_since);
         racehud::lap_counter(
@@ -224,6 +231,9 @@ impl Scene for Versus {
         if let Some((banner, since)) = race.banner {
             let look = if banner.is_good() { GOLD } else { AMBER };
             racehud::banner(canvas, hud, banner.text(), t - since, look, None);
+        }
+        if let Some(age) = self.wrong_way.age() {
+            racehud::wrong_way(canvas, hud, age, None);
         }
         if race.ended_at.is_some() {
             let lines: Vec<(&str, u8)> = race

@@ -179,7 +179,7 @@ fn recording() -> bool {
 
 static WRITING: Mutex<()> = Mutex::new(());
 
-const KINDS: [&str; 8] = [
+const KINDS: [&str; 10] = [
     "pine",
     "tree",
     "cone",
@@ -188,6 +188,8 @@ const KINDS: [&str; 8] = [
     "banner",
     "post",
     "bush",
+    "arrow_left",
+    "arrow_right",
 ];
 
 fn kind_name(kind: PropKind) -> &'static str {
@@ -419,6 +421,35 @@ fn nothing_stands_on_the_road_and_gates_only_over_it() {
                 assert!(lateral > track.half_width + 1.0, "{name}: {gate:?}");
             }
         }
+    }
+}
+
+/// Every corner that cannot be taken flat out has its panels, on the outside and pointing the way
+/// it goes, and nothing else has them.
+#[test]
+fn the_arrows_of_a_corner_point_the_way_it_goes() {
+    let params = KartParams::default();
+    let flat_out = params.max_path_curvature(params.cruise_speed());
+    for (name, corners) in [("harbor", 5), ("canyon", 8), ("plateau", 1)] {
+        let track = track(name);
+        let props = place_props(&track, 0);
+        let mut seen = Vec::new();
+        for prop in &props {
+            let left = match prop.kind {
+                PropKind::ArrowLeft => true,
+                PropKind::ArrowRight => false,
+                _ => continue,
+            };
+            let place = track.locate(prop.x, prop.y);
+            let apex = (place.index..place.index + 40)
+                .map(|i| track.curvature[i % track.len()])
+                .find(|bend| bend.abs() > flat_out)
+                .unwrap_or_else(|| panic!("{name}: a panel at {} and no corner", place.s));
+            assert_eq!(left, apex > 0.0, "{name}: {}", place.s);
+            assert_eq!(left, place.lateral < 0.0, "outside: {name}: {}", place.s);
+            seen.push(place.s);
+        }
+        assert_eq!(seen.len(), 3 * corners, "{name}: {seen:?}");
     }
 }
 

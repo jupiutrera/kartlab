@@ -5,7 +5,7 @@
 //! them keep clear of the panels reserved in the [`Hud`]; a view without the driving HUD (seen
 //! from above) keeps one anyway, and calls [`Hud::begin_frame`] itself.
 
-use kart_render::bigtext::{self, BANNER_SECONDS, COOL, Look, place_look, pop_extra};
+use kart_render::bigtext::{self, AMBER, BANNER_SECONDS, COOL, Look, place_look, pop_extra};
 use kart_render::font::measure_at;
 use kart_render::hud::{Hud, free_rect};
 use kart_render::palette::Ink;
@@ -140,6 +140,13 @@ pub fn banner(
         None => bigtext::banner(canvas, text, age, BANNER_SECONDS, look, panels),
     };
     sign.map(|rect| hud.reserve(rect))
+}
+
+/// What the player sees while going the wrong way round, `age` seconds after noticing.
+pub fn wrong_way(canvas: &mut Surface, hud: &mut Hud, age: f64, sign_y: Option<i32>) {
+    // It pops in as a banner and stays.
+    let age = age.min(BANNER_SECONDS / 2.0);
+    banner(canvas, hud, "DIRECCIÓN CONTRARIA", age, AMBER, sign_y);
 }
 
 /// What the results card says.

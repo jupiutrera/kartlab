@@ -109,3 +109,8 @@ Las referencias se comparan píxel a píxel, sin margen, en Windows y en Linux. 
   - `menu_train.png`, `menu_train_empty.png` y `menu_job.png`: las tres filas para el jugador, la página «Avanzado» y la barra de progreso.
   - `menu_known.png`: récord con medalla, récord sin ella, circuito sin récord y la vuelta de la IA.
   - `sheet::assert_strip` graba también una captura nueva o con otro número de fotogramas, solo con `KARTLAB_RECORD=1`.
+- Leer la carrera (24 de diciembre de 2026):
+  - `mundo.json` y `mundo-*.png`: los paneles con flechas y su sombra en la hierba. Es lo único que cambia: entre 84 y 236 píxeles en las capturas de la cámara de persecución. Las del puente no cambian, porque allí todas las curvas se toman a fondo.
+  - `hud_panels.png` y `hud_notices.png`: el minimapa mayor, con la flecha, y la contrarreloj en un panel. En `hud_panels.png` se ha añadido la siguiente medalla.
+  - `drive_*.png` y `live_3d*.png`: lo mismo, dentro del juego. En las vistas cenitales, los datos del modo ya se han retirado. Con los resultados en pantalla ya no está el panel de los tiempos.
+  - Nuevas: `drive_wrong_way_3d.png`, `drive_wrong_way_above.png`, `vsai_race.png` y `vsai_race_night.png`.

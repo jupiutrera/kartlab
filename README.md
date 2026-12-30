@@ -85,13 +85,20 @@ In time trials, duels and races, the keys to try things out (Tab, 1, 2, 3, E and
 
 ![The pause menu in a race](docs/img/pausa.png)
 
+**What to look at on the road:**
+
+- The **panels with arrows** stand on the outside of the corners that cannot be taken flat out, and point the way they go.
+- On the **map** you are the arrow, and the others are the squares.
+- In a race, the **standings** say how many seconds away from you each one is.
+- After more than a second going backwards, «Dirección contraria» (wrong way) shows up.
+
 The **Opciones** come in sections: game, screen, sound, keys and AI. «Velocidad» sets the pace of everything: Normal, Rápida (the default, 25% faster) or Muy rápida (50% faster). It is the same simulation with more steps per second, so the game's clock speeds up along with the karts, and records and the AI are valid at all three. «Vibración de cámara» turns off the shake of a blow.
 
 ### Time trial and medals
 
 ![The ghost of the AI ahead, in the time trial](docs/img/contrarreloj-ia.png)
 
-Three laps with a countdown. Your best lap on each track is saved in `records/` and comes back as a blue ghost, with the live gap under the clock. Only whole laps driven by hand count. If the track or the physics of the kart change, the record is ignored with a notice.
+Three laps with a countdown. Your best lap on each track is saved in `records/` and comes back as a blue ghost, with the live gap under the clock, green if you are ahead and orange if you are behind. Only whole laps driven by hand count. If the track or the physics of the kart change, the record is ignored with a notice.
 
 If the AI knows the track, its ghost races beside you, lap against lap: on the first one it starts from a standstill, as you do, and on the other two it drives the best laps it can. The fastest sets the **gold**. Silver is within 5% and bronze within 12%. At the end, «Comparar» (or M) opens a map with the stretches where you win and where you lose.
 

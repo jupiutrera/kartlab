@@ -350,6 +350,22 @@ Los momentos en que cambia el color y la fuerza de la sacudida solo se pueden ju
 - Las claves de `settings.json` que no se conocen se conservan.
 - Abrir la página de circuitos con 9 tarjetas y la IA de 12M pasos: 18 ms, medido en un test con la ventana simulada.
 
+## F13. Leer la carrera
+
+**Qué es:** saber qué viene y cómo vas sin apartar la vista de la pista.
+
+- **Paneles con flechas** (`place_arrows` en `scene.rs`): tres por curva, por fuera, desde donde empieza hasta su punto más cerrado, así que al final de una recta quedan justo enfrente. Solo en las curvas que no se pueden tomar a fondo (`max_path_curvature` a velocidad de crucero): si no hay panel, no hace falta soltar el gas. No usan el generador aleatorio, así que el resto del decorado no se mueve. De noche brillan, como las señales de verdad.
+- **Dirección contraria** (`play/wrongway.rs`): sale tras un segundo mirando a más de 120° del sentido de la pista y en marcha, y se queda hasta que el kart se gira. Dar marcha atrás para salir de un sitio no cuenta. Lejos de la pista no se dice nada: allí no hay sentido bueno.
+- **Clasificación:** a cuántos segundos de ti va cada uno, en vez de «1/3», que ya está en la barra de vueltas. Se mide al pasar por marcas cada 10 m, con la hora a la que pasó cada kart, así que no parpadea y no depende de la velocidad de ese momento.
+- **Contrarreloj:** un panel en vez de dos. Grande, el tiempo de la vuelta y la diferencia con el récord; pequeños, el récord y la siguiente medalla. El total, la última vuelta y la mejor están en los avisos y en los resultados.
+- **Conducción libre:** el modo, la cámara, la luz y el circuito se retiran a los 4 segundos. Vuelven si cambia algo, al abrir la ayuda y al salir de la pausa.
+- **Minimapa** de 56 píxeles en vez de 40. Tu kart es una flecha que apunta hacia donde vas; los demás siguen siendo cuadrados.
+
+### Aceptación
+- Cada curva cerrada de los tres circuitos fijos tiene sus tres paneles, por fuera y apuntando hacia donde gira; ninguna otra los tiene.
+- Una vuelta buena nunca dispara el aviso, tampoco en los circuitos con cruce.
+- La distancia entre dos karts que pasan por los mismos sitios con 1,5 s de diferencia es 1,5 s vayan a la velocidad que vayan.
+
 ---
 
 ## Rechazadas
