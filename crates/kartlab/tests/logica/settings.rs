@@ -29,6 +29,7 @@ fn what_is_saved_loads_again() {
         sound: false,
         sound_volume: 0,
         tempo: Tempo::Fastest,
+        shake: false,
         unknown: Default::default(),
     };
     assert!(saved.save(&path));

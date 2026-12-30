@@ -112,6 +112,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         ModeName::Vsai => Mode::Versus,
     });
     let paths = Paths::discover();
+    let settings = Settings::load(&paths.settings());
     let runs = paths.runs();
     let run = match &options.run {
         Some(path) => Some(existing_run(path)?),
@@ -158,7 +159,8 @@ pub fn run(options: &Options) -> Result<(), String> {
         rays: options.rays,
         brain: options.brain,
         diagnostics: options.diagnostics,
-        tempo: Settings::load(&paths.settings()).tempo.factor(),
+        tempo: settings.tempo.factor(),
+        shakes: settings.shake,
         // A run asked for by name races on every circuit.
         pilots: options.run.is_none().then_some(paths),
         usual: None,

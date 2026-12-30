@@ -229,6 +229,16 @@ pub struct Controls {
     pub drift: bool,
 }
 
+/// The player's kart touches another one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Strike {
+    /// How fast they came together (m/s).
+    pub speed: f64,
+    /// The point between the two.
+    pub x: f64,
+    pub y: f64,
+}
+
 /// A race of the player against AI karts on the same grid: a countdown with everybody
 /// frozen, a number of laps and soft bumps between karts (the AI does not see them and
 /// recovers on its own).
@@ -255,9 +265,8 @@ pub struct HumanRace {
     pub autopilot_on: bool,
     /// `(steer, throttle)` applied to the player's kart in the last step.
     pub controls: (f64, f64),
-    /// How fast the player ran into another kart, or the other way round, in the last step
-    /// (m/s).
-    pub struck: Option<f64>,
+    /// The hardest touch between the player and another kart in the last step.
+    pub struck: Option<Strike>,
     pilot: Autopilot,
     /// How far behind the line the player started.
     origin: f64,
@@ -417,7 +426,14 @@ impl HumanRace {
                 continue;
             };
             let (dvx, dvy) = (mine.kart.vx - theirs.kart.vx, mine.kart.vy - theirs.kart.vy);
-            self.struck = Some(self.struck.unwrap_or(0.0).max(dvx.hypot(dvy)));
+            let strike = Strike {
+                speed: dvx.hypot(dvy),
+                x: (mine.kart.x + theirs.kart.x) / 2.0,
+                y: (mine.kart.y + theirs.kart.y) / 2.0,
+            };
+            if self.struck.is_none_or(|last| strike.speed > last.speed) {
+                self.struck = Some(strike);
+            }
             let [dx, dy] = contact.push_human;
             self.human.displace(dx, dy);
             let [dx, dy] = contact.push_ai;

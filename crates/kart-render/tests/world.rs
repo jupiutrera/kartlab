@@ -8,11 +8,15 @@ mod common;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use kart_core::kart::KartState;
+use kart_core::autopilot::Autopilot;
+use kart_core::drift::DriftState;
+use kart_core::kart::{DT, KartParams, KartState};
+use kart_core::race::{Racer, Start};
 use kart_core::track::Track;
 use kart_core::tracksets::resolve_track;
-use kart_render::camera::{CameraKind, CameraPose};
+use kart_render::camera::{Camera, CameraKind, CameraPose};
 use kart_render::palette::Variant;
+use kart_render::rect::Rect;
 use kart_render::scene::{Rays, WorldRenderer, place_gates, place_props};
 use kart_render::sprites::PropKind;
 use kart_render::surface::Surface;
@@ -315,6 +319,80 @@ fn check_frames(file: &str, at_least: usize) {
             }
         });
     }
+}
+
+/// A drift as it is seen from behind, by day and by night: each level as it begins and a while
+/// later, the push and, at the end, a sweep lost on the grass.
+#[test]
+fn the_levels_of_a_drift_the_push_and_a_lost_sweep_match_the_recorded_ones() {
+    const CELL: (i32, i32) = (160, 90);
+    /// Steps of the sweep that are shown, and steps after letting go.
+    const SWEEP: [u32; 6] = [16, 40, 74, 100, 147, 165];
+    const PUSH: [u32; 2] = [3, 25];
+    const LOST: u32 = 8;
+    /// Where the sweep and its push stay on the road (m).
+    const START: f64 = 600.0;
+    let columns = SWEEP.len() + PUSH.len() + 1;
+    let mut sheet = Surface::new(CELL.0 * columns as i32, CELL.1 * 2);
+    for (row, variant) in (0..).zip([Variant::Day, Variant::Night]) {
+        let mut column = 0;
+        for lost in [false, true] {
+            let track = track("harbor");
+            let mut world = world("harbor");
+            world.set_variant(variant);
+            let pilot = Autopilot::new(&track, &KartParams::default());
+            let start = Start {
+                s: START,
+                speed: 16.0,
+                ..Start::default()
+            };
+            let mut racer = Racer::new(track.clone(), start);
+            let mut drift = DriftState::default();
+            let mut camera = Camera::new(CameraKind::Chase);
+            let (mut swept, mut after) = (0, 0);
+            let end = if lost { LOST } else { PUSH[1] };
+            while after < end {
+                let (steer, throttle) = pilot.act(&racer);
+                drift.hold = lost || swept < SWEEP[SWEEP.len() - 1];
+                racer.step_drifting(steer, throttle, &mut drift);
+                if lost && swept == SWEEP[3] && drift.active {
+                    // What the grass does to it, without leaving the road.
+                    drift = DriftState {
+                        hold: true,
+                        armed: false,
+                        ..DriftState::default()
+                    };
+                }
+                swept += u32::from(drift.active);
+                after += u32::from(swept > 0 && !drift.active);
+                let visual = KartVisual {
+                    kart: racer.kart,
+                    throttle,
+                    drift: Some(drift),
+                    ..KartVisual::default()
+                };
+                let pose = camera.update(&racer.kart, DT, &track);
+                world.update_effects(std::slice::from_ref(&visual), DT);
+                let shown = if lost {
+                    after == LOST
+                } else if drift.active {
+                    SWEEP.contains(&swept)
+                } else {
+                    PUSH.contains(&after)
+                };
+                if shown {
+                    let mut canvas = Surface::new(320, 180);
+                    world.render(&mut canvas, &pose, &[visual], 0.0);
+                    let cell = Rect::new(80, 88, CELL.0, CELL.1);
+                    sheet.blit_part(&canvas, cell, column * CELL.0, row * CELL.1);
+                    column += 1;
+                }
+                assert!(!racer.on_grass(), "after {swept} and {after} steps");
+            }
+        }
+        assert_eq!(column, columns as i32);
+    }
+    common::assert_picture(&sheet, "mundo-derrape.png", 0);
 }
 
 /// Whatever stands beside the road stands off it, also where the road passes a second time.

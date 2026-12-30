@@ -76,7 +76,7 @@ cargo run --release -- drive --time-trial --track-file tracks/ejemplo.json
 | F3, F9, F11, F12 | Diagnóstico; sonido; pantalla completa; captura en `capturas/` |
 | H, Esc | Ayuda; volver |
 
-En **Opciones**, «Velocidad» decide a qué ritmo va todo: Normal, Rápida (la de fábrica, un 25 % más) o Muy rápida (un 50 % más). Son más pasos de la misma simulación por segundo, así que el cronómetro del juego corre igual de deprisa que los karts, y los récords y la IA valen en las tres.
+En **Opciones**, «Velocidad» decide a qué ritmo va todo: Normal, Rápida (la de fábrica, un 25 % más) o Muy rápida (un 50 % más). Son más pasos de la misma simulación por segundo, así que el cronómetro del juego corre igual de deprisa que los karts, y los récords y la IA valen en las tres. «Vibración de cámara» quita la sacudida de los golpes.
 
 ### Contrarreloj y medallas
 
@@ -90,7 +90,17 @@ Si la IA sabe el circuito, su fantasma corre a tu lado, vuelta contra vuelta: en
 
 ![Derrape con chispas](docs/img/derrape.png)
 
-A más de 36 km/h, con el volante girado y sin pisar la hierba, mantén **Mayús**: el kart desliza y cierra más la curva. Girar hacia dentro la cierra y contravolantear la abre. Al soltar, da un turbo proporcional al tiempo derrapado, con un máximo a los 2,4 s. Salirse a la hierba lo pierde. La IA tiene el mismo botón y aprende sola a usarlo: derrapes largos en las curvas y cortos, encadenados, en las rectas.
+A más de 36 km/h, con el volante girado y sin pisar la hierba, mantén **Mayús**: el kart desliza y cierra más la curva. Girar hacia dentro la cierra y contravolantear la abre. Al soltar, da un turbo proporcional al tiempo derrapado, con un máximo a los 2,4 s. Las chispas dicen cuánto llevas:
+
+| Chispas | Derrapando | Turbo |
+|---|---|---|
+| Puntos cian | desde 0,2 s | corto |
+| Cruces amarillas | desde 1,2 s | medio |
+| Estrellas magenta | desde 2,4 s | el máximo: ya no crece más |
+
+Cada nivel se anuncia con un anillo y un tic más agudo que el anterior. La llama, la estela y los km/h conservan el color mientras dura el empujón. Salirse a la hierba lo pierde todo, con humo gris.
+
+La IA tiene el mismo botón y aprende sola a usarlo: derrapes largos en las curvas y cortos, encadenados, en las rectas.
 
 ## La IA
 

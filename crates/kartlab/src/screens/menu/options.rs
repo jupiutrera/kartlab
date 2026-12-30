@@ -11,11 +11,11 @@ use crate::panels::overlays::run_title;
 use crate::play::settings::{CAMERAS, SCALES, Tempo};
 use crate::sound::MAX_VOLUME;
 
-const ROWS: usize = 8;
+const ROWS: usize = 9;
 const ROW_W: i32 = 260;
 
 fn rect(row: usize) -> Rect {
-    Rect::new((W - ROW_W) / 2, 36 + row as i32 * 15, ROW_W, 13)
+    Rect::new((W - ROW_W) / 2, 34 + row as i32 * 14, ROW_W, 13)
 }
 
 /// The item `delta` places after `current`, round the ends; the first if `current` is not there.
@@ -89,6 +89,7 @@ impl OptionsPage {
             ("Luz", light_name(settings.light).to_owned()),
             ("Cámara", camera_name(&settings.camera).to_owned()),
             ("Velocidad", tempo_name(settings.tempo).to_owned()),
+            ("Vibración de cámara", yes_or_no(settings.shake).to_owned()),
             ("IA", ai),
             ("Sonido", yes_or_no(settings.sound).to_owned()),
             ("Volumen", settings.sound_volume.to_string()),
@@ -112,12 +113,13 @@ impl OptionsPage {
                 hub.settings.camera = cycled(&CAMERAS, &camera, delta).to_owned();
             }
             4 => hub.settings.tempo = cycled(&Tempo::ALL, &hub.settings.tempo, delta),
-            5 => {
+            5 => hub.settings.shake = !hub.settings.shake,
+            6 => {
                 let mut names = vec![String::new()];
                 names.extend(hub.run_names());
                 hub.settings.last_run = cycled(&names, &hub.settings.last_run, delta);
             }
-            6 => {
+            7 => {
                 hub.settings.sound = !hub.settings.sound;
                 hub.sound = hub.settings.sound;
             }

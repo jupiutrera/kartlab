@@ -22,6 +22,7 @@ use kart_render::font::LINE;
 use kart_render::hud::Hud;
 use kart_render::palette::RAY_RAMP;
 use kart_render::rect::Rect;
+use kart_render::sparks::{level_ink, level_of};
 use kart_render::surface::Surface;
 use kart_render::ui::{self, Text, ease_out, rgb};
 
@@ -432,7 +433,10 @@ fn draw_observation(
     if numbers.len() >= 7 {
         entries.push(("LAT", signed(f64::from(numbers[6])), ui::TEXT));
         entries.push(match drift {
-            Some(drift) if drift.active => ("DER", decimal(drift.charge()), ui::YELLOW),
+            Some(drift) if drift.active => {
+                let charge = drift.charge();
+                ("DER", decimal(charge), level_ink(level_of(charge)))
+            }
             Some(_) => ("DER", decimal(0.0), ui::STONE_LIGHT),
             None => ("RUE", signed(f64::from(numbers[5])), ui::TEXT),
         });

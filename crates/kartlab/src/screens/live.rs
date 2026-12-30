@@ -14,6 +14,7 @@ use kart_render::camera::CameraKind;
 use kart_render::hud::HudInfo;
 use kart_render::palette::{Variant, kart_ink, rgb};
 use kart_render::rect::Rect;
+use kart_render::sparks::push_ink;
 use kart_render::surface::Surface;
 use kart_render::topdown::{TopDownView, TopKart};
 use kart_render::ui::{self, Icon, Text, ease_out, fmt_clock, fmt_count};
@@ -439,6 +440,7 @@ impl LiveScreen {
             lap_time: racer.lap_time(),
             best_lap: self.best_lap(),
             speed: racer.speed(),
+            push: current.drift().and_then(push_ink),
             label: format!("Versión {}", current.version.label()),
             extra,
             minimap: !self.brain, // the panel takes its corner

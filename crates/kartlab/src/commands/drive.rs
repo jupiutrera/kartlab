@@ -102,6 +102,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         None => choices::track(&options.track)?,
     };
     let paths = Paths::discover();
+    let settings = Settings::load(&paths.settings());
     let records = options
         .records_dir
         .clone()
@@ -118,7 +119,8 @@ pub fn run(options: &Options) -> Result<(), String> {
             Camera::Chase | Camera::Follow | Camera::Track => CameraKind::Chase,
         },
         variant: options.variant,
-        tempo: Settings::load(&paths.settings()).tempo.factor(),
+        tempo: settings.tempo.factor(),
+        shakes: settings.shake,
         ..DriveOptions::new(track)
     };
     let mut screen = if options.duel {

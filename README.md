@@ -76,7 +76,7 @@ cargo run --release -- drive --time-trial --track-file tracks/ejemplo.json
 | F3, F9, F11, F12 | Diagnostics; sound; full screen; screenshot in `capturas/` |
 | H, Esc | Help; back |
 
-In **Opciones**, «Velocidad» sets the pace of everything: Normal, Rápida (the default, 25% faster) or Muy rápida (50% faster). It is the same simulation with more steps per second, so the game's clock speeds up along with the karts, and records and the AI are valid at all three.
+In **Opciones**, «Velocidad» sets the pace of everything: Normal, Rápida (the default, 25% faster) or Muy rápida (50% faster). It is the same simulation with more steps per second, so the game's clock speeds up along with the karts, and records and the AI are valid at all three. «Vibración de cámara» turns off the shake of a blow.
 
 ### Time trial and medals
 
@@ -90,7 +90,17 @@ If the AI knows the track, its ghost races beside you, lap against lap: on the f
 
 ![Drift with sparks](docs/img/derrape.png)
 
-Above 36 km/h, steering and off the grass, hold **Shift**: the kart slides and turns tighter. Steer in to close the drift and counter-steer to open it. Letting go gives a turbo in proportion to the time drifted, up to 2.4 s. Touching the grass loses it. The AI has the same button and learns to use it on its own: long drifts in the corners and short ones, one after another, on the straights.
+Above 36 km/h, steering and off the grass, hold **Shift**: the kart slides and turns tighter. Steer in to close the drift and counter-steer to open it. Letting go gives a turbo in proportion to the time drifted, up to 2.4 s. The sparks tell how much you have:
+
+| Sparks | Drifting for | Turbo |
+|---|---|---|
+| Cyan dots | 0.2 s | short |
+| Yellow crosses | 1.2 s | medium |
+| Magenta stars | 2.4 s | the longest: it grows no more |
+
+A ring and a tick, higher each time, announce every level. The flame, the trail and the km/h keep the colour while the push lasts. Touching the grass loses it all, in grey smoke.
+
+The AI has the same button and learns to use it on its own: long drifts in the corners and short ones, one after another, on the straights.
 
 ## The AI
 

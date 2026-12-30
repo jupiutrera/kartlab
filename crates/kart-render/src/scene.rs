@@ -5,6 +5,7 @@
 //! sprites are then drawn far to near on the colours.
 
 use std::collections::HashMap;
+use std::f64::consts::TAU;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -25,7 +26,8 @@ use crate::palette::{
 use crate::rect::Rect;
 use crate::sky::Sky;
 use crate::sparks::{
-    EMISSIVE, blink_ink, emissive, flame_spec, heat_ink, spark_spec, stochastic_count,
+    EMISSIVE, RING_SECONDS, Shape, emissive, flame_spec, glow_ink, level_age, level_ink, level_of,
+    push_charge, shape_of, spark_ink, spark_spec, stochastic_count,
 };
 use crate::sprites::{PropKind, SpriteBank, VOXEL};
 use crate::surface::Surface;
@@ -39,8 +41,22 @@ const NEAR: f64 = 0.8;
 /// Lateral speed above which tyres leave marks (m/s).
 const SKID_SPEED: f64 = 1.6;
 const MAX_PARTICLES: usize = 220;
+/// Clods a second that a kart throws up on the grass.
+const DIRT_RATE: f64 = 70.0;
 /// (m/s²)
 const SPARK_GRAVITY: f64 = 9.0;
+const BURST_GRAVITY: f64 = 4.0;
+/// Puffs of smoke of a sweep that is lost.
+const SMOKE: usize = 18;
+/// Specks a second that each rear wheel leaves on the road during a push.
+const TRAIL_RATE: f64 = 90.0;
+/// The specks that fly off when a push begins, by the level it was won with.
+const BURST: [usize; 4] = [0, 8, 14, 22];
+/// A sweep that ends with the kart slower than this (m/s) was not lost: the kart is somewhere
+/// else, back at the start.
+const LOST_SPEED: f64 = 3.0;
+/// The wheels flash for this long when the charge gets to a new level (s).
+const FLASH_SECONDS: f64 = 0.08;
 /// Above this height the shadow turns faint (m).
 const LIFT_FAINT: f64 = 0.15;
 /// The shadow has shrunk by a third at this height (m).
@@ -314,6 +330,7 @@ pub struct Particle {
     pub size: f64,
     /// (m/s²)
     pub gravity: f64,
+    pub shape: Shape,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -411,6 +428,7 @@ enum Item {
         y: f64,
         size: i32,
         colour: u8,
+        shape: Shape,
     },
 }
 
@@ -420,6 +438,14 @@ struct Drawable {
     /// Among equals: bridge and scenery, then dots and particles, then karts.
     order: i32,
     item: Item,
+}
+
+/// What the last frame showed of the drift of a kart, to notice what changes.
+#[derive(Clone, Copy, Debug, Default)]
+struct Seen {
+    /// The last push that was flashed.
+    push: Option<u32>,
+    level: usize,
 }
 
 pub struct WorldRenderer {
@@ -440,8 +466,7 @@ pub struct WorldRenderer {
     /// Particles and marks come out the same on every run.
     effects_rng: Rng,
     halos: HashMap<(usize, i32), Surface>,
-    /// The last push of each kart that was already flashed.
-    pushes_seen: HashMap<usize, u32>,
+    drifts_seen: HashMap<usize, Seen>,
     bridge: Option<BridgeRenderer>,
     bridge_parts: Vec<BridgePart>,
     drawables: Vec<Drawable>,
@@ -483,7 +508,7 @@ impl WorldRenderer {
             buffer: vec![0; (CANVAS_W * CANVAS_H) as usize],
             effects_rng: Rng::from_seeds(&[seed, 1]),
             halos: HashMap::new(),
-            pushes_seen: HashMap::new(),
+            drifts_seen: HashMap::new(),
             bridge,
             bridge_parts: Vec::new(),
             drawables: Vec::new(),
@@ -564,20 +589,28 @@ impl WorldRenderer {
                 }
             }
             let rng = &mut self.effects_rng;
-            if grounded && v.on_grass && speed.abs() > 3.0 && rng.random() < 0.6 * rate {
-                let (x, y) = rear[rng.integers(2) as usize];
-                self.particles.emit(Particle {
-                    x,
-                    y,
-                    z: 0.1 + g,
-                    vx: -c * speed * 0.2,
-                    vy: -s * speed * 0.2,
-                    vz: 1.2,
-                    life: 0.6,
-                    colour: ink::BROWN,
-                    size: 0.35,
-                    gravity: 0.0,
-                });
+            if grounded && v.on_grass && speed.abs() > 3.0 {
+                // Clods of earth: they fly up behind the wheels and fall.
+                for _ in 0..stochastic_count(DIRT_RATE * dt * rate, rng.random()) {
+                    let (x, y) = rear[rng.integers(2) as usize];
+                    let back = speed * rng.uniform(0.1, 0.35);
+                    let side = rng.normal() * 1.2;
+                    let vz = rng.uniform(1.4, 3.2);
+                    let dark = rng.random() < 0.4;
+                    self.particles.emit(Particle {
+                        x,
+                        y,
+                        z: 0.1 + g,
+                        vx: -c * back - s * side,
+                        vy: -s * back + c * side,
+                        vz,
+                        life: 0.55,
+                        colour: if dark { ink::BROWN_DARK } else { ink::BROWN },
+                        size: rng.uniform(0.16, 0.36),
+                        gravity: 6.0,
+                        ..Particle::default()
+                    });
+                }
             }
             if grounded
                 && v.throttle > 0.8
@@ -596,7 +629,7 @@ impl WorldRenderer {
                     life: 0.7,
                     colour: ink::MIST,
                     size: 0.35,
-                    gravity: 0.0,
+                    ..Particle::default()
                 });
             }
             if let Some(drift) = &v.drift
@@ -608,9 +641,9 @@ impl WorldRenderer {
         self.particles.update(dt);
     }
 
-    /// Skid marks and sparks that heat up with the charge while drifting; a short flash and an
-    /// exhaust flame that cools with the push after the release. Everything glows, so the night
-    /// does not dim it.
+    /// Skid marks and sparks of the level of the charge while drifting; a burst, a flame and a
+    /// trail of the same colour after the release; grey smoke if the sweep is lost. Everything
+    /// but the smoke glows, so the night does not dim it.
     fn drift_effects(
         &mut self,
         index: usize,
@@ -624,6 +657,14 @@ impl WorldRenderer {
         let (s, c) = kart.heading.sin_cos();
         let rear = rear_wheels(kart);
         let rng = &mut self.effects_rng;
+        let charge = drift.charge();
+        let level = level_of(charge);
+        let seen = self.drifts_seen.entry(index).or_default();
+        let before = std::mem::replace(&mut seen.level, level);
+        let released = drift.pushing() && seen.push != Some(drift.push_id);
+        if released {
+            seen.push = Some(drift.push_id);
+        }
         if drift.active && v.lift <= 0.0 {
             // A drift always leaves marks.
             if g <= MARKS_BELOW && kart.lateral_speed().abs() <= SKID_SPEED {
@@ -631,13 +672,12 @@ impl WorldRenderer {
                     self.texture.stamp(x, y, 0.14, ink::ASPHALT_DARK, 1.0);
                 }
             }
-            let charge = drift.charge();
             let spec = spark_spec(charge);
             for _ in 0..stochastic_count(spec.rate * dt * rate, rng.random()) {
                 let (x, y) = rear[rng.integers(2) as usize];
                 let back = spec.reach * rng.uniform(0.6, 1.5);
                 let side = drift.direction * rng.uniform(-1.0, 3.0);
-                let spark = blink_ink(charge, drift.time, rng.random());
+                let spark = spark_ink(level, rng.random());
                 let vz = spec.lift * rng.uniform(0.5, 1.3);
                 let life = spec.life * rng.uniform(0.7, 1.3);
                 self.particles.emit(Particle {
@@ -651,44 +691,70 @@ impl WorldRenderer {
                     colour: emissive(spark),
                     size: spec.size * rng.uniform(0.8, 1.2),
                     gravity: SPARK_GRAVITY,
+                    shape: shape_of(level),
+                });
+            }
+        }
+        // It ended by itself, on the grass or too slow, and what it had won is gone.
+        let lost = before > 0 && !drift.active && !drift.armed;
+        if lost && kart.forward_speed() > LOST_SPEED {
+            for k in 0..SMOKE {
+                let (x, y) = rear[k % 2];
+                let vx = kart.vx * 0.5 + rng.normal() * 0.9;
+                let vy = kart.vy * 0.5 + rng.normal() * 0.9;
+                self.particles.emit(Particle {
+                    x,
+                    y,
+                    z: 0.2 + g,
+                    vx,
+                    vy,
+                    vz: rng.uniform(0.6, 1.8),
+                    life: rng.uniform(0.4, 0.8),
+                    colour: if k % 3 == 0 {
+                        ink::STONE
+                    } else {
+                        ink::STONE_LIGHT
+                    },
+                    size: rng.uniform(0.14, 0.3),
+                    shape: Shape::Puff,
+                    ..Particle::default()
                 });
             }
         }
         if !drift.pushing() {
             return;
         }
-        let heat = (drift.push_speed / drift.params.boost_speed.max(1e-9)).min(1.0);
-        if self.pushes_seen.get(&index) != Some(&drift.push_id) {
-            // The first frame of this push.
-            self.pushes_seen.insert(index, drift.push_id);
-            for (x, y) in rear {
-                for _ in 0..3 {
-                    let vx = -c * rng.uniform(2.0, 7.0) + rng.normal() * 1.5;
-                    let vy = -s * rng.uniform(2.0, 7.0) + rng.normal() * 1.5;
-                    let vz = rng.uniform(0.5, 2.0);
-                    let spark = heat_ink(0.5 + 0.5 * heat, rng.random());
-                    self.particles.emit(Particle {
-                        x,
-                        y,
-                        z: 0.2 + g,
-                        vx,
-                        vy,
-                        vz,
-                        life: 0.3,
-                        colour: emissive(spark),
-                        size: 0.15,
-                        gravity: 4.0,
-                    });
-                }
+        let charge = push_charge(drift);
+        let level = level_of(charge);
+        if released {
+            for k in 0..BURST[level] {
+                let (x, y) = rear[k % 2];
+                let vx = -c * rng.uniform(2.0, 8.0) + rng.normal() * 2.2;
+                let vy = -s * rng.uniform(2.0, 8.0) + rng.normal() * 2.2;
+                let vz = rng.uniform(0.5, 2.6);
+                let spark = spark_ink(level, rng.random());
+                self.particles.emit(Particle {
+                    x,
+                    y,
+                    z: 0.2 + g,
+                    vx,
+                    vy,
+                    vz,
+                    life: 0.3,
+                    colour: emissive(spark),
+                    size: 0.13 + 0.03 * level as f64,
+                    gravity: BURST_GRAVITY,
+                    shape: shape_of(level),
+                });
             }
         }
-        let flame = flame_spec(drift.push_level(), heat);
+        let flame = flame_spec(drift.push_level(), charge);
         for _ in 0..stochastic_count(flame.rate * dt * rate, rng.random()) {
             let back = 1.35 + rng.uniform(0.0, 0.2); // behind the bumper, so it never hides it
             let x = kart.x - c * back + rng.normal() * 0.12;
             let y = kart.y - s * back + rng.normal() * 0.12;
             let life = flame.life * rng.uniform(0.7, 1.3);
-            let spark = heat_ink(flame.heat, rng.random());
+            let spark = spark_ink(level, rng.random());
             self.particles.emit(Particle {
                 x,
                 y,
@@ -699,9 +765,57 @@ impl WorldRenderer {
                 life,
                 colour: emissive(spark),
                 size: flame.size * rng.uniform(0.7, 1.1),
-                gravity: 0.0,
+                shape: Shape::Puff,
+                ..Particle::default()
             });
         }
+        // A line of light behind each wheel: specks that stay where they were left.
+        if v.lift <= 0.0 {
+            for (x, y) in rear {
+                for _ in 0..stochastic_count(TRAIL_RATE * dt * rate, rng.random()) {
+                    let along = rng.uniform(0.0, kart.forward_speed().max(0.0) * dt);
+                    self.particles.emit(Particle {
+                        x: x - c * along,
+                        y: y - s * along,
+                        z: 0.03 + g,
+                        life: 0.08 + 0.17 * drift.push_level(),
+                        colour: emissive(level_ink(level)),
+                        size: 0.09,
+                        ..Particle::default()
+                    });
+                }
+            }
+        }
+    }
+
+    /// Sparks at the point where a kart hits something, by how hard (0 to 1).
+    pub fn strike(&mut self, (x, y, z): (f64, f64, f64), force: f64) {
+        let force = force.clamp(0.0, 1.0);
+        let rng = &mut self.effects_rng;
+        for k in 0..8 + (10.0 * force) as usize {
+            let speed = rng.uniform(1.5, 4.0 + 4.0 * force);
+            let (s, c) = rng.uniform(0.0, TAU).sin_cos();
+            let spark = if k % 3 == 0 { ink::WHITE } else { ink::AMBER };
+            self.particles.emit(Particle {
+                x,
+                y,
+                z: z + 0.35,
+                vx: c * speed,
+                vy: s * speed,
+                vz: rng.uniform(1.0, 4.0),
+                life: rng.uniform(0.2, 0.45),
+                colour: emissive(spark),
+                size: rng.uniform(0.08, 0.14 + 0.06 * force),
+                gravity: SPARK_GRAVITY,
+                ..Particle::default()
+            });
+        }
+    }
+
+    /// The karts are somewhere else, after a restart: nothing that they were doing goes on.
+    pub fn forget_effects(&mut self) {
+        self.particles.items.clear();
+        self.drifts_seen.clear();
     }
 
     /// Draw a frame on a 320x180 canvas. `now` (s) moves the clouds.
@@ -875,6 +989,7 @@ impl WorldRenderer {
                         y: at.y,
                         size: ((p.size * focal / at.depth) as i32).max(1),
                         colour: p.colour,
+                        shape: p.shape,
                     },
                 });
             }
@@ -918,9 +1033,13 @@ impl WorldRenderer {
                         rgb(palette().remap(self.variant)[usize::from(light)]),
                     );
                 }
-                Item::Particle { x, y, size, colour } => {
-                    self.draw_particle(canvas, (x, y), size, colour);
-                }
+                Item::Particle {
+                    x,
+                    y,
+                    size,
+                    colour,
+                    shape,
+                } => self.draw_particle(canvas, (x, y), size, colour, shape),
             }
         }
         self.drawables = drawables;
@@ -1077,6 +1196,20 @@ impl WorldRenderer {
                 .project(kart.x, kart.y, v.ground + v.lift);
             (x, y) = (up.x, up.y);
         }
+        let drift = v.drift.filter(|_| !v.ghost);
+        if let Some((level, age)) = drift.as_ref().and_then(level_age)
+            && age < RING_SECONDS
+        {
+            // On the ground, from under the kart outwards.
+            let radius = (1.0 + 1.6 * age / RING_SECONDS) * focal / depth;
+            let flat = elevation.sin().abs().max(0.2);
+            let points: [draw::Point; 24] = std::array::from_fn(|k| {
+                let (s, c) = (TAU * k as f64 / 24.0).sin_cos();
+                let (px, py) = (x + c * radius, y + s * radius * flat);
+                (draw::steady(px), draw::steady(py))
+            });
+            draw::lines(canvas, rgb(level_ink(level)), true, &points, 1);
+        }
         let sprite = self
             .sprites
             .kart(v.ramp, kart.heading - bearing, elevation, scale);
@@ -1087,6 +1220,9 @@ impl WorldRenderer {
             x - sprite.anchor.0,
             y - sprite.anchor.1,
         );
+        if let Some(drift) = drift.filter(|drift| drift.active) {
+            self.draw_glow(canvas, pose, v, &drift, depth);
+        }
         if let Some(label) = v.label.as_deref().filter(|label| !label.is_empty()) {
             // The interface font with an outline, in the light ink of the kart.
             let (w, h) = (font::measure(label) + 2, font::GLYPH_H + 2);
@@ -1102,20 +1238,87 @@ impl WorldRenderer {
         }
     }
 
-    fn draw_particle(&self, canvas: &mut Surface, (x, y): (f64, f64), size: i32, colour: u8) {
+    /// The rear wheels shine with the level of the charge, and flash when there is a new one.
+    fn draw_glow(
+        &self,
+        canvas: &mut Surface,
+        pose: &CameraPose,
+        v: &KartVisual,
+        drift: &DriftState,
+        depth: f64,
+    ) {
+        let Some((level, age)) = level_age(drift) else {
+            return;
+        };
+        let view = self.projection.from(pose);
+        let flash = age < FLASH_SECONDS;
+        let ink = if flash {
+            ink::WHITE
+        } else {
+            glow_ink(level, drift.time)
+        };
+        for (x, y) in rear_wheels(&v.kart) {
+            let at = view.project(x, y, v.ground + v.lift);
+            if at.depth <= NEAR || at.depth >= depth {
+                continue; // seen from the front, the kart itself hides them
+            }
+            let scale = view.focal / at.depth;
+            let size = |metres: f64| ((metres * scale) as i32).max(1);
+            let (w, h) = (size(0.3), size(0.2));
+            let middle = (draw::nearest(at.x), draw::nearest(at.y) - (h + 1) / 2);
+            let mut bar = |w, h| canvas.fill_rect(Rect::centered(middle, w, h), rgb(ink));
+            bar(w, h);
+            if flash {
+                // A twinkle: the same light with four points.
+                bar(size(0.8), size(0.05));
+                bar(size(0.05), size(0.6));
+            }
+        }
+    }
+
+    fn draw_particle(
+        &self,
+        canvas: &mut Surface,
+        (x, y): (f64, f64),
+        size: i32,
+        colour: u8,
+        shape: Shape,
+    ) {
         let index = if colour >= EMISSIVE {
             colour - EMISSIVE
         } else {
             palette().remap(self.variant)[usize::from(colour)]
         };
+        let colour = rgb(index);
+        // Too small to have a shape: a dot.
+        let size = match shape {
+            Shape::Cross if size >= 3 => size | 1,
+            Shape::Star if size >= 3 => size.max(5) | 1,
+            _ => size,
+        };
         let edge = f64::from(size);
         let area = Rect::new(
-            (x - edge / 2.0 + 0.5) as i32,
-            (y - edge + 0.5) as i32,
+            draw::steady(x - edge / 2.0 + 0.5) as i32,
+            draw::steady(y - edge + 0.5) as i32,
             size,
             size,
         );
-        canvas.fill_rect(area, rgb(index));
+        // One across and one down, both in the middle.
+        let mut bars = |long: i32, thick: i32| {
+            let (off, side) = ((size - long) / 2, (size - thick) / 2);
+            canvas.fill_rect(Rect::new(area.x + off, area.y + side, long, thick), colour);
+            canvas.fill_rect(Rect::new(area.x + side, area.y + off, thick, long), colour);
+        };
+        match shape {
+            Shape::Cross if size >= 3 => bars(size, (size / 3) | 1),
+            Shape::Star if size >= 3 => {
+                // Four thin points around a body.
+                bars(size, (size / 8) | 1);
+                bars((size / 2) | 1, (size / 2) | 1);
+            }
+            Shape::Puff if size >= 3 => bars(size, size - 2 * (size / 4).max(1)),
+            _ => canvas.fill_rect(area, colour),
+        }
     }
 
     fn draw_rays(&self, canvas: &mut Surface, pose: &CameraPose, rays: &Rays) {
@@ -1199,7 +1402,7 @@ mod tests {
     use super::*;
     use crate::camera::{CHASE, Camera, CameraKind};
     use crate::palette::kart_ink;
-    use crate::sparks::HEAT_RAMP;
+    use crate::sparks::{DULL, LEVEL_INKS, LEVELS};
 
     fn harbor() -> Arc<Track> {
         showcase_track("harbor").unwrap()
@@ -1521,6 +1724,15 @@ mod tests {
             }
         }
 
+        /// The push of these tests has already had its burst.
+        fn flashed(&mut self) {
+            let seen = Seen {
+                push: Some(0),
+                level: 0,
+            };
+            self.world.drifts_seen.insert(0, seen);
+        }
+
         /// The glowing particles emitted so far.
         fn sparks(&self) -> Vec<Particle> {
             let emitted = self.world.particles.emitted.iter();
@@ -1533,13 +1745,8 @@ mod tests {
         all.iter().sum::<f64>() / all.len() as f64
     }
 
-    fn luminance(colour: u8) -> f64 {
-        let [r, g, b] = channels(rgb(colour - EMISSIVE));
-        0.2126 * r + 0.7152 * g + 0.0722 * b
-    }
-
     #[test]
-    fn sparks_get_more_bigger_and_hotter_as_the_drift_charges() {
+    fn sparks_get_more_and_bigger_and_change_with_the_level() {
         let runs: Vec<Vec<Particle>> = [0.1, 0.4, 0.7, 1.0]
             .into_iter()
             .map(|charge| {
@@ -1551,17 +1758,15 @@ mod tests {
         for pair in runs.windows(2) {
             assert!(pair[0].len() <= pair[1].len());
             assert!(mean(pair[0].iter().map(|p| p.size)) <= mean(pair[1].iter().map(|p| p.size)));
-            assert!(
-                mean(pair[0].iter().map(|p| luminance(p.colour)))
-                    <= mean(pair[1].iter().map(|p| luminance(p.colour)))
-            );
         }
         assert!(runs[3].len() > 3 * runs[0].len());
         assert!(mean(runs[3].iter().map(|p| p.size)) > 1.5 * mean(runs[0].iter().map(|p| p.size)));
-        assert!(
-            mean(runs[3].iter().map(|p| luminance(p.colour)))
-                > mean(runs[0].iter().map(|p| luminance(p.colour))) + 50.0
-        );
+        // The colour and the shape are those of the level.
+        for (run, level) in runs.iter().zip([1, 1, 2, LEVELS]) {
+            assert!(run.iter().all(|p| p.shape == shape_of(level)));
+            let inks = LEVEL_INKS[level - 1].map(emissive);
+            assert!(run.iter().all(|p| inks.contains(&p.colour)));
+        }
     }
 
     #[test]
@@ -1579,7 +1784,7 @@ mod tests {
         assert!(
             weak.sparks()
                 .iter()
-                .all(|p| p.colour == emissive(HEAT_RAMP[0]))
+                .all(|p| p.colour == emissive(DULL) && p.shape == Shape::Dot)
         );
     }
 
@@ -1611,9 +1816,9 @@ mod tests {
             .into_iter()
             .map(|level| {
                 let mut rig = Rig::new(Variant::Day);
-                rig.world.pushes_seen.insert(0, 0); // without the flash of the release
+                rig.flashed(); // without the burst of the release
                 rig.run(pushing(level), 240, 0.0);
-                rig.sparks()
+                rig.sparks().into_iter().filter(|p| p.vz == 0.2).collect()
             })
             .collect();
         let count: Vec<f64> = runs.iter().map(|r| r.len() as f64).collect();
@@ -1629,15 +1834,95 @@ mod tests {
     }
 
     #[test]
-    fn a_release_flashes_once_and_the_flame_starts_behind_the_bumper() {
+    fn a_release_bursts_once_and_the_flame_starts_behind_the_bumper() {
         let mut rig = Rig::new(Variant::Day);
         rig.run(pushing(1.0), 120, 0.0);
-        let flash = |p: &&Particle| p.life == 0.3 && p.gravity == 4.0;
-        assert_eq!(rig.sparks().iter().filter(flash).count(), 6);
+        let burst = |p: &&Particle| p.gravity == BURST_GRAVITY;
+        assert_eq!(rig.sparks().iter().filter(burst).count(), BURST[LEVELS]);
         let (s, c) = rig.kart.heading.sin_cos();
-        for p in rig.sparks().iter().filter(|p| p.gravity == 0.0) {
+        for p in rig.sparks().iter().filter(|p| p.vz == 0.2) {
             assert!((p.x - rig.kart.x) * c + (p.y - rig.kart.y) * s < -0.9);
         }
+    }
+
+    #[test]
+    fn what_follows_a_release_has_the_colour_that_was_won() {
+        for (charge, level) in [(0.2, 1), (0.6, 2), (1.0, LEVELS)] {
+            let mut rig = Rig::new(Variant::Day);
+            let mut drift = pushing(1.0);
+            drift.push_speed *= charge;
+            rig.run(drift, 30, 0.0);
+            let inks = LEVEL_INKS[level - 1].map(emissive);
+            assert!(rig.sparks().len() > 30);
+            assert!(rig.sparks().iter().all(|p| inks.contains(&p.colour)));
+        }
+    }
+
+    #[test]
+    fn a_lost_sweep_leaves_grey_smoke_and_a_released_one_does_not() {
+        let after = |drift: DriftState| {
+            let mut rig = Rig::new(Variant::Day);
+            rig.kart.vx *= 0.4;
+            rig.kart.vy *= 0.4;
+            rig.run(sweeping(0.5), 1, 0.0);
+            rig.world.particles.emitted.clear();
+            rig.run(drift, 30, 0.0);
+            let grey = |p: &&Particle| [ink::STONE, ink::STONE_LIGHT].contains(&p.colour);
+            rig.world.particles.emitted.iter().filter(grey).count()
+        };
+        let lost = DriftState {
+            armed: false,
+            ..DriftState::default()
+        };
+        assert_eq!(after(lost), SMOKE);
+        assert_eq!(after(pushing(0.5)), 0);
+        // Let go before there was anything to win or lose.
+        assert_eq!(after(DriftState::default()), 0);
+    }
+
+    /// Pixels of these inks around the kart.
+    fn shine(world: &mut WorldRenderer, visual: &KartVisual, inks: &[Ink]) -> usize {
+        let pose = settled(world.track(), &visual.kart);
+        let shown = frame(world, &pose, std::slice::from_ref(visual));
+        let area = (110..CANVAS_H).flat_map(|y| (110..210).map(move |x| (x, y)));
+        area.filter(|&(x, y)| inks.iter().any(|&ink| shown.get(x, y) == rgb(ink)))
+            .count()
+    }
+
+    #[test]
+    fn a_new_level_opens_a_ring_and_then_the_wheels_keep_shining() {
+        let mut rig = Rig::new(Variant::Night);
+        for (charge, level) in [(1e-3, 1), (0.46, 2), (1.0, LEVELS)] {
+            let inks = LEVEL_INKS[level - 1];
+            let start = rig.visual(sweeping(charge), 0.0);
+            let mut later = sweeping(charge);
+            later.time += 0.5;
+            let later = rig.visual(later, 0.0);
+            let (ring, wheels) = (
+                shine(&mut rig.world, &start, &inks[..1]),
+                shine(&mut rig.world, &later, &inks),
+            );
+            assert!(wheels > 20, "level {level}: {wheels} pixels of light");
+            assert!(ring > 40, "level {level}: {ring} pixels of ring");
+        }
+        let none = rig.visual(DriftState::default(), 0.0);
+        assert_eq!(shine(&mut rig.world, &none, &[43, 53]), 0);
+    }
+
+    #[test]
+    fn a_blow_throws_sparks_from_where_it_was() {
+        let mut rig = Rig::new(Variant::Day);
+        rig.world.strike((3.0, 4.0, 1.0), 0.2);
+        let soft = rig.sparks().len();
+        assert!(
+            rig.sparks()
+                .iter()
+                .all(|p| (p.x, p.y) == (3.0, 4.0) && p.z > 1.0)
+        );
+        rig.world.strike((3.0, 4.0, 1.0), 1.0);
+        assert!(rig.sparks().len() > 2 * soft);
+        rig.world.forget_effects();
+        assert!(rig.world.particles.items.is_empty());
     }
 
     #[test]
@@ -1663,11 +1948,11 @@ mod tests {
     fn sparks_glow_at_dusk_and_at_night() {
         for variant in [Variant::Sunset, Variant::Night] {
             let world = WorldRenderer::new(harbor(), CHASE, variant, false, 0);
-            let spark = HEAT_RAMP[4];
+            let spark = ink::YELLOW;
             let mut canvas = Surface::new(CANVAS_W, CANVAS_H);
-            world.draw_particle(&mut canvas, (10.0, 10.0), 3, emissive(spark));
+            world.draw_particle(&mut canvas, (10.0, 10.0), 3, emissive(spark), Shape::Dot);
             assert_eq!(canvas.get(10, 9), rgb(spark));
-            world.draw_particle(&mut canvas, (10.0, 10.0), 3, spark);
+            world.draw_particle(&mut canvas, (10.0, 10.0), 3, spark, Shape::Dot);
             assert_ne!(canvas.get(10, 9), rgb(spark));
         }
     }

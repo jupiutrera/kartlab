@@ -99,6 +99,7 @@ fn drive_options(hub: &mut Hub, flow: &Flow, time_trial: bool) -> Result<DriveOp
         variant: hub.settings.light,
         rival: hub.opponent(),
         tempo: hub.settings.tempo.factor(),
+        shakes: hub.settings.shake,
         ..DriveOptions::new(track)
     })
 }
@@ -151,6 +152,7 @@ fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOption
         pilots: Some(hub.paths.clone()),
         usual,
         tempo: settings.tempo.factor(),
+        shakes: settings.shake,
         ..ViewerOptions::new(run, track)
     })
 }
@@ -198,6 +200,7 @@ fn duel(hub: &mut Hub, flow: &Flow, ctx: &mut Context) {
         camera: camera(hub).unwrap_or(CameraKind::Chase),
         variant: hub.settings.light,
         tempo: hub.settings.tempo.factor(),
+        shakes: hub.settings.shake,
         ..DriveOptions::new(Arc::clone(&circuit.track))
     };
     let start = DuelOptions {
@@ -285,8 +288,10 @@ mod tests {
     fn a_game_gets_the_kart_the_circuit_and_the_settings() {
         let mut hub = hub();
         hub.settings.camera = "auto".to_owned();
+        hub.settings.shake = false;
         let free = drive_options(&mut hub, &flow("conduccion", "canyon"), false).unwrap();
         assert_eq!((free.kart_ramp, free.time_trial), (4, false));
+        assert!(!free.shakes);
         assert_eq!(
             (free.track.name.as_str(), free.camera),
             ("Cañón", CameraKind::Chase)

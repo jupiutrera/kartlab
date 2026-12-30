@@ -26,15 +26,23 @@ const FPS_SAMPLES: usize = 120;
 /// The rays shown are those of the AI: 11 over half a turn, up to 60 m.
 const RAYS: (usize, f64, f64) = (11, PI, 60.0);
 
+/// A blow shakes the picture this long (s) and at most this much (px).
+const SHAKE_SECONDS: f64 = 0.15;
+const SHAKE_PIXELS: f64 = 2.0;
+
 pub struct GameView {
     pub world: WorldRenderer,
     pub hud: Hud,
+    /// A blow shakes the camera. Some players get dizzy: it can be turned off.
+    pub shakes: bool,
     /// Show the time of every part of the frame.
     pub diagnostics: bool,
     /// Go to the light mode if the computer cannot keep up.
     pub auto_light: bool,
     camera: CameraKind,
     cameras: [Camera; 3],
+    /// How hard the last blow was (0 to 1) and how long ago (s).
+    blow: Option<(f64, f64)>,
     /// When the view opened: the HUD slides in and the clouds start from there.
     opened: Option<f64>,
     fps: VecDeque<f64>,
@@ -51,6 +59,8 @@ impl GameView {
         let (count, fov, range) = RAYS;
         Self {
             hud: Hud::new(&track),
+            shakes: true,
+            blow: None,
             diagnostics: false,
             auto_light: true,
             camera,
@@ -78,9 +88,41 @@ impl GameView {
         self.world.set_lens(camera.lens());
     }
 
-    /// Put every camera on its kart at once, without easing: after a restart.
+    /// Put every camera on its kart at once, without easing, and forget what the karts were
+    /// doing: after a restart.
     pub fn reset_cameras(&mut self) {
         self.cameras.iter_mut().for_each(Camera::reset);
+        self.world.forget_effects();
+        self.blow = None;
+    }
+
+    /// The kart that the camera follows hits something at a point: sparks and a shake, by how
+    /// hard (0 to 1).
+    pub fn blow(&mut self, point: (f64, f64, f64), force: f64) {
+        self.world.strike(point, force);
+        self.blow = Some((force.clamp(0.0, 1.0), 0.0));
+    }
+
+    /// How far a blow turns the camera at this moment (rad).
+    fn shake(&mut self, dt: f64) -> f64 {
+        let Some((force, age)) = &mut self.blow else {
+            return 0.0;
+        };
+        let left = 1.0 - *age / SHAKE_SECONDS;
+        *age += dt;
+        // From above the picture would turn around its middle instead of moving.
+        if left <= 0.0 || !self.shakes || self.camera == CameraKind::Top {
+            self.blow = None;
+            return 0.0;
+        }
+        // From side to side every two steps of the simulation.
+        let side = if (*age * 30.0) as i64 % 2 == 0 {
+            1.0
+        } else {
+            -1.0
+        };
+        let pixels = side * left * SHAKE_PIXELS * (0.5 + 0.5 * *force);
+        pixels / self.world.projection().focal
     }
 
     pub fn variant(&self) -> Variant {
@@ -107,7 +149,9 @@ impl GameView {
     pub fn update(&mut self, karts: &[KartVisual], focus: usize, dt: f64) -> CameraPose {
         self.world.update_effects(karts, dt);
         let track = self.world.track().clone();
-        self.cameras[self.camera as usize].update(&karts[focus].kart, dt, &track)
+        let mut pose = self.cameras[self.camera as usize].update(&karts[focus].kart, dt, &track);
+        pose.heading += self.shake(dt);
+        pose
     }
 
     /// Show what the sensors of a kart measure, or stop showing it.

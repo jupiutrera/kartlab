@@ -18,6 +18,8 @@ Se construyen **después** del port completo (fases 3 y 4 de `docs/plan-rust.md`
 
 F8 y F9 se añadieron el 24 de diciembre, a petición del usuario. F9 salió de otro debate, entre dos agentes que eligieron por separado la misma idea.
 
+De F10 en adelante salen de un repaso de todo el juego como diseño, también del 24 de diciembre: qué confunde, qué no se ve y qué falta, comparado con guías de diseño y de accesibilidad.
+
 ## Hechos comprobados (donde las dos partes no coincidían)
 
 - **Tiempo de aprendizaje:** tiene razón el crítico. El entrenador en Rust hace 1,5M pasos en unos 20 s; "30-60 s de aprendizaje visible" no existe. Por eso F1 no frena el entrenador: dibuja los intentos en cola, a su ritmo.
@@ -292,6 +294,26 @@ Test con dos vueltas sintéticas: el tramo rojo y el peor son los esperados, y l
 
 ### Sin comprobar
 Nadie lo ha jugado todavía con las manos. La dificultad está medida con tiempos, no con sensaciones: ver `docs/experimentos.md`.
+
+## F10. El derrape se ve y se oye
+
+**Qué es:** la carga del derrape en tres niveles, cada uno con su color, su forma y su sonido. La física no cambia: el turbo sigue creciendo poco a poco entre 0,2 y 2,4 s.
+
+- **Niveles** (`sparks.rs`): cian y puntos desde que hay algo que ganar, amarillo y cruces a 1,2 s, magenta y estrellas a 2,4 s, que es el turbo máximo. Antes de los 0,2 s, chispas grises.
+- **Al subir de nivel:** un anillo que se abre alrededor del kart (0,2 s), un destello en las ruedas y un tic más agudo que el anterior; el último, doble. Las ruedas brillan todo el derrape y laten en magenta.
+- **Al soltar:** estallido de chispas según el nivel, llama, estela en el suelo y los km/h en ese color hasta que acaba el empujón.
+- **Al perderlo** (hierba o poca velocidad): humo gris y un sonido que cae. Soltar antes de los 0,2 s no es perder nada.
+- **Golpes** con otro kart o con la pared de un puente: chispas blancas y ámbar en el punto de contacto y una sacudida de 2 píxeles y 0,15 s. En Opciones, «Vibración de cámara» la quita.
+- **Hierba:** terrones que saltan de las ruedas.
+
+### Aceptación
+- Contraste de cada color con el asfalto: más de 6 sobre 1.
+- Los tres colores se distinguen también con los tres tipos de daltonismo, simulados en el test, y cada uno tiene otra forma.
+- Cada nivel suena una vez, y después el turbo o la pérdida, nunca los dos.
+- El dibujo cuesta lo mismo que antes (`render-bench --drift`).
+
+### Sin comprobar
+Los momentos en que cambia el color y la fuerza de la sacudida solo se pueden juzgar jugando.
 
 ---
 
