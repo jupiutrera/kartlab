@@ -736,7 +736,11 @@ fn versions_runs_and_settings_are_named_in_spanish() {
     assert_eq!(overlays::toggle_text("Sensores", true), "Sensores: Sí");
     assert_eq!(overlays::toggle_text("Cerebro", false), "Cerebro: No");
     for (folder, title) in [
-        ("runs/2026-11-04_2159_random-tracks", "random-tracks, 4 nov"),
+        (
+            "runs/2026-11-04_2159_random-tracks",
+            "Todos los circuitos, 4 nov",
+        ),
+        ("runs/2026-11-04_2159_mi-receta", "mi-receta, 4 nov"),
         ("2026-01-31_0001_a_b c", "a_b c, 31 ene"),
         ("runs/otro", "otro"),
         ("runs/2026-12-09_1200_", "2026-12-09_1200_"),

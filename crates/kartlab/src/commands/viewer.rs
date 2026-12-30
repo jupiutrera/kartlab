@@ -161,6 +161,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         diagnostics: options.diagnostics,
         tempo: settings.tempo.factor(),
         shakes: settings.shake,
+        keys: settings.keys,
         // A run asked for by name races on every circuit.
         pilots: options.run.is_none().then(|| paths.clone()),
         home: Some(paths),

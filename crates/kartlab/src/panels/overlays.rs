@@ -14,6 +14,7 @@ use kart_render::surface::Surface;
 use kart_render::ui::{self, Icon, Text, ease_out, rgb};
 
 use crate::play::drivers::format_steps;
+use crate::play::training::player_name;
 use kart_render::{CANVAS_H, CANVAS_W};
 
 use super::chart::{MetricsRow, RewardChart};
@@ -52,7 +53,7 @@ pub fn toggle_text(name: &str, value: bool) -> String {
     format!("{name}: {}", if value { "Sí" } else { "No" })
 }
 
-/// A training as the player knows it: `random-tracks, 4 nov` for the folder
+/// A training as the player knows it: `Todos los circuitos, 4 nov` for the folder
 /// `2026-11-04_2159_random-tracks`. The folder name itself never goes on screen.
 pub fn run_title(run: &Path) -> String {
     let name = run.file_name().map_or_else(
@@ -80,7 +81,7 @@ fn dated_title(name: &str) -> Option<String> {
         return None;
     }
     let month = MONTHS.get(month.checked_sub(1)?)?;
-    Some(format!("{label}, {day} {month}"))
+    Some(format!("{}, {day} {month}", player_name(label)))
 }
 
 /// Cover the canvas with dark ink in dither steps: 0 leaves it as it is, 1 is black.
@@ -345,8 +346,8 @@ pub fn build_help(title: Option<&str>, columns: &[Vec<HelpRow>]) -> Surface {
 }
 
 /// The keys of a screen, in two columns: the first `left` rows go on the left.
-pub fn help_plate(rows: &[(&'static str, &'static str)], left: usize) -> Surface {
-    let column = |rows: &[(&'static str, &'static str)]| -> Vec<HelpRow<'static>> {
+pub fn help_plate(rows: &[(&str, &str)], left: usize) -> Surface {
+    fn column<'a>(rows: &[(&'a str, &'a str)]) -> Vec<HelpRow<'a>> {
         rows.iter()
             .map(|&(key, action)| HelpRow {
                 key,
@@ -354,7 +355,7 @@ pub fn help_plate(rows: &[(&'static str, &'static str)], left: usize) -> Surface
                 heading: false,
             })
             .collect()
-    };
+    }
     let plate = build_help(None, &[column(&rows[..left]), column(&rows[left..])]);
     // As wide as it can be: something did not fit.
     debug_assert!(plate.width() < CANVAS_W - 4, "the help is cut");

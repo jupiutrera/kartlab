@@ -144,7 +144,7 @@ fn a_training_runs_to_its_end_and_leaves_no_job_files() {
     assert!(folders.logs.join(JOB_FILE_NAME).exists());
     wait("the end", || !job.running());
     assert_eq!(job.exit_code(), Some(0), "{:?}", job.log_tail(5));
-    assert_eq!(job.status_line(start), "Entrenamiento mini terminado");
+    assert_eq!(job.status_line(start), "Entrenamiento terminado: mini");
     let run = job.run().expect("the run folder");
     assert_eq!(job.steps(), 1024);
     assert!(summary(&run.root).contains("interrupted: false"));
@@ -186,7 +186,7 @@ fn a_new_session_adopts_a_live_training_and_stops_it_cleanly() {
     let later = start + Duration::from_secs(192);
     let line = first.status_line(later);
     assert!(
-        line.starts_with("Entrenando mini, ") && line.ends_with("de 30,0M, 3:12"),
+        line.starts_with("Entrenando: mini, ") && line.ends_with(" %, 3:12"),
         "{line}"
     );
 
@@ -200,7 +200,7 @@ fn a_new_session_adopts_a_live_training_and_stops_it_cleanly() {
     assert_eq!(Some(&run), first.run().as_ref());
     adopted.request_stop(start);
     assert!(adopted.stop_path().exists() && adopted.stopping());
-    assert_eq!(adopted.status_line(start), "Parando mini…");
+    assert_eq!(adopted.status_line(start), "Parando: mini…");
     let mut again = TrainingJob::adopt(&folders, start).expect("still saving");
     assert!(again.stopping() || !again.running());
     wait("the stop", || !first.running());

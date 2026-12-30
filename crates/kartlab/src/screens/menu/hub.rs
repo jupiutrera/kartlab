@@ -7,12 +7,13 @@ use kart_core::tracksets::sample_train_seed;
 use kart_train::run::RunPaths;
 
 use super::dialog::{Act, Dialog};
-use super::entries::{Entry, Flow, Launch};
+use super::entries::{ENTRIES, Entry, Flow, Group, Launch};
 use super::launch::{Deferred, Pending};
-use super::{MenuOptions, Opener};
+use super::{MenuOptions, Opener, tracks};
 use crate::paths::Paths;
+use crate::play::aitimes::AiTimes;
 use crate::play::runs::checkpoints;
-use crate::play::settings::Settings;
+use crate::play::settings::{Game, Settings};
 use crate::play::training::{Folders, TrainingJob, live_run};
 use crate::play::{pilots, rival};
 
@@ -32,6 +33,10 @@ pub enum Nav {
     Advance,
     /// Open the entry with this index.
     Open(usize),
+    /// Show a submenu of the list.
+    Into(Group),
+    /// The last game again.
+    Resume,
     /// Leave the program, asking about a training first.
     Leave,
     /// Leave the program without asking.
@@ -77,6 +82,11 @@ pub struct Hub {
     pub dialog: Option<Dialog>,
     pub nav: Option<Nav>,
     pub flow: Option<Flow>,
+    /// The last game, if it can still be played, and what it is.
+    pub last_game: Option<(Flow, String)>,
+    pub ai_times: AiTimes,
+    /// Without a player, what the AI does on each circuit is waited for.
+    pub waits: bool,
     pub pending: Option<Deferred>,
     pub job: Option<TrainingJob>,
     /// "Parar y salir": leave once the trainer has saved.
@@ -110,6 +120,9 @@ impl Hub {
             dialog: None,
             nav: None,
             flow: None,
+            last_game: None,
+            ai_times: AiTimes::default(),
+            waits: false,
             pending: None,
             job: None,
             exit_when_stopped: false,
@@ -145,6 +158,38 @@ impl Hub {
         self.latest = Cached(None);
         self.pilots = Cached(None);
         self.status = None;
+    }
+
+    // -- the last game ---------------------------------------------------------------------
+
+    /// `flow` has started: it is what "Seguir" opens from now on, if it is a game.
+    pub fn remember(&mut self, flow: &Flow) {
+        if flow.entry.group == Some(Group::Play) && flow.against.is_none() {
+            self.settings.last_game = Some(Game {
+                mode: flow.entry.key.to_owned(),
+                track: flow.track.clone(),
+            });
+            self.save_settings();
+        }
+    }
+
+    /// Look whether the last game can still be played: its circuit may be gone, or its AI.
+    pub fn find_last_game(&mut self) {
+        self.last_game = self.settings.last_game.clone().and_then(|game| {
+            let entry = ENTRIES.iter().find(|entry| {
+                entry.key == game.mode && entry.group == Some(Group::Play) && entry.launch.is_some()
+            })?;
+            if self.disabled_reason(entry).is_some() {
+                return None;
+            }
+            let track = tracks::resolve(&game.track, &self.paths, &mut self.random).ok()?;
+            let flow = Flow {
+                index: entry.steps.len(),
+                track: game.track,
+                ..Flow::new(entry)
+            };
+            Some((flow, format!("{} en {}", entry.short(), track.name)))
+        });
     }
 
     // -- runs ------------------------------------------------------------------------------

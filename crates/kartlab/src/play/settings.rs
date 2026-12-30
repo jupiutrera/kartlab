@@ -12,6 +12,7 @@ use kart_render::camera::CameraKind;
 use kart_render::palette::Variant;
 use serde_json::{Map, Value};
 
+use super::keys::Keys;
 use crate::sound::MAX_VOLUME;
 
 pub const SCALES: std::ops::RangeInclusive<u32> = 1..=6;
@@ -59,6 +60,15 @@ impl Tempo {
     }
 }
 
+/// The last game of the player: what "Seguir" opens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Game {
+    /// The key of the menu entry.
+    pub mode: String,
+    /// `harbor`, `file:tracks/x.json`, `random:123`, `eval:7`...
+    pub track: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     /// Integer scale over 320x180 (`None`: the biggest that fits the screen).
@@ -83,6 +93,8 @@ pub struct Settings {
     pub sound: bool,
     /// From 0 to [`MAX_VOLUME`].
     pub sound_volume: u8,
+    pub keys: Keys,
+    pub last_game: Option<Game>,
     /// Keys of the file that mean nothing here.
     pub unknown: Map<String, Value>,
 }
@@ -105,6 +117,8 @@ impl Default for Settings {
             race_collisions: true,
             sound: true,
             sound_volume: MAX_VOLUME / 2,
+            keys: Keys::default(),
+            last_game: None,
             unknown: Map::new(),
         }
     }
@@ -199,13 +213,24 @@ impl Settings {
                     self.sound_volume = volume;
                 }
             }
+            "keys" => self.keys = Keys::from_value(value),
+            "last_game" => {
+                let text = |key| {
+                    let text = value.get(key)?.as_str()?;
+                    (text.chars().count() < MAX_NAME).then(|| text.to_owned())
+                };
+                self.last_game = text("mode")
+                    .zip(text("track"))
+                    .map(|(mode, track)| Game { mode, track });
+            }
             _ => return false,
         }
         true
     }
 
     pub fn to_json(&self) -> String {
-        let known: [(&str, Value); 15] = [
+        let last_game = self.last_game.as_ref();
+        let known: [(&str, Value); 17] = [
             ("scale", self.scale.map_or("auto".into(), Value::from)),
             ("fullscreen", self.fullscreen.into()),
             ("light", self.light.key().into()),
@@ -221,6 +246,14 @@ impl Settings {
             ("sound_volume", self.sound_volume.into()),
             ("tempo", self.tempo.key().into()),
             ("shake", self.shake.into()),
+            ("keys", self.keys.to_value()),
+            (
+                "last_game",
+                last_game.map_or(
+                    Value::Null,
+                    |game| serde_json::json!({"mode": game.mode, "track": game.track}),
+                ),
+            ),
         ];
         let unknown = self.unknown.iter().map(|(k, v)| (k.as_str(), v.clone()));
         let lines: Vec<String> = known

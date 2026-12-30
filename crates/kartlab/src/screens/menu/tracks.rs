@@ -1,10 +1,11 @@
-//! "Elige circuito": cards with the name, the length and a small drawing of each circuit. The
-//! same page picks what the editor opens.
+//! "Elige circuito": cards with the name, a small drawing and the record of each circuit, and
+//! under them what is known of the chosen one. The same page picks what the editor opens.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use kart_core::rng::Rng;
+use kart_core::timetrial::RecordStore;
 use kart_core::track::{Track, TrackParams};
 use kart_core::trackfile::{TrackSpec, load_track_file};
 use kart_core::tracksets::{
@@ -14,14 +15,19 @@ use kart_render::draw;
 use kart_render::palette::rgb;
 use kart_render::rect::Rect;
 use kart_render::surface::Surface;
-use kart_render::ui::{self, Text};
+use kart_render::ui::{self, Text, fmt_clock};
+use kart_train::run::RunPaths;
 
 use super::entries::{Flow, Step};
 use super::hub::{Hub, Nav};
-use super::widgets::{Page, W, heading, hint, horizontal, scroll_bar, vertical, wrapped};
+use super::widgets::{
+    Page, W, heading, hint, horizontal, medal_ink, scroll_bar, vertical, wrapped,
+};
 use crate::app::Key;
 use crate::paths::Paths;
+use crate::play::aitimes::Answer;
 use crate::play::pilots;
+use crate::play::rival::Medal;
 
 /// The choice of the editor that is not a file.
 pub const NEW: &str = "new";
@@ -31,8 +37,9 @@ const CARD_W: i32 = 70;
 const CARD_H: i32 = 50;
 const GAP: i32 = 6;
 const TOP: i32 = 34;
-/// Above the strip with the details of the chosen circuit.
-const BOTTOM: i32 = 148;
+/// The strip with the details of the chosen circuit, under the cards.
+const DETAILS_Y: i32 = 143;
+const BOTTOM: i32 = DETAILS_Y - 3;
 const ROWS: usize = ((BOTTOM - TOP + GAP) / (CARD_H + GAP)) as usize;
 const LEFT: i32 = (W - COLUMNS as i32 * CARD_W - (COLUMNS as i32 - 1) * GAP) / 2;
 const THUMB: (i32, i32) = (62, 18);
@@ -56,6 +63,10 @@ struct Card {
     error: Option<String>,
     badge: &'static str,
     thumbnail: Option<Surface>,
+    /// The best lap of the player (s).
+    record: Option<f64>,
+    /// The question about it in [`Hub::ai_times`]; `None` if there is no AI to drive it.
+    asked: Option<usize>,
 }
 
 impl Card {
@@ -67,7 +78,24 @@ impl Card {
             track,
             error: None,
             badge: "NO VÁLIDO",
+            record: None,
+            asked: None,
         }
+    }
+
+    /// Look for what is known of it: the record of the player and what the AI does on it.
+    /// `usual` is the AI that races on any circuit.
+    fn study(&mut self, purpose: Purpose, usual: Option<&RunPaths>, hub: &mut Hub) {
+        let Some(track) = self.track.clone().filter(|_| purpose != Purpose::Edit) else {
+            return;
+        };
+        let store = RecordStore::new(hub.paths.records());
+        let track = store.with_record_line(track);
+        if purpose == Purpose::Play {
+            let record = store.load(&track).ok().flatten();
+            self.record = record.map(|record| record.lap_time);
+        }
+        self.asked = hub.ai_times.ask(&hub.paths, &track, usual);
     }
 
     /// Mark a circuit that the AI cannot learn.
@@ -175,10 +203,8 @@ pub fn following(hub: &mut Hub, flow: &Flow) -> String {
         } else {
             Purpose::Play
         };
-        // The page looks at what the game admits.
-        hub.flow = Some(flow.clone());
-        let mut keys: Vec<String> = TrackPage::new(hub, purpose)
-            .cards
+        let no_crossings = flow.entry.no_crossings;
+        let mut keys: Vec<String> = cards(hub, purpose, no_crossings)
             .into_iter()
             .filter(|card| card.error.is_none())
             .map(|card| card.key)
@@ -249,9 +275,35 @@ fn eval_card(index: usize) -> Card {
     )
 }
 
+/// Everything that can be chosen, in order.
+fn cards(hub: &Hub, purpose: Purpose, no_crossings: bool) -> Vec<Card> {
+    if purpose == Purpose::Edit {
+        let mut cards = file_cards(&hub.paths, true);
+        cards.push(Card::new(NEW, "Circuito nuevo", None));
+        return cards;
+    }
+    let mut cards: Vec<Card> = showcase_cards().collect();
+    cards.extend(file_cards(&hub.paths, false));
+    cards.push(random_card(hub.random_seed));
+    cards.push(eval_card(hub.eval));
+    if no_crossings {
+        cards.retain(|card| {
+            card.track
+                .as_ref()
+                .is_some_and(|track| track.flat_crossings() == 0)
+        });
+    }
+    if purpose == Purpose::Learn {
+        cards.iter_mut().for_each(Card::refuse);
+    }
+    cards
+}
+
 pub struct TrackPage {
     purpose: Purpose,
     cards: Vec<Card>,
+    /// The AI that races on any circuit.
+    usual: Option<RunPaths>,
     selected: usize,
     /// First row of cards on screen.
     scroll: usize,
@@ -266,30 +318,12 @@ impl TrackPage {
         if let Some(number) = number.filter(|n| (1..=EVAL_TRACKS).contains(n)) {
             hub.eval = number - 1;
         }
-        let mut cards: Vec<Card> = if editing {
-            let mut cards = file_cards(&hub.paths, true);
-            cards.push(Card::new(NEW, "Circuito nuevo", None));
-            cards
-        } else {
-            let mut cards: Vec<Card> = showcase_cards().collect();
-            cards.extend(file_cards(&hub.paths, false));
-            cards.push(random_card(hub.random_seed));
-            cards.push(eval_card(hub.eval));
-            cards
-        };
-        if hub
-            .flow
-            .as_ref()
-            .is_some_and(|flow| flow.entry.no_crossings)
-        {
-            cards.retain(|card| {
-                card.track
-                    .as_ref()
-                    .is_some_and(|track| track.flat_crossings() == 0)
-            });
-        }
-        if purpose == Purpose::Learn {
-            cards.iter_mut().for_each(Card::refuse);
+        let flow = hub.flow.as_ref();
+        let no_crossings = flow.is_some_and(|flow| flow.entry.no_crossings);
+        let mut cards = cards(hub, purpose, no_crossings);
+        let usual = if editing { None } else { hub.opponent() };
+        for card in &mut cards {
+            card.study(purpose, usual.as_ref(), hub);
         }
         let learning = purpose == Purpose::Learn;
         let selected = cards
@@ -299,6 +333,7 @@ impl TrackPage {
         Self {
             purpose,
             cards,
+            usual,
             selected,
             scroll: 0,
             opened_at: 0.0,
@@ -367,7 +402,10 @@ impl TrackPage {
             if self.purpose == Purpose::Learn {
                 card.refuse();
             }
+        } else {
+            return;
         }
+        card.study(self.purpose, self.usual.as_ref(), hub);
     }
 
     fn confirm(&self, hub: &mut Hub) {
@@ -424,7 +462,7 @@ impl TrackPage {
         parts.join(", ")
     }
 
-    fn draw_card(&self, canvas: &mut Surface, index: usize, rect: Rect) {
+    fn draw_card(&self, canvas: &mut Surface, index: usize, rect: Rect, ai: Option<Answer>) {
         let card = &self.cards[index];
         let chosen = index == self.selected;
         let edge = if chosen { ui::YELLOW } else { ui::NIGHT };
@@ -456,13 +494,26 @@ impl TrackPage {
         for (line, row) in lines.iter().zip(0..) {
             ui::text(canvas, line, x, rect.y + 23 + 9 * row, ink);
         }
-        let foot = rect.bottom() - 9;
+        let foot = rect.bottom() - 10;
         match &card.track {
             _ if card.error.is_some() && !self.editing() => {
                 ui::text(canvas, card.badge, x, foot, ui::RED);
             }
             Some(track) => {
-                ui::text(canvas, &metres(track), x, foot, ui::STONE_LIGHT);
+                match card.record {
+                    Some(lap) => ui::text(canvas, &fmt_clock(Some(lap)), x, foot, ui::TEXT),
+                    None => ui::text(canvas, &metres(track), x, foot, ui::STONE_LIGHT),
+                };
+                let right = rect.right() - 4;
+                if matches!(ai, Some(Answer::Lap(_))) {
+                    let x = right - ui::measure("IA");
+                    ui::text(canvas, "IA", x, foot, ui::CYAN);
+                }
+                if let Some(medal) = card.medal(ai) {
+                    let x = right - ui::measure("IA") - 10;
+                    let ink = medal_ink(medal);
+                    ui::icon_outlined(canvas, ui::Icon::Dot, x, foot + 1, ink, ui::NIGHT);
+                }
             }
             None => {
                 ui::text(canvas, "EN BLANCO", x, foot, ui::STONE_LIGHT);
@@ -470,16 +521,46 @@ impl TrackPage {
         }
     }
 
-    /// The whole name and the length of the chosen circuit, in a strip under the cards.
-    fn draw_details(&self, canvas: &mut Surface) {
+    /// The chosen circuit, in a strip under the cards: its whole name and its length and, below,
+    /// the record of the player and that of the AI.
+    fn draw_details(&self, canvas: &mut Surface, ai: Option<Answer>) {
         let Some(card) = self.cards.get(self.selected) else {
             return;
         };
         let width = COLUMNS as i32 * (CARD_W + GAP) - GAP;
-        let rect = Rect::new(LEFT, 152, width, 13);
+        let height = if self.editing() { 13 } else { 22 };
+        let rect = Rect::new(LEFT, DETAILS_Y, width, height);
         ui::plate(canvas, rect, ui::NAVY);
         let title = ui::ellipsize(&card.title, rect.w - 140);
-        ui::text(canvas, &title, rect.x + 5, rect.y + 3, ui::YELLOW);
+        let x = rect.x + 5;
+        let end = x + ui::text(canvas, &title, x, rect.y + 3, ui::YELLOW);
+        if card.key.starts_with("eval:") && card.error.is_none() {
+            let unseen = "La IA nunca lo ha practicado";
+            ui::text(canvas, unseen, end + 6, rect.y + 3, ui::STONE_LIGHT);
+        }
+        let below = rect.y + 12;
+        if self.purpose == Purpose::Play && card.error.is_none() {
+            let (record, ink) = match (card.record, card.medal(ai)) {
+                (None, _) => ("Sin récord".to_owned(), ui::STONE_LIGHT),
+                (lap, None) => (format!("Tu récord: {}", fmt_clock(lap)), ui::TEXT),
+                (lap, Some(medal)) => {
+                    let name = medal.name().to_lowercase();
+                    let record = format!("Tu récord: {}, {name}", fmt_clock(lap));
+                    (record, medal_ink(medal))
+                }
+            };
+            ui::text(canvas, &record, x, below, ink);
+        }
+        let known = match ai.filter(|_| card.error.is_none()) {
+            Some(Answer::Lap(lap)) => (format!("La IA: {}", fmt_clock(Some(lap))), ui::CYAN),
+            Some(Answer::Lost) => ("La IA no lo sabe".to_owned(), ui::STONE_LIGHT),
+            Some(Answer::Pending) => ("La IA: …".to_owned(), ui::STONE_LIGHT),
+            None => (String::new(), ui::TEXT),
+        };
+        Text::new(&known.0)
+            .ink(known.1)
+            .right()
+            .draw(canvas, rect.right() - 5, below);
         let (note, ink) = match &card.track {
             _ if card.error.is_some() && !self.editing() => {
                 let note = if card.track.is_some() {
@@ -496,6 +577,16 @@ impl TrackPage {
             .ink(ink)
             .right()
             .draw(canvas, rect.right() - 5, rect.y + 3);
+    }
+}
+
+impl Card {
+    /// The medal of the record, against the lap of the AI.
+    fn medal(&self, ai: Option<Answer>) -> Option<Medal> {
+        match ai? {
+            Answer::Lap(lap) => Medal::of(self.record?, lap),
+            Answer::Pending | Answer::Lost => None,
+        }
     }
 }
 
@@ -572,18 +663,23 @@ impl Page for TrackPage {
             Purpose::Learn => "¿QUÉ CIRCUITO APRENDE?",
         };
         heading(canvas, title, hub.t - self.opened_at);
-        for index in 0..self.cards.len() {
+        if hub.waits {
+            hub.ai_times.wait();
+        }
+        let mut ai = |card: &Card| card.asked.map(|index| hub.ai_times.answer(index));
+        for (index, card) in self.cards.iter().enumerate() {
             if let Some(rect) = self.rect(index) {
-                self.draw_card(canvas, index, rect);
+                self.draw_card(canvas, index, rect, ai(card));
             }
         }
+        let chosen = self.cards.get(self.selected).and_then(&mut ai);
         if let Some(arrows) = self.arrows() {
             for (rect, icon) in arrows.into_iter().zip([ui::Icon::Left, ui::Icon::Right]) {
                 ui::plate(canvas, rect, ui::YELLOW);
                 ui::icon(canvas, icon, rect.x + 2, rect.y + 2, ui::NIGHT);
             }
         }
-        self.draw_details(canvas);
+        self.draw_details(canvas, chosen);
         let rows = self.rows();
         if rows > ROWS {
             let height = ROWS as i32 * (CARD_H + GAP) - GAP;

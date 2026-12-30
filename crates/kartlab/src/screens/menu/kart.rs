@@ -61,9 +61,6 @@ impl KartPage {
     fn confirm(&self, hub: &mut Hub) {
         hub.settings.kart_ramp = self.selected;
         hub.save_settings();
-        if let Some(flow) = &mut hub.flow {
-            flow.kart = self.selected;
-        }
         hub.nav = Some(Nav::Advance);
     }
 }

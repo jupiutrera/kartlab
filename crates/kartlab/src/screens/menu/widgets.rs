@@ -7,7 +7,7 @@ use kart_render::ui::{self, Text, ease_out, rgb};
 use super::hub::Hub;
 use crate::app::Key;
 pub use crate::panels::widgets::{
-    HINT_Y, button, hint, horizontal, row, row_at, vertical, wrapped,
+    HINT_Y, button, hint, horizontal, medal_ink, row, row_at, vertical, wrapped,
 };
 
 pub const W: i32 = kart_render::CANVAS_W;

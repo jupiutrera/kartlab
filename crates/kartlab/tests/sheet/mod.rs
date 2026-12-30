@@ -34,7 +34,14 @@ pub fn assert_strip(frames: &[Surface], name: &str) {
     let golden = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/golden")
         .join(name);
-    let theirs = Surface::load_png(&golden).expect("the golden picture is in the repository");
+    let recording = std::env::var_os("KARTLAB_RECORD").is_some();
+    let theirs = Surface::load_png(&golden);
+    // A new picture, or one with other frames.
+    if recording && theirs.as_ref().map(Surface::size).ok() != Some(ours.size()) {
+        ours.save_png(&golden).expect("the picture can be written");
+        return;
+    }
+    let theirs = theirs.expect("the golden picture is in the repository");
     assert_eq!(
         ours.size(),
         theirs.size(),
@@ -50,7 +57,7 @@ pub fn assert_strip(frames: &[Surface], name: &str) {
     if wrong.is_empty() {
         return;
     }
-    if std::env::var_os("KARTLAB_RECORD").is_some() {
+    if recording {
         ours.save_png(&golden).expect("the picture can be written");
         return;
     }

@@ -1,4 +1,4 @@
-//! The lines of the menu and the pages each one goes through before it starts.
+//! What the menu can open and the pages each thing goes through before it starts.
 
 use std::sync::Arc;
 
@@ -34,14 +34,46 @@ pub enum Launch {
     Quit,
 }
 
+/// The submenus of the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Play,
+    Ai,
+}
+
+impl Group {
+    pub const ALL: [Self; 2] = [Self::Play, Self::Ai];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Play => "jugar",
+            Self::Ai => "ia",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Play => "Jugar",
+            Self::Ai => "La IA",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Play => "Duelo, carrera, contrarreloj o libre",
+            Self::Ai => "Mírala conducir o entrénala",
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Entry {
     /// What `--open` takes.
     pub key: &'static str,
     pub label: &'static str,
     pub description: &'static str,
-    /// The block of the list it belongs to; `None`: the closing lines.
-    pub group: Option<&'static str>,
+    /// The submenu it is in; `None`: the main list.
+    pub group: Option<Group>,
     pub steps: &'static [Step],
     /// `None`: the last step is the place to be in.
     pub launch: Option<Launch>,
@@ -55,7 +87,7 @@ const fn entry(
     key: &'static str,
     label: &'static str,
     description: &'static str,
-    group: Option<&'static str>,
+    group: Option<Group>,
     steps: &'static [Step],
     launch: Option<Launch>,
 ) -> Entry {
@@ -78,17 +110,23 @@ const fn of_the_ai(entry: Entry) -> Entry {
     }
 }
 
-const PLAY: Option<&str> = Some("JUGAR");
-const WATCH: Option<&str> = Some("VER A LA IA");
-const CREATE: Option<&str> = Some("CREAR");
+impl Entry {
+    /// The name without what comes after the colon: "Duelo".
+    pub fn short(&self) -> &'static str {
+        self.label.split(':').next().unwrap_or(self.label)
+    }
+}
 
-pub const ENTRIES: [Entry; 11] = [
+const PLAY: Option<Group> = Some(Group::Play);
+const AI: Option<Group> = Some(Group::Ai);
+
+pub const ENTRIES: [Entry; 12] = [
     entry(
         "duelo",
         "Duelo: la IA aprende",
         "Empieza sin saber y mejora en cada vuelta",
         PLAY,
-        &[Step::Kart, Step::LearnTrack],
+        &[Step::LearnTrack],
         Some(Launch::Duel),
     ),
     Entry {
@@ -99,7 +137,7 @@ pub const ENTRIES: [Entry; 11] = [
             "Carrera contra la IA",
             "Corre contra karts de la IA",
             PLAY,
-            &[Step::Kart, Step::Track, Step::Race],
+            &[Step::Track, Step::Race],
             Some(Launch::Versus),
         )
     },
@@ -108,7 +146,7 @@ pub const ENTRIES: [Entry; 11] = [
         "Contrarreloj",
         "3 vueltas contra tu fantasma",
         PLAY,
-        &[Step::Kart, Step::Track],
+        &[Step::Track],
         Some(Launch::TimeTrial),
     ),
     entry(
@@ -116,14 +154,22 @@ pub const ENTRIES: [Entry; 11] = [
         "Conducción libre",
         "Da vueltas sin cuenta atrás",
         PLAY,
-        &[Step::Kart, Step::Track],
+        &[Step::Track],
         Some(Launch::FreeDrive),
+    ),
+    entry(
+        "kart",
+        "Kart",
+        "El color de tu kart",
+        PLAY,
+        &[Step::Kart],
+        None,
     ),
     of_the_ai(entry(
         "ver",
         "Ver a la IA",
         "Mira conducir a una versión de la IA",
-        WATCH,
+        AI,
         &[Step::Track],
         Some(Launch::Watch),
     )),
@@ -131,7 +177,7 @@ pub const ENTRIES: [Entry; 11] = [
         "carrera-versiones",
         "Carrera de versiones",
         "Las versiones corren juntas",
-        WATCH,
+        AI,
         &[Step::Track],
         Some(Launch::Race),
     )),
@@ -139,7 +185,7 @@ pub const ENTRIES: [Entry; 11] = [
         "progresion",
         "Progresión",
         "Desde sin entrenar hasta la última",
-        WATCH,
+        AI,
         &[Step::Track],
         Some(Launch::Progression),
     )),
@@ -147,22 +193,22 @@ pub const ENTRIES: [Entry; 11] = [
         "entrenar",
         "Entrenar a la IA",
         "Lanza y mira un entrenamiento",
-        CREATE,
+        AI,
         &[Step::Train, Step::LearnTrack],
         Some(Launch::Learn),
     ),
     entry(
         "editor",
-        "Editor de circuitos",
+        "Circuitos",
         "Dibuja circuitos con el ratón",
-        CREATE,
+        None,
         &[Step::EditTrack],
         Some(Launch::Editor),
     ),
     entry(
         "opciones",
         "Opciones",
-        "Ventana, luz, cámara e IA",
+        "Juego, pantalla, sonido, teclas e IA",
         None,
         &[Step::Options],
         None,
@@ -196,7 +242,6 @@ pub static AGAINST: Entry = Entry {
 pub struct Flow {
     pub entry: &'static Entry,
     pub index: usize,
-    pub kart: usize,
     /// The circuit to play, or the file to edit.
     pub track: String,
     /// The rival and the circuit, when they are not the player's to choose.
@@ -208,7 +253,6 @@ impl Flow {
         Self {
             entry,
             index: 0,
-            kart: 0,
             track: String::new(),
             against: None,
         }

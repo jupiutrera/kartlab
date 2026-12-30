@@ -570,8 +570,10 @@ fn it_is_opened_from_the_training_page_and_comes_back_to_it() {
     // It knows it: nothing is trained, and Esc leads to the page it was opened from.
     stage.press(Key::Escape);
     assert_eq!(stage.depth(), 1);
-    stage.press(Key::Escape);
-    stage.press(Key::Escape);
+    // The list, the main list, and twice to leave.
+    for _ in 0..3 {
+        stage.press(Key::Escape);
+    }
     assert_eq!(stage.depth(), 1);
     stage.press(Key::Escape);
     assert!(stage.is_over());
