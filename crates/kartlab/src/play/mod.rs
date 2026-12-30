@@ -6,6 +6,7 @@ pub mod choices;
 pub mod drivers;
 pub mod duel;
 pub mod keys;
+pub mod launch;
 pub mod pilots;
 pub mod rival;
 pub mod runs;

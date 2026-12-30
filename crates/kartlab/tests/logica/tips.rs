@@ -107,6 +107,21 @@ fn each_thing_is_said_when_it_is_of_use_and_until_it_is_done() {
     player.step(side, 1.0, false);
     assert_eq!(player.shown(), None);
     player.tips.save(Some(&paths));
+    assert!(saved().has(Tip::Turbo) && !saved().has(Tip::Launch));
+
+    // The next time, the countdown has something else to say.
+    player.tips.wait_for_the_start();
+    assert_eq!(player.says(), "Acelera justo antes del ¡YA!");
+    player.racer.reset(Start::default());
+    player.drift = DriftState::default();
+    let before = player.drift;
+    player.drift.launch(0.3);
+    player.racer.step_drifting(0.0, 1.0, &mut player.drift);
+    player
+        .tips
+        .follow(&player.racer, 1.0, &before, &player.drift);
+    assert_eq!(player.shown(), None);
+    player.tips.save(Some(&paths));
     assert_eq!(saved(), Learned::ALL);
 }
 

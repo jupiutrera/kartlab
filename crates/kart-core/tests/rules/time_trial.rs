@@ -513,6 +513,40 @@ fn physics_fingerprint() {
     }
 }
 
+/// The turbo of the start did not need another `PHYSICS_VERSION`: a step is the same as ever, and
+/// a lap from standstill is still slower than one that crosses the line at full speed.
+#[test]
+fn the_best_start_does_not_make_the_first_lap_the_fastest() {
+    let circuits = ["harbor", "canyon", "plateau"].map(|key| showcase_track(key).unwrap());
+    for track in circuits
+        .into_iter()
+        .chain((0..5).map(|k| eval_track(k).unwrap()))
+    {
+        let laps = |charge: f64| {
+            let mut racer = Racer::new(track.clone(), Start::default());
+            let pilot = Autopilot::new(&track, &racer.params);
+            let mut drift = DriftState::default();
+            drift.launch(charge);
+            while racer.laps() < 2 {
+                let (steer, throttle) = pilot.act(&racer);
+                racer.step_drifting(steer, throttle, &mut drift);
+            }
+            racer.lap_times
+        };
+        let (plain, best) = (laps(0.0), laps(1.0));
+        assert!(
+            plain[0] - best[0] > 0.5,
+            "{}: {plain:?}, {best:?}",
+            track.name
+        );
+        assert!(
+            best[0] > plain[1] + 0.2,
+            "{}: {plain:?}, {best:?}",
+            track.name
+        );
+    }
+}
+
 #[test]
 fn the_two_eights_keep_separate_records() {
     let load = |name: &str| {

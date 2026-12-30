@@ -117,3 +117,4 @@ Las referencias se comparan píxel a píxel, sin margen, en Windows y en Linux. 
 - La primera partida (24 de diciembre de 2026):
   - `menu_options.png`: fila «Consejos».
   - Nuevas: `drive_tip_3d.png`, `drive_tip_above.png` y `vsai_tip.png`. En las demás no hay consejos: `DriveOptions` y `ViewerOptions` los traen todos por sabidos.
+- El turbo de salida (24 de diciembre de 2026): `drive_launch_3d.png` y `drive_launch_above.png` son nuevas. Desde arriba, la cuenta atrás va más alta para no tapar el kart.

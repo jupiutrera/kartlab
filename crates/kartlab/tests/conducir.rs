@@ -670,6 +670,50 @@ fn the_countdown_freezes_the_controls_and_a_held_shift_starts_no_drift() {
     assert!(s.get().drift().active, "pressed again: it starts at once");
 }
 
+/// The sparks say what has been won before the start, and the flame after it.
+#[test]
+fn stepping_on_it_just_before_the_start_gives_a_turbo() {
+    let folder = Folder::new();
+    let frames = COUNTDOWN_FRAMES as usize;
+    let trial = |from_above| {
+        harbor_drive(&folder, |o| {
+            o.time_trial = true;
+            o.from_above = from_above;
+        })
+    };
+    let mut plain = trial(false);
+    plain.hold(&[Key::Up]);
+    plain.frames(frames + 60);
+    assert_eq!(plain.get().drift().push_id, 0, "too soon");
+    for from_above in [false, true] {
+        let mut s = trial(from_above);
+        s.frames(frames - 20);
+        s.stage.ctx.sound.heard.clear();
+        s.hold(&[Key::Up]);
+        s.frames(1);
+        assert_eq!(s.stage.ctx.sound.heard, [Cue::Charge(2)]);
+        assert!(!s.get().drift().active, "nothing slides yet");
+        s.frames(9);
+        let view = if from_above { "above" } else { "3d" };
+        assert_picture(&s.stage.canvas, &format!("drive_launch_{view}.png"), 0);
+        s.frames(11);
+        let heard = &s.stage.ctx.sound.heard;
+        assert!(
+            matches!(heard[1..], [Cue::Go, Cue::Boost(charge)] if charge > 0.45),
+            "{heard:?}"
+        );
+        assert_eq!(s.get().drift().push_id, 1);
+        s.frames(59);
+        let speed = |s: &Session<DriveScreen>| s.get().racer().speed();
+        assert!(speed(&s) > speed(&plain) + 3.0);
+        // Starting again leaves nothing of it.
+        s.tap(Key::Char('r'));
+        s.hold(&[]);
+        s.frames(frames + 5);
+        assert!(!s.get().drift().pushing());
+    }
+}
+
 #[test]
 fn only_the_time_trial_with_the_race_format_has_a_countdown() {
     let folder = Folder::new();

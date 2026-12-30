@@ -51,7 +51,9 @@ impl Versus {
         };
         cues.extend(sound::countdown(race.frame, COUNTDOWN_FRAMES));
         let (laps, sweep) = (race.me().laps_done(), race.drift);
-        race.step(input);
+        if let Some(level) = race.step(input) {
+            cues.push(Cue::Charge(level));
+        }
         if race.manual() {
             self.wrong_way.follow(&race.human);
         } else {
@@ -130,7 +132,7 @@ impl Scene for Versus {
             ramp,
             on_grass: racer.on_grass(),
             throttle: race.controls.1,
-            drift: manual.then_some(race.drift),
+            drift: manual.then(|| race.sparks()),
             ground: racer.level_z(),
             ..KartVisual::default()
         }];

@@ -15,6 +15,7 @@ use kart_render::ui::fmt_clock;
 
 use super::Banner;
 use super::drivers::{PolicyDriver, Version};
+use super::launch::Launch;
 use super::session::{COUNTDOWN_FRAMES, RESULTS_DELAY};
 
 pub const DEFAULT_LAPS: u32 = 3;
@@ -278,6 +279,7 @@ pub struct HumanRace {
     pub results: Vec<(String, bool)>,
     pub final_place: usize,
     pub drift: DriftState,
+    pub launch: Launch,
     pub autopilot_on: bool,
     /// `(steer, throttle)` applied to the player's kart in the last step.
     pub controls: (f64, f64),
@@ -352,6 +354,7 @@ impl HumanRace {
             results: Vec::new(),
             final_place: 0,
             drift: DriftState::default(),
+            launch: Launch::default(),
             autopilot_on: false,
             controls: (0.0, 0.0),
             struck: None,
@@ -389,20 +392,29 @@ impl HumanRace {
         })
     }
 
-    /// Advance one physics step.
-    pub fn step(&mut self, input: Controls) {
+    /// What the wheels of the player show: their drift or, before the start, their turbo.
+    pub fn sparks(&self) -> DriftState {
+        self.launch.sparks().unwrap_or(self.drift)
+    }
+
+    /// Advance one physics step. Returns the level of the turbo that the player has just won for
+    /// the start, if any.
+    pub fn step(&mut self, input: Controls) -> Option<usize> {
         if self.counting() {
+            let left = COUNTDOWN_FRAMES - self.frame;
             self.frame += 1;
             // A drift button held through the countdown starts no drift until released.
             self.drift.hold = input.drift;
             self.drift.reset();
-            return;
+            let throttle = self.manual() && input.throttle > 0.0;
+            return self.launch.wait(throttle, left);
         }
         self.frame += 1;
         self.steps += 1;
         if self.manual() {
             self.controls = (input.steer, input.throttle);
             self.drift.hold = input.drift;
+            self.launch.go(&mut self.drift);
             self.human
                 .step_drifting(input.steer, input.throttle, &mut self.drift);
         } else {
@@ -419,6 +431,7 @@ impl HumanRace {
         if self.ended_at.is_none() {
             self.follow(self.time());
         }
+        None
     }
 
     /// Soft contact between the player's kart and each AI kart at race time `t`.

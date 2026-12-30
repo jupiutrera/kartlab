@@ -148,6 +148,23 @@ impl DriftState {
         };
     }
 
+    /// Give the push of a sweep that ends with this charge.
+    fn award(&mut self, charge: f64) {
+        let length = charge * self.params.boost_time;
+        if length > 0.0 {
+            self.push_speed = charge * self.params.boost_speed;
+            self.push_total = length;
+            self.push_left = length;
+            self.push_id += 1;
+        }
+    }
+
+    /// The turbo of a good start: the push of a sweep with this charge, without the sweep.
+    /// Call it before the first step. The physics of a step does not change.
+    pub fn launch(&mut self, charge: f64) {
+        self.award(charge.clamp(0.0, 1.0));
+    }
+
     fn stop_sweep(&mut self) {
         self.active = false;
         self.time = 0.0;
@@ -176,14 +193,7 @@ impl DriftState {
             self.armed = true;
             if self.active {
                 // Released: the push is proportional to the time swept.
-                let charge = cfg.charge_for(self.time);
-                let length = charge * cfg.boost_time;
-                if length > 0.0 {
-                    self.push_speed = charge * cfg.boost_speed;
-                    self.push_total = length;
-                    self.push_left = length;
-                    self.push_id += 1;
-                }
+                self.award(cfg.charge_for(self.time));
                 self.stop_sweep();
             }
         } else if self.active {
