@@ -6,6 +6,7 @@
 
 pub mod config;
 pub mod evaluate;
+pub mod exam;
 pub mod network;
 pub mod policy;
 pub mod ppo;

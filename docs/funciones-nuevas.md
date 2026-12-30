@@ -373,7 +373,7 @@ Los momentos en que cambia el color y la fuerza de la sacudida solo se pueden ju
 **Qué es:** que alguien que acaba de instalar el juego pueda jugar a todo y sepa qué pulsar.
 
 - **IA de serie** (`assets/ia/de-serie/`): el entrenamiento del 24 de diciembre, con el mejor modelo, las métricas y 8 versiones, que son las que enseña «Progresión». Ocupa 1,4 MB. Es un run como los demás, así que sirve para correr, verla, la progresión, las medallas y la última generación del duelo.
-- **Cuál corre:** la elegida en Opciones; si no, la mejor de `runs/`; si no hay, la de serie. Solo falta en una carpeta sin `assets/`, y entonces el menú sigue diciendo «Entrena una IA primero».
+- **Cuál corre:** la elegida en Opciones; si no, la mejor de `runs/` que haya aprobado el examen; si no hay, la de serie. El examen son tres vueltas en los 20 circuitos de evaluación, y se aprueba con 18 sin salirse. Lo hace cada entrenamiento de «Todos los circuitos» al acabar, también si lo paras, así que una IA a medio aprender no ocupa el sitio de la de serie. La de serie solo falta en una carpeta sin `assets/`, y entonces el menú sigue diciendo «Entrena una IA primero».
 - **Consejos** (`play/tips.rs`), abajo, entre el mapa y la velocidad:
   - «Acelera con W o ↑», en la cuenta atrás o tras 1,5 s parado.
   - «Mantén Mayús o Espacio y gira», dos segundos antes de una curva con paneles.

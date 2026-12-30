@@ -25,7 +25,6 @@ use kartlab::play::pilots::{
 };
 use kartlab::play::rival;
 use kartlab::play::training::{Folders, TrainingJob};
-use kartlab::play::versions::best_generalist_run;
 use kartlab::screens::learn::{BUSY, LearnOptions, LearnScreen, Stage as Phase};
 use kartlab::screens::menu::{MenuOptions, MenuScreen};
 
@@ -253,7 +252,8 @@ fn a_training_leaves_everything_in_pilots_and_nothing_in_runs() {
             .map(|entry| entry.unwrap().path())
             .collect::<Vec<_>>()
     };
-    let (before, default) = (list(), best_generalist_run(&project.0.runs()));
+    let (before, default) = (list(), rival::generalist(&project.0));
+    assert_eq!(default, Some(RunPaths { root: own }));
 
     let circuit = project.harbor();
     let folder = pilots::folder(&project.0, &circuit.track);
@@ -263,7 +263,7 @@ fn a_training_leaves_everything_in_pilots_and_nothing_in_runs() {
 
     assert_eq!(probe.screen.borrow().attempts().len(), 3);
     assert_eq!(list(), before);
-    assert_eq!(best_generalist_run(&project.0.runs()), default);
+    assert_eq!(rival::generalist(&project.0), default);
     assert!(!project.0.records().exists() && !project.0.logs().exists());
     assert!(folder.join("circuito.json").exists());
     let recipe = TrainConfig::load(&folder.join("aprende.yaml")).unwrap();

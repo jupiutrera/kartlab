@@ -2,19 +2,29 @@
 
 use std::fs;
 
-use kart_core::tracksets::resolve_track;
+use kart_core::tracksets::{EVAL_TRACKS, resolve_track};
+use kart_train::exam;
 use kart_train::run::RunPaths;
 use kartlab::paths::Paths;
-use kartlab::play::rival::best_laps;
+use kartlab::play::rival::{best_laps, generalist, usual};
 use kartlab::play::runs::{checkpoints, env_config};
 use kartlab::play::versions::{
-    PROGRESSION_TARGETS, Pick, VersionLibrary, best_generalist_run, built_in, eval_success_rate,
+    PROGRESSION_TARGETS, Pick, VersionLibrary, best_generalist_run, built_in,
     latest_run_with_checkpoints, pick_checkpoints,
 };
 
 use super::{Folder, fixed_policy};
 
-/// A run folder with versions at these steps.
+/// What `kartlab evaluate` leaves in a run after `laps` laps of these tracks.
+fn report(tracks: &[String], laps: u32, success: &str) -> String {
+    let driven: String = tracks
+        .iter()
+        .map(|track| format!("- track: {track}\n"))
+        .collect();
+    format!("model: best_model.json\nlaps: {laps}\nsuccess_rate: {success}\ntracks:\n{driven}")
+}
+
+/// A run folder with versions at these steps. `success`: its share of the tracks of the exam.
 fn make_run(
     runs: &Folder,
     name: &str,
@@ -36,7 +46,7 @@ fn make_run(
         fixed_policy(0.0, 1.0).save(&run.best_model()).unwrap();
     }
     if let Some(rate) = success {
-        let text = format!("model: best_model.json\nsuccess_rate: {rate}\n");
+        let text = report(&exam::tracks(), exam::LAPS, rate);
         fs::write(run.root.join("eval_best_model.yaml"), text).unwrap();
     }
     run
@@ -72,11 +82,11 @@ fn the_latest_run_is_the_newest_with_a_config_and_a_version() {
 }
 
 #[test]
-fn the_default_opponent_is_the_best_evaluated_generalist_the_latest_on_a_tie() {
+fn the_default_opponent_is_the_one_with_the_best_exam_the_latest_on_a_tie() {
     let runs = Folder::new("generalist");
-    make_run(&runs, "2026-01-01_0000_fixed", &[1], Some("0.55"), true);
+    make_run(&runs, "2026-01-01_0000_random0", &[1], Some("0.95"), true);
     let best = make_run(&runs, "2026-01-02_0000_random", &[1], Some("1.0"), true);
-    make_run(&runs, "2026-01-03_0000_weak", &[1], Some("0.33"), true);
+    make_run(&runs, "2026-01-03_0000_weak", &[1], Some("0.9"), true);
     make_run(&runs, "2026-01-04_0000_unevaluated", &[1], None, true);
     assert_eq!(best_generalist_run(&runs.0), Some(best));
     let tie = make_run(&runs, "2026-01-05_0000_random2", &[1], Some("1.0"), true);
@@ -95,18 +105,61 @@ fn the_default_opponent_is_the_best_evaluated_generalist_the_latest_on_a_tie() {
             Some(value),
             true,
         );
-        assert_eq!(eval_success_rate(&run), None, "{value}");
+        assert_eq!(exam::grade(&run), None, "{value}");
     }
     assert_eq!(best_generalist_run(&runs.0), Some(tie));
 }
 
+/// One stopped half way does not take the place of the AI of the game.
 #[test]
-fn without_any_evaluation_the_latest_run_is_the_opponent() {
-    let runs = Folder::new("fallback");
-    make_run(&runs, "2026-01-01_0000_a", &[1], None, true);
-    let broken = make_run(&runs, "2026-01-02_0000_b", &[1], Some("[oops"), true);
-    assert_eq!(best_generalist_run(&runs.0), Some(broken));
-    assert_eq!(best_generalist_run(&runs.0.join("nothing")), None);
+fn an_ai_races_on_its_own_only_after_passing_the_exam() {
+    let folder = Folder::new("exam");
+    let paths = Paths::new(&folder.0);
+    let runs = Folder(paths.runs());
+    let make = |name: &str, success| make_run(&runs, name, &[1], success, true);
+    assert_eq!(best_generalist_run(&runs.0), None);
+    assert_eq!(usual(&paths), None);
+    // Without the AI of the game any of the player is better than none.
+    make("2026-01-01_0000_a", None);
+    let broken = make("2026-01-02_0000_b", Some("[oops"));
+    assert_eq!(usual(&paths), Some(broken));
+
+    let shipped = make_run(&folder, "assets/ia/de-serie", &[1], Some("1.0"), true);
+    let failed = make("2026-01-03_0000_c", Some("0.85"));
+    assert_eq!(exam::grade(&failed), Some(17));
+    assert_eq!(best_generalist_run(&runs.0), None);
+    assert_eq!(generalist(&paths), Some(shipped));
+    let passed = make("2026-01-04_0000_d", Some("0.9"));
+    make("2026-01-05_0000_e", Some("0.4"));
+    make("2026-01-06_0000_f", None);
+    assert_eq!(exam::grade(&passed), Some(exam::PASS));
+    assert_eq!(generalist(&paths), Some(passed.clone()));
+    assert_eq!(usual(&paths), Some(passed));
+}
+
+/// Some runs still have the report of a try on three tracks, or on one lap.
+#[test]
+fn a_try_on_other_tracks_or_laps_is_not_an_exam() {
+    let runs = Folder::new("partial");
+    let run = make_run(&runs, "2026-01-01_0000_a", &[1], None, true);
+    let graded = |tracks: &[String], laps, success| {
+        fs::write(
+            run.root.join("eval_best_model.yaml"),
+            report(tracks, laps, success),
+        )
+        .unwrap();
+        exam::grade(&run)
+    };
+    let all = exam::tracks();
+    assert_eq!(graded(&all, 3, "0.95"), Some(19));
+    assert_eq!(graded(&all, 1, "0.95"), None);
+    assert_eq!(graded(&all[..19], 3, "1.0"), None);
+    let showcase = ["harbor", "canyon", "plateau"].map(str::to_owned);
+    assert_eq!(graded(&showcase, 3, "0.3333333333333333"), None);
+    let harbor = vec!["harbor".to_owned(); EVAL_TRACKS];
+    assert_eq!(graded(&harbor, 3, "1.0"), None);
+    fs::write(run.root.join("eval_best_model.yaml"), "success_rate: 1.0\n").unwrap();
+    assert_eq!(exam::grade(&run), None);
 }
 
 #[test]
@@ -170,7 +223,7 @@ fn the_ai_of_the_game_is_whole_and_drives_well() {
     for step in steps {
         assert_eq!(library.load(Pick::Steps(step)).unwrap().steps, step);
     }
-    assert_eq!(eval_success_rate(&run), Some(1.0));
+    assert_eq!(exam::grade(&run), Some(EVAL_TRACKS));
     let best = library.load(Pick::Best).unwrap();
     for track in ["harbor", "canyon", "eval:7"] {
         let track = resolve_track(track).unwrap();

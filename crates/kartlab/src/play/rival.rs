@@ -16,7 +16,9 @@ use super::drivers::{Event, PolicyDriver, Version};
 use super::goals;
 use super::pilots;
 use super::runs::env_config;
-use super::versions::{best_generalist_run, built_in, load_best_version};
+use super::versions::{
+    best_generalist_run, built_in, latest_run_with_checkpoints, load_best_version,
+};
 use crate::paths::Paths;
 
 /// Laps the AI must drive without leaving the road for its times to count: those of a session.
@@ -213,16 +215,19 @@ pub fn rival_among<'a>(
         .min_by(|(_, a), (_, b)| a.total().total_cmp(&b.total()))
 }
 
-/// The AI that races when none has been chosen: the best that knows circuits in general, of the
-/// player or, if there is none, the one of the game. Without that either, the last that learned
-/// one circuit.
+/// The AI that races when none has been chosen: one that knows circuits in general or, without
+/// any, the last that learned one circuit.
 pub fn usual(paths: &Paths) -> Option<RunPaths> {
     generalist(paths).or_else(|| pilots::newest(paths))
 }
 
-/// [`usual`], but only one that knows circuits in general.
+/// [`usual`], but only one that knows circuits in general: the best of the player, if it passed
+/// the exam, and if not the one of the game. Without that either, the last of the player.
 pub fn generalist(paths: &Paths) -> Option<RunPaths> {
-    best_generalist_run(&paths.runs()).or_else(|| built_in(paths))
+    let runs = paths.runs();
+    best_generalist_run(&runs)
+        .or_else(|| built_in(paths))
+        .or_else(|| latest_run_with_checkpoints(&runs))
 }
 
 /// The AI to beat on `track`: the faster of the one that learned this circuit and `usual`, the

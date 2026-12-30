@@ -545,10 +545,14 @@ fn everything_can_be_played_before_training_any_ai() {
         menu.press(Key::Enter);
         comes_back_with(&mut menu, &[Key::Escape]);
     }
-    // One of the player goes before it, unless it is the one chosen.
+    // One of the player goes before it once it is as good, unless this is the one chosen.
     let paths = Paths::new(&folder.0);
     assert_eq!(rival::usual(&paths), Some(shipped.clone()));
     let own = tiny_run(&folder, "2026-01-01_0000_ai");
+    assert_eq!(rival::usual(&paths), Some(shipped.clone()));
+    for file in ["best_model.json", "eval_best_model.yaml"] {
+        fs::copy(shipped.root.join(file), own.root.join(file)).unwrap();
+    }
     assert_eq!(rival::usual(&paths), Some(own));
     menu.frames(200); // the list of runs is not read at every frame
     open(&mut menu, "opciones");
@@ -697,6 +701,11 @@ fn a_circuit_shows_the_record_its_medal_and_the_lap_of_the_ai() {
     let folder = Folder::new("known");
     let run = tiny_run(&folder, "2026-01-01_0000_ai");
     able(&run);
+    let exam = "assets/ia/de-serie/eval_best_model.yaml";
+    let exam = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(exam);
+    fs::copy(exam, run.root.join("eval_best_model.yaml")).unwrap(); // it races
     let harbor = showcase_track("harbor").unwrap();
     let laps = rival::find(&Paths::new(&folder.0), &harbor, Some(&run));
     let ai = laps.unwrap().1.best().lap_time;

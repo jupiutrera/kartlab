@@ -18,7 +18,7 @@ cargo run --release
 
 La primera vez tarda uno o dos minutos en compilar. En Windows también vale con abrir `Jugar.bat`.
 
-Todo funciona desde el principio: el juego trae una IA ya entrenada, la «IA de serie». Si entrenas la tuya, corre la tuya. Tarda unos tres minutos: en el menú, «La IA» → «Entrenar a la IA» → «Aprender todos los circuitos». En Opciones → «IA» eliges cuál usar.
+Todo funciona desde el principio: el juego trae una IA ya entrenada, la «IA de serie». Para entrenar la tuya, en el menú, «La IA» → «Entrenar a la IA» → «Aprender todos los circuitos»; tarda unos tres minutos. Al acabar hace un examen: tres vueltas en 20 circuitos que no ha visto nunca. Si completa al menos 18 sin salirse, corre la tuya; si no, sigue corriendo la de serie. En Opciones → «IA» eliges cuál usar, apruebe o no.
 
 La primera vez que conduces, el juego te dice qué pulsar para acelerar, derrapar y ganar el turbo. Cada consejo deja de salir cuando lo haces.
 

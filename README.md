@@ -18,7 +18,7 @@ cargo run --release
 
 The first time it takes a minute or two to compile. On Windows you can also open `Jugar.bat`.
 
-Everything works right away: the game comes with an AI already trained, «IA de serie». If you train your own, yours races. It takes about three minutes: in the menu, «La IA» → «Entrenar a la IA» → «Aprender todos los circuitos». In Opciones → «IA» you choose which one to use.
+Everything works right away: the game comes with an AI already trained, «IA de serie». To train your own, in the menu, «La IA» → «Entrenar a la IA» → «Aprender todos los circuitos»; it takes about three minutes. At the end it takes an exam: three laps on each of 20 tracks it has never seen. If it completes at least 18 without leaving the road, yours races; if not, the one that comes with the game still does. In Opciones → «IA» you choose which one to use, whether it passed or not.
 
 The first time you drive, the game tells you what to press to accelerate, drift and get the turbo. Each tip stops showing up once you have done it.
 

@@ -41,7 +41,7 @@ checkpoint_every: 200000
 eval_every: 250000
 eval_laps: 3
 # El mejor modelo se elige en los de exhibición, que tienen las horquillas más cerradas, y en
-# treinta al azar. Los 20 de evaluación quedan para `kartlab evaluate`.
+# treinta al azar. Los 20 de evaluación quedan para el examen del final (y `kartlab evaluate`).
 eval_tracks: [harbor, canyon, plateau,
               "800000", "800037", "800074", "800111", "800148", "800185", "800222",
               "800259", "800296", "800333", "800370", "800407", "800444", "800481",

@@ -17,6 +17,7 @@ use serde::Serialize;
 
 use crate::config::{LrSchedule, TrainConfig};
 use crate::evaluate::{EvalResult, eval_tracks, evaluate};
+use crate::exam;
 use crate::policy::{Policy, SavedPolicy};
 use crate::ppo::{Learner, UpdateStats};
 use crate::rollout::{Episode, Experience, RewardScaler, Rollout, Worker, moments};
@@ -110,6 +111,8 @@ struct Training<'a> {
     options: &'a Options<'a>,
     run: RunPaths,
     env_config: EnvConfig,
+    /// It learns to drive any track, not one of them.
+    any_track: bool,
     eval_tracks: Vec<(String, Arc<Track>)>,
     workers: Vec<Worker>,
     policy: Policy,
@@ -169,6 +172,7 @@ impl<'a> Training<'a> {
             options,
             run,
             env_config,
+            any_track: track.is_none(),
             eval_tracks,
             workers,
             learner: Learner::new(&policy, ppo.clone()),
@@ -256,6 +260,7 @@ impl<'a> Training<'a> {
             self.evaluate(self.steps)?; // a stop is a deliberate cut: no final evaluation
         }
         self.keep_best()?;
+        self.examine()?;
         let summary = Summary {
             steps: self.steps,
             seconds: self.seconds(),
@@ -413,6 +418,25 @@ impl<'a> Training<'a> {
             self.save(steps, &self.run.best_model())?;
             self.best = Some(result);
         }
+        Ok(())
+    }
+
+    /// The best policy of one that learns any track takes the exam. It is short, so also after
+    /// a stop.
+    fn examine(&self) -> Result<(), String> {
+        if !self.any_track || self.best.is_none() {
+            return Ok(());
+        }
+        let model = self.run.best_model();
+        let best = SavedPolicy::load(&model)?;
+        let tracks = eval_tracks(&exam::tracks())?;
+        let result = evaluate(&best.policy, &tracks, &self.env_config, exam::LAPS)?;
+        exam::keep(&self.run, &model, &result)?;
+        let completed = result.tracks.iter().filter(|track| track.success).count();
+        self.say(format_args!(
+            "Examen: completa {completed} de los {} circuitos de evaluación",
+            tracks.len()
+        ));
         Ok(())
     }
 
