@@ -24,8 +24,10 @@ use super::widgets::{
     Page, W, heading, hint, horizontal, medal_ink, scroll_bar, vertical, wrapped,
 };
 use crate::app::Key;
+use crate::panels::goals;
 use crate::paths::Paths;
 use crate::play::aitimes::Answer;
+use crate::play::goals::{Done, Goal};
 use crate::play::pilots;
 use crate::play::rival::Medal;
 
@@ -65,6 +67,8 @@ struct Card {
     thumbnail: Option<Surface>,
     /// The best lap of the player (s).
     record: Option<f64>,
+    /// What else they have done on it.
+    done: Done,
     /// The question about it in [`Hub::ai_times`]; `None` if there is no AI to drive it.
     asked: Option<usize>,
 }
@@ -79,6 +83,7 @@ impl Card {
             error: None,
             badge: "NO VÁLIDO",
             record: None,
+            done: Done::default(),
             asked: None,
         }
     }
@@ -94,6 +99,7 @@ impl Card {
         if purpose == Purpose::Play {
             let record = store.load(&track).ok().flatten();
             self.record = record.map(|record| record.lap_time);
+            self.done = Done::load(&hub.paths, &track);
         }
         self.asked = hub.ai_times.ask(&hub.paths, &track, usual);
     }
@@ -505,7 +511,7 @@ impl TrackPage {
                     None => ui::text(canvas, &metres(track), x, foot, ui::STONE_LIGHT),
                 };
                 let right = rect.right() - 4;
-                if matches!(ai, Some(Answer::Lap(_))) {
+                if matches!(ai, Some(Answer::Lap { .. })) {
                     let x = right - ui::measure("IA");
                     ui::text(canvas, "IA", x, foot, ui::CYAN);
                 }
@@ -513,6 +519,9 @@ impl TrackPage {
                     let x = right - ui::measure("IA") - 10;
                     let ink = medal_ink(medal);
                     ui::icon_outlined(canvas, ui::Icon::Dot, x, foot + 1, ink, ui::NIGHT);
+                }
+                if self.purpose == Purpose::Play {
+                    goals::pips(canvas, &card.goals(ai), right, rect.y + 4);
                 }
             }
             None => {
@@ -533,10 +542,10 @@ impl TrackPage {
         ui::plate(canvas, rect, ui::NAVY);
         let title = ui::ellipsize(&card.title, rect.w - 140);
         let x = rect.x + 5;
-        let end = x + ui::text(canvas, &title, x, rect.y + 3, ui::YELLOW);
+        let mut end = x + ui::text(canvas, &title, x, rect.y + 3, ui::YELLOW);
         if card.key.starts_with("eval:") && card.error.is_none() {
             let unseen = "La IA nunca lo ha practicado";
-            ui::text(canvas, unseen, end + 6, rect.y + 3, ui::STONE_LIGHT);
+            end += 6 + ui::text(canvas, unseen, end + 6, rect.y + 3, ui::STONE_LIGHT);
         }
         let below = rect.y + 12;
         if self.purpose == Purpose::Play && card.error.is_none() {
@@ -552,7 +561,9 @@ impl TrackPage {
             ui::text(canvas, &record, x, below, ink);
         }
         let known = match ai.filter(|_| card.error.is_none()) {
-            Some(Answer::Lap(lap)) => (format!("La IA: {}", fmt_clock(Some(lap))), ui::CYAN),
+            Some(Answer::Lap { time, .. }) => {
+                (format!("La IA: {}", fmt_clock(Some(time))), ui::CYAN)
+            }
             Some(Answer::Lost) => ("La IA no lo sabe".to_owned(), ui::STONE_LIGHT),
             Some(Answer::Pending) => ("La IA: …".to_owned(), ui::STONE_LIGHT),
             None => (String::new(), ui::TEXT),
@@ -573,10 +584,19 @@ impl TrackPage {
             Some(track) => (metres(track), ui::TEXT),
             None => return,
         };
+        let right = rect.right() - 5;
         Text::new(&note)
             .ink(ink)
             .right()
-            .draw(canvas, rect.right() - 5, rect.y + 3);
+            .draw(canvas, right, rect.y + 3);
+        if self.purpose == Purpose::Play && card.error.is_none() {
+            let list = card.goals(ai);
+            let left = right - ui::measure(&note) - 12 - goals::width(&list);
+            // The marks of the card are enough when there is no room for the names.
+            if left >= end + 8 {
+                goals::row(canvas, &list, left, rect.y + 3);
+            }
+        }
     }
 }
 
@@ -584,8 +604,19 @@ impl Card {
     /// The medal of the record, against the lap of the AI.
     fn medal(&self, ai: Option<Answer>) -> Option<Medal> {
         match ai? {
-            Answer::Lap(lap) => Medal::of(self.record?, lap),
+            Answer::Lap { time, .. } => Medal::of(self.record?, time),
             Answer::Pending | Answer::Lost => None,
+        }
+    }
+
+    /// The goals of the circuit, for the player that drives it. While the AI drives, those that
+    /// there usually are.
+    fn goals(&self, ai: Option<Answer>) -> Vec<Goal> {
+        let gold = self.medal(ai) == Some(Medal::Gold);
+        match ai {
+            Some(Answer::Lap { turbos, .. }) => self.done.list(Some(gold), turbos),
+            Some(Answer::Pending) => self.done.list(Some(false), true),
+            Some(Answer::Lost) | None => self.done.list(None, false),
         }
     }
 }

@@ -36,6 +36,7 @@ use crate::paths::Paths;
 use crate::play::Banner;
 use crate::play::choices::kart_color;
 use crate::play::duel::{Duel, Verdict};
+use crate::play::goals::{self, Goals};
 use crate::play::keys::Keys;
 use crate::play::launch::Launch;
 use crate::play::pilots;
@@ -240,6 +241,8 @@ pub struct DriveScreen {
     rival_ghost: Ghost,
     /// The laps of the AI on this track, if it can drive it.
     rival: Option<RivalLaps>,
+    /// What there is to do on this circuit besides a fast lap.
+    goals: Option<Goals>,
     /// An AI that learns while the player races against it.
     duel: Option<Duel>,
     /// The beginners of the duel, on its first lap.
@@ -367,6 +370,7 @@ impl DriveScreen {
             ghost: Ghost::default(),
             rival_ghost: Ghost::default(),
             rival: None,
+            goals: None,
             duel: None,
             beginners: Vec::new(),
             wrecks: 0,
@@ -521,6 +525,7 @@ impl DriveScreen {
         self.racer = Racer::new(self.track.clone(), Start::default());
         self.autopilot = Autopilot::new(&self.track, &self.racer.params);
         self.trial = self.new_trial();
+        self.goals = self.new_goals();
         self.rival = None;
         self.find_rival();
         self.game = None;
@@ -543,6 +548,11 @@ impl DriveScreen {
     fn new_trial(&self) -> Option<TimeTrial> {
         self.time_trial
             .then(|| TimeTrial::new(self.track.clone(), self.store.clone()))
+    }
+
+    fn new_goals(&self) -> Option<Goals> {
+        let paths = self.paths.as_ref().filter(|_| self.time_trial)?;
+        Some(Goals::new(paths, &self.track))
     }
 
     /// Against the clock, let the AI drive its laps here (some hundredths of a second).
@@ -619,6 +629,9 @@ impl DriveScreen {
         if let Some(trial) = &mut self.trial {
             trial.begin(&self.racer, !self.autopilot_on);
         }
+        if let Some(goals) = &mut self.goals {
+            goals.begin();
+        }
         self.recorder.begin(&self.racer);
         self.last = None;
         self.best = None;
@@ -653,6 +666,7 @@ impl DriveScreen {
     fn set_time_trial(&mut self, on: bool) {
         self.time_trial = on;
         self.trial = self.new_trial();
+        self.goals = self.new_goals();
         self.ghost = Ghost::default();
         self.rival_ghost = Ghost::default();
         self.session = None;
@@ -690,11 +704,15 @@ impl DriveScreen {
         let medal = self.medal_of(event.record.then_some(event.lap_time));
         let won = medal.filter(|_| medal > self.medal_of(event.previous));
         self.medal = won.map(|medal| (medal, self.steps));
+        let clean = self
+            .goals
+            .as_mut()
+            .is_some_and(|goals| goals.on_lap(event.valid));
         let lap = fmt_clock(Some(event.lap_time));
         let gap = event.previous.map_or(String::new(), |previous| {
             format!(" ({})", format_delta(event.lap_time - previous))
         });
-        let text = if event.record {
+        let mut text = if event.record {
             let mut text = match event.previous {
                 None => format!("Primer récord {lap}"),
                 Some(_) => format!("Nuevo récord {lap}{gap}"),
@@ -708,12 +726,19 @@ impl DriveScreen {
         } else {
             format!("Vuelta {lap}{gap}")
         };
+        if clean {
+            text.push_str(", sin hierba");
+        }
         self.notify(text);
-        let mut cue = if event.record { Cue::Record } else { Cue::Lap };
+        let mut cue = if event.record || clean {
+            Cue::Record
+        } else {
+            Cue::Lap
+        };
         if let Some(session) = &mut self.session {
             session.on_lap(event.lap_time, event.record, event.valid);
             cue = match session.banner {
-                _ if won.is_some() => Cue::Record,
+                _ if won.is_some() || clean => Cue::Record,
                 Some((Banner::Finish, _)) if session.state() == State::Finished => Cue::Finish,
                 Some((Banner::LastLap, _)) => Cue::LastLap,
                 _ => cue,
@@ -747,6 +772,42 @@ impl DriveScreen {
         }
         self.notify(text);
         sound.play(cue);
+    }
+
+    /// Follow what a step driven by hand does for the goals of the circuit.
+    fn follow_goals(&mut self, before: &DriftState, sound: &mut Sound) {
+        let Some(goals) = &mut self.goals else {
+            return;
+        };
+        let open = !goals.done.turbos;
+        let Some(count) = goals.follow(&self.racer, before, &self.drift) else {
+            return;
+        };
+        // Said while there is something to do, and where it can be done.
+        if open && goals.done.turbos {
+            sound.play(Cue::Record);
+            self.notify("Objetivo: tres turbos en una vuelta");
+        } else if open && self.offers_turbos() {
+            self.notify(format!("Turbos amarillos: {count} de {}", goals::TURBOS));
+        }
+    }
+
+    /// The AI does the turbos of the goal on this circuit, so the player can too.
+    fn offers_turbos(&self) -> bool {
+        self.rival
+            .as_ref()
+            .is_some_and(|laps| laps.turbos >= goals::TURBOS)
+    }
+
+    /// The goals of the circuit, with the gold that comes with the record.
+    pub fn goals(&self) -> Vec<goals::Goal> {
+        let Some(goals) = &self.goals else {
+            return Vec::new();
+        };
+        let record = self.trial.as_ref().and_then(|trial| trial.record.as_ref());
+        let medal = self.medal_of(record.map(|record| record.lap_time));
+        let gold = self.rival.as_ref().map(|_| medal == Some(Medal::Gold));
+        goals.done.list(gold, self.offers_turbos())
     }
 
     /// Something happens in an attempt at a stretch.
@@ -995,6 +1056,7 @@ impl DriveScreen {
             if let Some(cue) = sound::sweep_cue(&before, &self.drift) {
                 sound.play(cue);
             }
+            self.follow_goals(&before, sound);
             self.wrong_way.follow(&self.racer);
             self.tips
                 .follow(&self.racer, throttle, &before, &self.drift);
@@ -1119,10 +1181,12 @@ impl DriveScreen {
             .iter()
             .map(|(text, ink)| (text.as_str(), *ink))
             .collect();
+        let goals = self.goals();
         let what = Results {
             title: "Resultados",
             place: None,
             lines: &lines,
+            goals: &goals,
         };
         let age = session.results_age();
         let next = self.ending.take();
@@ -1173,10 +1237,13 @@ impl DriveScreen {
                     (format!("{name}  {time}"), ui::TEXT)
                 }),
             );
-            rows.push(match self.medal_of(record) {
-                Some(medal) => (format!("Medalla: {}", medal.name()), medal_ink(medal)),
-                None => ("Sin medalla".to_owned(), ui::STONE_LIGHT),
-            });
+            match self.medal_of(record) {
+                Some(Medal::Gold) => {} // it is among the goals
+                Some(medal) => {
+                    rows.push((format!("Medalla: {}", medal.name()), medal_ink(medal)));
+                }
+                None => rows.push(("Sin medalla".to_owned(), ui::STONE_LIGHT)),
+            }
             if let Some(worst) = self.losses().first() {
                 let lost = ui::fmt_decimal(worst.lost, 2);
                 let text = format!("La IA te saca {lost} s en tu peor tramo");

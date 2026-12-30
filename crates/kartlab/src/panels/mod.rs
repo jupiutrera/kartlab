@@ -3,6 +3,7 @@
 pub mod brain;
 pub mod chart;
 pub mod choices;
+pub mod goals;
 pub mod map;
 pub mod overlays;
 pub mod racehud;

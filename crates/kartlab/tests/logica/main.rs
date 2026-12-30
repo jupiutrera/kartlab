@@ -3,6 +3,7 @@
 
 mod drivers;
 mod duel;
+mod goals;
 mod launch;
 mod parity;
 mod practice;

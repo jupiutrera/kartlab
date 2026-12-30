@@ -112,9 +112,11 @@ Si la IA sabe el circuito, su fantasma corre a tu lado, vuelta contra vuelta: en
 
 **Entrena tu peor tramo.** En ese mapa, Intro te lleva al sitio donde más tiempo pierdes, y 2 y 3 a los dos siguientes. Lo repites sin parar: sales lanzado unos 3 s antes, contra tu propia vuelta y contra la IA, y ves el tiempo de cada intento. Dos líneas amarillas marcan dónde empieza y dónde acaba. R repite el intento y Esc sale. El récord no se toca.
 
-![Elegir circuito: tu récord, la medalla y el tiempo de la IA](docs/img/circuitos.png)
+![Elegir circuito: tu récord, los objetivos y el tiempo de la IA](docs/img/circuitos.png)
 
-Al elegir circuito se ve lo que ya tienes en cada uno: tu récord, la medalla y si la IA lo sabe, con su mejor vuelta.
+Al elegir circuito se ve lo que ya tienes en cada uno: tu récord, la medalla, los objetivos y si la IA lo sabe, con su mejor vuelta.
+
+**Tres objetivos por circuito.** Consigue el oro, da una vuelta sin pisar la hierba y saca tres turbos amarillos o magenta en la misma vuelta. Los de la salida no cuentan. Se ven al acabar y en la tarjeta del circuito, y se guardan aparte del récord, en `records/objetivos/`.
 
 ### Derrape y turbo
 

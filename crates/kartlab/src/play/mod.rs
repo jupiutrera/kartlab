@@ -5,6 +5,7 @@ pub mod aitimes;
 pub mod choices;
 pub mod drivers;
 pub mod duel;
+pub mod goals;
 pub mod keys;
 pub mod launch;
 pub mod pilots;

@@ -13,6 +13,7 @@ use kart_core::track::Track;
 use kart_train::run::RunPaths;
 
 use super::drivers::{Event, PolicyDriver, Version};
+use super::goals;
 use super::pilots;
 use super::runs::env_config;
 use super::versions::{best_generalist_run, built_in, load_best_version};
@@ -93,6 +94,8 @@ impl LapRecorder {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RivalLaps {
     laps: [Record; RIVAL_LAPS as usize],
+    /// The big turbos it does in one lap, at the most.
+    pub turbos: u32,
 }
 
 impl RivalLaps {
@@ -106,6 +109,7 @@ impl RivalLaps {
         let best = driven.pop()?;
         Some(Self {
             laps: [standing, driven.pop()?, best],
+            turbos: 0,
         })
     }
 
@@ -134,8 +138,13 @@ pub fn best_laps(version: &Version, track: &Arc<Track>, config: &EnvConfig) -> O
     let mut recorder = LapRecorder::default();
     recorder.begin(driver.racer());
     let mut laps: Vec<Record> = Vec::new();
+    let mut turbos = vec![0];
     while laps.len() < DRIVEN_LAPS {
+        let before = driver.drift().copied();
         let event = driver.step();
+        if let (Some(before), Some(after)) = (&before, driver.drift()) {
+            turbos[laps.len()] += u32::from(goals::is_big_turbo(before, after));
+        }
         let racer = driver.racer();
         let off = racer.position.lateral.abs() > limit;
         let expected = (laps.len() + 1).max(RIVAL_LAPS as usize) as f64;
@@ -143,9 +152,14 @@ pub fn best_laps(version: &Version, track: &Arc<Track>, config: &EnvConfig) -> O
         if off || event == Some(Event::Restart) || racer.time > patience {
             break;
         }
-        laps.extend(recorder.update(racer));
+        if let Some(lap) = recorder.update(racer) {
+            laps.push(lap);
+            turbos.push(0);
+        }
     }
-    RivalLaps::choose(laps)
+    let laps = RivalLaps::choose(laps)?;
+    let turbos = turbos.into_iter().max().unwrap_or(0);
+    Some(RivalLaps { turbos, ..laps })
 }
 
 /// The run whose best version is the fastest on `track`, with its laps. `None` if none of them
@@ -183,7 +197,14 @@ pub fn find(
 ) -> Option<(RunPaths, RivalLaps)> {
     let usual = chosen.cloned().or_else(|| usual(paths));
     let learned = pilots::specialist(paths, track);
-    let (run, laps) = rival_among(usual.iter().chain(&learned), track)?;
+    let (run, mut laps) = rival_among(usual.iter().chain(&learned), track)?;
+    if laps.turbos < goals::TURBOS
+        && let Some(built_in) = built_in(paths).filter(|built_in| built_in.root != run.root)
+        && let Some((_, others)) = rival_among([&built_in], track)
+    {
+        // One that does not drift says nothing of whether it can be done here.
+        laps.turbos = others.turbos;
+    }
     Some((run.clone(), laps))
 }
 

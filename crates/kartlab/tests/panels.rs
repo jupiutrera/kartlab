@@ -347,6 +347,7 @@ fn results_match_the_reference() {
                 title,
                 place,
                 lines,
+                goals: &[],
             };
             racehud::results(&mut canvas, &mut hud, &what, &mut next(), age);
             canvas
@@ -939,6 +940,7 @@ fn the_results_card_covers_no_panel_of_a_view_from_above() {
             title: "Resultados",
             place: None,
             lines: &TRIAL_ROWS,
+            goals: &[],
         };
         let card = racehud::results(&mut canvas, &mut hud, &what, &mut next(), 1.0);
         let card = card.expect("the card shows");

@@ -15,6 +15,8 @@ use kart_render::ui::{self, Text, rgb};
 use kart_render::{CANVAS_H, CANVAS_W};
 
 use super::choices::Choices;
+use super::goals;
+use crate::play::goals::Goal;
 use crate::play::tips::Tips;
 
 /// The speed plate of the HUD starts here: the place sits above it.
@@ -182,6 +184,8 @@ pub struct Results<'a> {
     /// The rows of the table, cells apart by two spaces; a row with one cell is a sentence that
     /// spans the columns.
     pub lines: &'a [(&'a str, Ink)],
+    /// The goals of the circuit, in a row of their own under the table.
+    pub goals: &'a [Goal],
 }
 
 /// The cells of a row: apart by two spaces or more.
@@ -252,14 +256,21 @@ pub fn results(
     let badge_size = badge.as_ref().map(|&(_, _, size)| size);
     let (buttons_w, buttons_h) = next.row_size();
     let head_w = measure_at(what.title, 2, false) + badge_size.map_or(0, |(w, _)| w + 8);
-    let w = table_w.max(sentence_w).max(head_w).max(buttons_w) + 24;
+    let goals_w = goals::width(what.goals);
+    let w = table_w
+        .max(sentence_w)
+        .max(head_w)
+        .max(buttons_w)
+        .max(goals_w)
+        + 24;
     let top_h = badge_size.map_or(0, |(_, h)| h).max(14);
     // A sentence after the table gets a little air.
     let airy: Vec<bool> = (0..rows.len())
         .map(|k| k > 0 && rows[k].0.len() == 1 && rows[k - 1].0.len() > 1)
         .collect();
     let air = 3 * airy.iter().filter(|&&gap| gap).count() as i32;
-    let h = 8 + top_h + 8 + 9 * rows.len() as i32 + air + 6 + buttons_h + 7;
+    let goals_h = if what.goals.is_empty() { 0 } else { 12 };
+    let h = 8 + top_h + 8 + 9 * rows.len() as i32 + air + goals_h + 6 + buttons_h + 7;
     let card = results_spot(w, h, hud.reserved());
     let x = card.x;
     let y = card.y + ((1.0 - alpha) * 12.0).round_ties_even() as i32;
@@ -292,6 +303,10 @@ pub fn results(
             }
         }
         row_y += 9;
+    }
+    if goals_h > 0 {
+        goals::row(canvas, what.goals, x + 12, row_y + 3);
+        row_y += goals_h;
     }
     next.draw_row(canvas, x + 12, row_y + 6);
     Some(card)

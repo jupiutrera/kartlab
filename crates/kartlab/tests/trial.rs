@@ -31,13 +31,21 @@ impl Folder {
         Self(path)
     }
 
+    /// The files of the records, without the folder of the goals.
+    fn record_files(&self) -> Vec<PathBuf> {
+        let files = std::fs::read_dir(self.0.join("records"))
+            .into_iter()
+            .flatten();
+        let files = files.map(|file| file.unwrap().path());
+        files.filter(|file| file.is_file()).collect()
+    }
+
     fn records(&self) -> usize {
-        std::fs::read_dir(self.0.join("records")).map_or(0, |files| files.count())
+        self.record_files().len()
     }
 
     fn record(&self) -> Vec<u8> {
-        let mut files = std::fs::read_dir(self.0.join("records")).unwrap();
-        std::fs::read(files.next().unwrap().unwrap().path()).unwrap()
+        std::fs::read(&self.record_files()[0]).unwrap()
     }
 
     /// A run whose AI follows the road; `cruise` is how fast (2.4 laps harbor in 66.67 s).
@@ -151,6 +159,13 @@ impl Trial {
     }
 }
 
+/// It drives faster than the autopilot, and drifts.
+fn ai_of_the_game() -> RunPaths {
+    RunPaths {
+        root: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/ia/de-serie"),
+    }
+}
+
 fn finished(screen: &DriveScreen) -> bool {
     let session = screen.session().unwrap();
     session.state() == State::Finished && session.results_age() > 1.0
@@ -192,6 +207,14 @@ fn the_ai_sets_the_medals_and_its_ghost_races_beside_the_record() {
     trial.drive_until(|screen| screen.racer().laps() == 1);
     trial.stage.frames(30);
     trial.keep("trial_medal");
+    // The pilot of these tests keeps to the road, and this AI never drifts.
+    assert_eq!(
+        trial.message(),
+        "Primer récord 0:45,85, sin hierba",
+        "a goal is said once"
+    );
+    let goals = [("Oro", true), ("Sin hierba", true)];
+    assert_eq!(trial.screen.borrow().goals(), goals);
     let record = trial
         .screen
         .borrow()
@@ -246,13 +269,11 @@ fn the_ai_sets_the_medals_and_its_ghost_races_beside_the_record() {
 #[test]
 fn the_worst_stretch_can_be_gone_over_and_the_record_stays() {
     let folder = Folder::new("practice");
-    // The AI of the game drives faster than the autopilot.
-    let run = RunPaths {
-        root: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/ia/de-serie"),
-    };
-    let mut trial = Trial::new(&folder, Some(run), false);
+    let mut trial = Trial::new(&folder, Some(ai_of_the_game()), false);
     trial.drive_until(finished);
     trial.keep("trial_worst_results");
+    let goals = [("Oro", false), ("Sin hierba", true), ("3 turbos", false)];
+    assert_eq!(trial.screen.borrow().goals(), goals);
     let record = folder.record();
     trial.stage.press(Key::Char('m'));
     trial.stage.frames(1);
@@ -281,6 +302,54 @@ fn the_worst_stretch_can_be_gone_over_and_the_record_stays() {
     assert_eq!(folder.record(), record);
     trial.stage.press(Key::Escape);
     assert_eq!(trial.stage.depth(), 1);
+}
+
+/// Three long drifts in one lap are a goal, said as they come. It is kept without a record.
+#[test]
+fn three_big_turbos_in_a_lap_are_a_goal() {
+    let folder = Folder::new("turbos");
+    let mut trial = Trial::new(&folder, Some(ai_of_the_game()), false);
+    let mut said = Vec::new();
+    for frame in 0..60 * 60 {
+        // Let go of the button for a moment every two seconds.
+        let hold = frame % 120 >= 20;
+        if hold != trial.stage.ctx.input.is_down(Key::Shift) {
+            trial.stage.event(&if hold {
+                Event::KeyDown(Key::Shift)
+            } else {
+                Event::KeyUp(Key::Shift)
+            });
+        }
+        trial.drive();
+        let message = trial.message();
+        if said.last() != Some(&message) {
+            said.push(message);
+        }
+        if trial.screen.borrow().goals()[2].1 {
+            break;
+        }
+    }
+    trial.stage.frames(20);
+    trial.keep("trial_turbos");
+    let turbos: Vec<&String> = said.iter().filter(|said| said.contains("urbos")).collect();
+    let end = turbos.len() - 3;
+    assert_eq!(
+        turbos[end..],
+        [
+            "Turbos amarillos: 1 de 3",
+            "Turbos amarillos: 2 de 3",
+            "Objetivo: tres turbos en una vuelta"
+        ],
+        "{said:?}"
+    );
+    assert!(trial.stage.ctx.sound.heard.contains(&Cue::Record));
+    // Opened again, it is still done.
+    let again = Trial::new(&folder, Some(ai_of_the_game()), false);
+    assert!(again.screen.borrow().goals()[2].1);
+    assert_eq!(
+        folder.records(),
+        again.screen.borrow().racer().laps() as usize
+    );
 }
 
 #[test]
