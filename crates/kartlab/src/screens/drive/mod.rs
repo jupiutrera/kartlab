@@ -1,5 +1,8 @@
 //! Driving by hand: free, or against the clock and a ghost, in the 3D view or from above.
 
+mod duel;
+mod practice;
+
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -27,6 +30,7 @@ use kart_render::visual::KartVisual;
 use kart_render::{CANVAS_H, CANVAS_W, font};
 use kart_train::run::RunPaths;
 
+use self::{duel as duel_hud, practice as practice_hud};
 use crate::app::{Activity, Context, Event, Input, Key, MouseButton, Stepper, Wish};
 use crate::panels::choices::{Choice, Choices};
 use crate::panels::overlays::{draw_help, help_plate, toggle_text};
@@ -40,7 +44,7 @@ use crate::play::goals::{self, Goals};
 use crate::play::keys::Keys;
 use crate::play::launch::Launch;
 use crate::play::pilots;
-use crate::play::practice::{self, BestLap, Practice};
+use crate::play::practice::{BestLap, Event as Attempt, Practice};
 use crate::play::rival::{
     self, LapRecorder, Medal, RIVAL_LAPS, RivalLaps, Stretch, compare, losses,
 };
@@ -48,11 +52,9 @@ use crate::play::session::{BANNER_SECONDS, COUNTDOWN_FRAMES, Row, State, TrialSe
 use crate::play::settings::Settings;
 use crate::play::tips::{Learned, Tips};
 use crate::play::wrongway::WrongWay;
-use crate::screens::duel as duel_hud;
 use crate::screens::hands;
 use crate::screens::losses::LossesScreen;
 use crate::screens::menu::MenuScreen;
-use crate::screens::practice as practice_hud;
 use crate::sound::{self, Cue, Music, Sound};
 
 const TITLE: &str = "KART LAB: conducción libre";
@@ -834,18 +836,18 @@ impl DriveScreen {
     }
 
     /// Something happens in an attempt at a stretch.
-    fn on_practice(&mut self, event: practice::Event, sound: &mut Sound) {
+    fn on_practice(&mut self, event: Attempt, sound: &mut Sound) {
         let Some(practice) = &self.practice else {
             return;
         };
         let cue = match event {
-            practice::Event::Enter => Cue::Count,
-            practice::Event::Done { beaten: true, .. } => Cue::Record,
-            practice::Event::Done { best: true, .. } => Cue::Lap,
-            practice::Event::Done { .. } => Cue::Back,
+            Attempt::Enter => Cue::Count,
+            Attempt::Done { beaten: true, .. } => Cue::Record,
+            Attempt::Done { best: true, .. } => Cue::Lap,
+            Attempt::Done { .. } => Cue::Back,
         };
         sound.play(cue);
-        if let practice::Event::Done { time, .. } = event {
+        if let Attempt::Done { time, .. } = event {
             let text = practice_hud::announcement(practice, time);
             self.notify(text);
         }
