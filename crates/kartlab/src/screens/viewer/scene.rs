@@ -38,6 +38,7 @@ pub(crate) struct Shared {
     pub controls: Controls,
     /// What the player is told while racing.
     pub tips: Tips,
+    pub paused: bool,
     /// The game is paused or the help is open.
     pub interrupted: bool,
     /// The menu can open the race again on another circuit or with other options.

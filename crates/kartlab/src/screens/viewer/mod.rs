@@ -318,6 +318,7 @@ impl ViewerScreen {
             versus: options.versus,
             controls: Controls::default(),
             tips: Tips::new(options.tips_done, options.keys),
+            paused: false,
             interrupted: false,
             from_menu: options.from_menu,
             brain: options.brain,
@@ -464,6 +465,7 @@ impl ViewerScreen {
     }
 
     fn enter_mode(&mut self, mode: Mode) {
+        self.paused = false;
         self.shared.game.world.set_variant(self.variant);
         self.show = match mode {
             Mode::Watch => Show::Watch(Watch::new(&self.shared, self.start_version.take())),
@@ -1026,7 +1028,8 @@ impl Activity for ViewerScreen {
         let black = self.advance_fade(dt);
         self.housekeeping(dt, ctx.interactive);
         self.shared.controls = hands::controls(&ctx.input, &self.keys);
-        self.shared.interrupted = self.paused() || self.help_open;
+        self.shared.paused = self.paused();
+        self.shared.interrupted = self.shared.paused || self.help_open;
         self.shared.brain = self.brain;
         if self.show.scene().update(&mut self.shared) {
             self.fade_to(Then::Scene);

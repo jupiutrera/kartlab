@@ -412,6 +412,35 @@ fn pause_and_slow_motion_change_the_simulated_time_only() {
     assert_eq!(viewer.notice().as_deref(), Some("Velocidad normal"));
 }
 
+/// Every version comes in from black, and with the game paused it stayed there.
+#[test]
+fn a_version_chosen_with_the_progression_paused_is_seen() {
+    let run = run("paused-progression");
+    let mut viewer = Viewer::open(options(&run, Some(Mode::Progression)));
+    viewer.frames(150).press(Key::Char('p')).frames(1);
+    let before = viewer.shown();
+    viewer.press(Key::Right).frames(1);
+    assert!(viewer.colours() < 4, "from black");
+    viewer.frames(60);
+    assert_ne!(viewer.shown(), before);
+    assert!(viewer.colours() > 10, "{} colours", viewer.colours());
+    assert!(viewer.get().paused() && viewer.time() == 0.0);
+    // And it goes on from there without coming in again.
+    viewer.press(Key::Char('p')).frames(1);
+    assert!(viewer.colours() > 10 && viewer.time() > 0.0);
+}
+
+#[test]
+fn a_mode_begins_running_even_if_the_one_before_was_paused() {
+    let run = run("paused-mode");
+    let mut viewer = Viewer::open(options(&run, Some(Mode::Race)));
+    viewer.frames(30).press(Key::Char('p')).frames(10);
+    viewer.press(Key::Char('m')).frames(120);
+    assert_eq!(viewer.mode(), Some(Mode::Progression));
+    assert!(!viewer.get().paused() && viewer.time() > 0.0);
+    assert!(viewer.colours() > 10);
+}
+
 #[test]
 fn the_view_keys_change_the_camera_the_light_the_rays_and_the_rest() {
     let run = run("view");
