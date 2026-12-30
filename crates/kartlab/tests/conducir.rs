@@ -950,6 +950,32 @@ fn three_laps_end_with_results_and_enter_repeats() {
     assert!(screen.trial().unwrap().record.is_some());
 }
 
+/// K takes the results away, and their buttons with them.
+#[test]
+fn driving_freely_after_the_results_leaves_no_buttons_behind() {
+    let folder = Folder::new();
+    let mut s = harbor_drive(&folder, |_| {});
+    s.tap(Key::Char('k'));
+    s.drive_by_keys(|screen| {
+        screen
+            .session()
+            .is_some_and(|session| session.state() == State::Finished)
+    });
+    s.frames(60 * 4);
+    assert!(s.get().ending().is_some());
+    s.tap(Key::Char('k'));
+    assert!(s.get().session().is_none() && s.get().ending().is_none());
+    s.hold(&[Key::Up]);
+    s.frames(60);
+    s.hold(&[]);
+    let time = s.get().racer().time;
+    // It would be "Salir", and then "Repetir".
+    s.tap(Key::Up);
+    s.tap(Key::Enter);
+    s.frames(1);
+    assert!(!s.stage.is_over() && s.get().racer().time > time);
+}
+
 #[test]
 fn a_record_that_cannot_be_saved_is_said() {
     let folder = Folder::new();

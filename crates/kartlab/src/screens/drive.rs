@@ -669,7 +669,7 @@ impl DriveScreen {
         self.goals = self.new_goals();
         self.ghost = Ghost::default();
         self.rival_ghost = Ghost::default();
-        self.session = None;
+        (self.session, self.ending) = (None, None);
         self.help = None; // other keys
         if on {
             self.find_rival();
