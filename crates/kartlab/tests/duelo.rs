@@ -397,15 +397,17 @@ fn with_a_window_the_race_goes_on_while_it_learns() {
     };
     // What the panel says of it goes up while the kart moves.
     let mut seen = Vec::new();
-    let start = std::time::Instant::now();
+    let mut last_seen = std::time::Instant::now();
     while learned(&race).1 {
         race.stage.frames(1);
         let (steps, learning) = learned(&race);
         if learning && steps > 0 && seen.last() != Some(&steps) {
             seen.push(steps);
+            last_seen = std::time::Instant::now();
             race.keep("duel_learning");
         }
-        assert!(start.elapsed().as_secs() < 100, "it never ends: {seen:?}");
+        // However slow the computer is, it goes on.
+        assert!(last_seen.elapsed().as_secs() < 100, "stuck: {seen:?}");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert!(seen.len() >= 3 && seen.is_sorted(), "{seen:?}");

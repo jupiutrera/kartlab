@@ -28,6 +28,7 @@ use crate::panels::chart::{MetricsReader, RewardChart};
 use crate::panels::overlays::{self, CARD_SECONDS, Standing, ease_in_out, version_name};
 use crate::play::choices;
 use crate::play::drivers::{Event, PolicyDriver, Version, format_steps};
+use crate::play::ghosts::GhostRace;
 use crate::play::runs::checkpoints;
 use crate::play::versions::{PROGRESSION_TARGETS, load_best_version, pick_checkpoints};
 
@@ -40,10 +41,6 @@ const FADE_OUT: f64 = 0.5;
 const COUNTDOWN_SECONDS: f64 = 3.0;
 /// Race: how long the karts keep going after the winner's last lap (s).
 const FINISH_SECONDS: f64 = 4.0;
-/// Start grid: metres behind the line, per row, and off the centre.
-const GRID_FIRST: f64 = 4.0;
-const GRID_ROW: f64 = 7.0;
-const GRID_SIDE: f64 = 2.4;
 /// Progression: a version that gets stuck this many times has shown enough.
 const MAX_RESTARTS: i32 = 2;
 /// The last (best) version gets this many times the time limit, to finish a lap.
@@ -269,16 +266,13 @@ impl Production {
         let laps = self.request.laps.unwrap_or(2);
         let max_seconds = self.request.seconds.unwrap_or(240.0);
         // Best first: it takes the first colour.
-        let mut racers = Vec::new();
+        let mut drivers = Vec::new();
         for (rank, version) in self.versions.iter().rev().enumerate() {
             let mut driver = self.driver(version)?;
             driver.ramp = rank;
-            racers.push((driver, 0_u32));
+            drivers.push(driver);
         }
-        for (slot, (driver, _)) in racers.iter_mut().rev().enumerate() {
-            let side = if slot % 2 == 0 { -1.0 } else { 1.0 };
-            driver.place(-GRID_FIRST - GRID_ROW * (slot / 2) as f64, side * GRID_SIDE);
-        }
+        let mut race = GhostRace::new(drivers, laps);
         let name = self.track.name.as_str();
         let laps_text = ui::plural(laps.into(), "vuelta", "vueltas");
         let start = frames_of(COUNTDOWN_SECONDS);
@@ -290,46 +284,39 @@ impl Production {
         while end.is_none_or(|end| frame < end) {
             let racing = frame >= start;
             if racing {
-                for (driver, done) in &mut racers {
-                    if driver.step() == Some(Event::Lap) {
-                        *done += 1;
-                    }
-                }
-                if end.is_none() && (racers[0].1 >= laps || frame + 1 >= max_frames) {
+                race.step();
+                if end.is_none() && (race.is_won() || frame + 1 >= max_frames) {
                     end = Some(frame + frames_of(FINISH_SECONDS));
                 }
             }
-            let visuals: Vec<KartVisual> = racers
+            let visuals: Vec<KartVisual> = race
+                .drivers
                 .iter()
                 .enumerate()
-                .map(|(rank, (driver, _))| KartVisual {
+                .map(|(rank, driver)| KartVisual {
                     // No labels under the countdown digit.
                     label: racing.then(|| short_label(driver.version.steps)),
                     ghost: rank != 0,
                     ..driver.visual()
                 })
                 .collect();
-            let (best, done) = &racers[0];
+            let best = race.entrant(0);
             let info = HudInfo {
-                laps: i64::from((*done).min(laps - 1)),
-                lap_time: best.racer().lap_time(),
-                best_lap: best.best_lap,
-                speed: best.racer().speed(),
+                laps: i64::from(race.lap(0) - 1),
+                lap_time: best.lap_time_at(race.time()),
+                best_lap: best.best_lap(),
+                speed: race.drivers[0].racer().speed(),
                 label: "Carrera de versiones".to_owned(),
                 extra: vec![name.to_owned(), laps_text.clone()],
                 ..HudInfo::default()
             };
             stage.world(&visuals, info);
 
-            let mut order: Vec<_> = racers.iter().collect();
-            order.sort_by(|(a, _), (b, _)| {
-                let distance = |driver: &PolicyDriver| driver.racer().progress.distance;
-                distance(b).total_cmp(&distance(a))
-            });
-            let texts: Vec<(usize, String, String)> = order
-                .iter()
-                .map(|(driver, done)| {
-                    let lap = format!("{}/{laps}", (done + 1).min(laps));
+            let texts: Vec<(usize, String, String)> = race
+                .order()
+                .into_iter()
+                .map(|i| {
+                    let (driver, lap) = (&race.drivers[i], format!("{}/{laps}", race.lap(i)));
                     (driver.ramp, version_name(driver.version.steps), lap)
                 })
                 .collect();

@@ -4,10 +4,11 @@
 //! config.yaml          training configuration
 //! meta.yaml            commit, machine and start time
 //! metrics.csv          one row per update (read by the live viewer and the videos)
-//! eval.csv             one row per evaluation on the reserved tracks
+//! eval.csv             one row per evaluation while it learns
 //! first_lap.yaml       when the first lap was completed
-//! summary.yaml         written at the end: steps, duration, first lap, best evaluation
 //! best_model.json      best evaluated policy
+//! eval_best_model.yaml its exam, if it learns to drive any track (`exam.rs`)
+//! summary.yaml         written at the end: steps, duration, first lap, best evaluation
 //! checkpoints/         model_<steps>.json, and latest.json with the newest one
 //! ```
 

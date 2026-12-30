@@ -17,7 +17,9 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use kart_core::io::write_atomic;
+use kart_core::tracksets::EVAL_TRACKS;
 use kart_train::config::TrainConfig;
+use kart_train::exam;
 use kart_train::run::RunPaths;
 use serde::{Deserialize, Serialize};
 
@@ -290,6 +292,15 @@ fn kill(pid: u32) {
     let _ = command.status();
 }
 
+/// How a training ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// To its end, or stopped by the player.
+    Finished,
+    /// It failed or was ended from outside, with this exit code if there is one to know.
+    Broken(Option<i32>),
+}
+
 /// One training process, launched by this session or adopted from an earlier one.
 pub struct TrainingJob {
     job: JobFile,
@@ -444,13 +455,23 @@ impl TrainingJob {
         }
     }
 
-    /// The exit code once it has ended (0 if unknown, as for an adopted trainer).
-    pub fn exit_code(&mut self) -> Option<i32> {
+    /// How it ended, once it has. An adopted trainer leaves no exit code to this session, but
+    /// the last thing they all do is to write their summary.
+    pub fn outcome(&mut self) -> Option<Outcome> {
         if self.running() {
             return None;
         }
         let status = self.child.as_mut().and_then(|child| child.try_wait().ok()?);
-        Some(status.map_or(0, |status| status.code().unwrap_or(-1)))
+        let finished = match status {
+            Some(status) => status.success(),
+            None => self.run().is_some_and(|run| run.summary().exists()),
+        };
+        let code = status.and_then(|status| status.code());
+        Some(if finished {
+            Outcome::Finished
+        } else {
+            Outcome::Broken(code)
+        })
     }
 
     pub fn stopping(&mut self) -> bool {
@@ -479,7 +500,9 @@ impl TrainingJob {
             (made >= self.started() - Duration::from_secs(2)).then_some(run.root)
         })?;
         self.job.run = Some(found.clone());
-        self.save(); // a later session needs to know the run too
+        if !self.forgotten {
+            self.save(); // a later session needs to know the run too
+        }
         Some(RunPaths { root: found })
     }
 
@@ -509,9 +532,16 @@ impl TrainingJob {
         if self.stopping() {
             return format!("Parando: {name}…");
         }
-        match self.exit_code() {
-            Some(0) => format!("Entrenamiento terminado: {name}"),
-            Some(code) => format!("{name}: error ({code})"),
+        match self.outcome() {
+            Some(Outcome::Finished) => match self.run().and_then(|run| exam::grade(&run)) {
+                // The player expects to race against it: say why not yet.
+                Some(completed) if completed < exam::PASS => {
+                    format!("{name}: acaba {completed} de {EVAL_TRACKS}, aún no corre")
+                }
+                _ => format!("Entrenamiento terminado: {name}"),
+            },
+            Some(Outcome::Broken(Some(code))) => format!("{name}: error ({code})"),
+            Some(Outcome::Broken(None)) => format!("{name}: se cortó antes de acabar"),
             None => format!(
                 "Entrenando: {name}, {:.0} %, {}",
                 (100.0 * self.progress()).floor(),

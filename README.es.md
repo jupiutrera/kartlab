@@ -18,7 +18,7 @@ cargo run --release
 
 La primera vez tarda uno o dos minutos en compilar. En Windows también vale con abrir `Jugar.bat`.
 
-Todo funciona desde el principio: el juego trae una IA ya entrenada, la «IA de serie». Si entrenas la tuya, corre la tuya. Tarda unos tres minutos: en el menú, «La IA» → «Entrenar a la IA» → «Aprender todos los circuitos». En Opciones → «IA» eliges cuál usar.
+Todo funciona desde el principio: el juego trae una IA ya entrenada, la «IA de serie». Para entrenar la tuya, en el menú, «La IA» → «Entrenar a la IA» → «Aprender todos los circuitos»; tarda unos tres minutos. Al acabar hace un examen: tres vueltas en 20 circuitos que no ha visto nunca. Si completa al menos 18 sin salirse, corre la tuya; si no, sigue corriendo la de serie. En Opciones → «IA» eliges cuál usar, apruebe o no.
 
 La primera vez que conduces, el juego te dice qué pulsar para acelerar, derrapar y ganar el turbo. Cada consejo deja de salir cuando lo haces.
 
@@ -110,7 +110,7 @@ Si la IA sabe el circuito, su fantasma corre a tu lado, vuelta contra vuelta: en
 
 ![Entrenando el peor tramo, con tu vuelta y la IA por delante](docs/img/peor-tramo.png)
 
-**Entrena tu peor tramo.** En ese mapa, Intro te lleva al sitio donde más tiempo pierdes, y 2 y 3 a los dos siguientes. Lo repites sin parar: sales lanzado unos 3 s antes, contra tu propia vuelta y contra la IA, y ves el tiempo de cada intento. Dos líneas amarillas marcan dónde empieza y dónde acaba. R repite el intento y Esc sale. El récord no se toca.
+**Entrena tu peor tramo.** En ese mapa, Intro te lleva al sitio donde más tiempo pierdes, y 2 y 3 a los dos siguientes. Lo repites sin parar: sales lanzado unos 3 s antes, contra tu propia vuelta y contra la IA, y ves el tiempo de cada intento. Dos líneas amarillas marcan dónde empieza y dónde acaba. R repite el intento y Esc lo pausa; desde ahí, «Salir» vuelve al mapa. El récord no se toca.
 
 ![Elegir circuito: tu récord, los objetivos y el tiempo de la IA](docs/img/circuitos.png)
 

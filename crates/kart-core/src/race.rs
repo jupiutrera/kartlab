@@ -113,7 +113,7 @@ impl Racer {
     }
 
     /// Move the kart by `(dx, dy)` metres outside of the physics step (a nudge from another
-    /// kart). Progress is untouched: the next step credits the distance it moved.
+    /// kart). Progress is untouched: the next step counts it as part of what the kart moved.
     pub fn displace(&mut self, dx: f64, dy: f64) {
         self.kart.x += dx;
         self.kart.y += dy;
@@ -194,7 +194,9 @@ impl Racer {
         self.update_surface();
         let laps = self.progress.laps;
         let length = self.track.length;
-        let jump = modulo(self.position.s - previous.s + length / 2.0, length) - length / 2.0;
+        // Not from `previous`: a nudge may have moved the kart since the last step.
+        let counted = self.progress.s();
+        let jump = modulo(self.position.s - counted + length / 2.0, length) - length / 2.0;
         let crossings = !self.track.crossings.is_empty();
         let delta = if jump.abs() <= MAX_STEP_DISTANCE {
             self.progress.update(self.position.s)
@@ -202,7 +204,7 @@ impl Racer {
             // A branch switch at a crossing: s jumps although the kart barely moved. It never
             // credits distance; it is charged as the way back along the centerline, so any
             // closed loop (one lobe over and over) nets zero, however it is driven.
-            let back = modulo(self.position.s - previous.s, length);
+            let back = modulo(self.position.s - counted, length);
             let delta = if back > 0.0 { back - length } else { 0.0 };
             self.progress.charge(self.position.s, delta);
             delta

@@ -821,6 +821,51 @@ fn the_attempts_at_a_stretch_go_on_until_the_player_leaves() {
     assert_eq!(folder.files(), 0, "no record");
 }
 
+/// What is chosen in the options of a stretch is for the next one too.
+#[test]
+fn the_options_changed_in_a_stretch_go_on_to_the_next_one() {
+    let folder = Folder::new();
+    let paths = Paths::new(folder.path());
+    let (mine, ai) = flying_lap(0.9);
+    let track = track("harbor");
+    let map = LossesScreen::new(&track, &mine.lap, &ai);
+    // The camera is not the one of the settings: it was chosen in the time trial.
+    let options = DriveOptions {
+        camera: CameraKind::Top,
+        ..DriveOptions::new(track)
+    };
+    let map = map.with_practice(&paths, options, mine, ai);
+    let mut stage = Stage::new(Box::new(map), false);
+    let stretch = |stage: &mut Stage| {
+        stage.press(Key::Enter);
+        stage.frames(2);
+        assert_eq!(stage.depth(), 2);
+        stage.canvas.clone()
+    };
+    let day = stretch(&mut stage);
+    // Pause, options, light: sunset.
+    stage.press(Key::Escape);
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        stage.press(key);
+    }
+    stage.frames(1);
+    assert_eq!(stage.depth(), 3);
+    for key in [Key::Down, Key::Down, Key::Down, Key::Right] {
+        stage.press(key);
+    }
+    assert_eq!(Settings::load(&paths.settings()).light, Variant::Sunset);
+    // Back in the pause, and from there out of the stretch.
+    for key in [Key::Escape, Key::Down, Key::Enter] {
+        stage.press(key);
+    }
+    stage.frames(1);
+    assert_eq!(stage.depth(), 1);
+    let sunset = stretch(&mut stage);
+    let alike = day.pixels.iter().zip(&sunset.pixels);
+    let alike = alike.filter(|(day, sunset)| day == sunset).count();
+    assert!(alike < day.pixels.len() / 2, "{alike} pixels as by day");
+}
+
 /// As fast as the AI, once: it is told apart from a better attempt.
 #[test]
 fn matching_the_ai_in_a_stretch_is_heard() {
@@ -948,6 +993,32 @@ fn three_laps_end_with_results_and_enter_repeats() {
     assert!(session.state() == State::Countdown && session.laps_done() == 0);
     assert_eq!(screen.racer().time, 0.0);
     assert!(screen.trial().unwrap().record.is_some());
+}
+
+/// K takes the results away, and their buttons with them.
+#[test]
+fn driving_freely_after_the_results_leaves_no_buttons_behind() {
+    let folder = Folder::new();
+    let mut s = harbor_drive(&folder, |_| {});
+    s.tap(Key::Char('k'));
+    s.drive_by_keys(|screen| {
+        screen
+            .session()
+            .is_some_and(|session| session.state() == State::Finished)
+    });
+    s.frames(60 * 4);
+    assert!(s.get().ending().is_some());
+    s.tap(Key::Char('k'));
+    assert!(s.get().session().is_none() && s.get().ending().is_none());
+    s.hold(&[Key::Up]);
+    s.frames(60);
+    s.hold(&[]);
+    let time = s.get().racer().time;
+    // It would be "Salir", and then "Repetir".
+    s.tap(Key::Up);
+    s.tap(Key::Enter);
+    s.frames(1);
+    assert!(!s.stage.is_over() && s.get().racer().time > time);
 }
 
 #[test]

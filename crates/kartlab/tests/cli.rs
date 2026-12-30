@@ -83,11 +83,25 @@ fn a_tiny_training_is_evaluated_and_recorded() {
     )
     .unwrap();
     let run_text = run.display().to_string();
-    let said = must(&[
-        "evaluate", "--run", &run_text, "--track", "harbor", "--laps", "1",
-    ]);
-    assert!(said.contains("Éxito:"), "{said}");
-    assert!(run.join("eval_best_model.yaml").is_file());
+    let report = run.join("eval_best_model.yaml");
+    // A look at something else is not the exam that the game goes by.
+    for look in [
+        &["--track", "harbor", "--laps", "1"][..],
+        &["--tracks", "2"],
+        &["--laps", "2"],
+        &["--track-file", "tracks/ejemplo.json"],
+    ] {
+        let said = must(&[&["evaluate", "--run", &run_text], look].concat());
+        assert!(said.contains("Éxito:"), "{said}");
+        assert!(said.contains("no se guarda"), "{look:?}: {said}");
+        assert!(!report.exists(), "{look:?}");
+    }
+    let said = must(&["evaluate", "--run", &run_text]);
+    assert!(said.contains("Resultados en"), "{said}");
+    let whole = fs::read_to_string(&report).unwrap();
+    assert!(whole.contains("laps: 3\nsuccess_rate: 0.0\n"), "{whole}");
+    must(&["evaluate", "--run", &run_text, "--track", "harbor"]);
+    assert_eq!(fs::read_to_string(&report).unwrap(), whole);
 
     let out = folder.file("demo.mp4");
     let (ok, said, errors) = kartlab(&[

@@ -46,7 +46,7 @@ Los datos de referencia de `tests/golden/` se grabaron con Python y se quedan co
 | `test_palette.py` | `render/foundations.rs` (tablas de luz y niebla grabadas), `render src/sprites.rs` | Nada relevante. |
 | `test_pixel_hud.py` | `app/panels.rs`, `render/hud.rs`, `app/visor.rs` (`panels_keep_clear_of_each_other_and_notices_of_them_all`, `the_help_fits_the_canvas`), `app/conducir.rs` (imágenes comparadas) | Nada relevante. |
 | `test_pixel_screens.py` | `app/panels.rs`, `app/visor.rs` (`every_mode_drives_and_draws`), `app/conducir.rs` | Nada relevante. |
-| `test_pixelui.py` | `render/foundations.rs`, `app/glyphs.rs`, `app/window.rs` (ampliación y posición del ratón) | La prohibición de fuentes vectoriales: no hay ninguna. El coste por fotograma se mide con `kartlab render-bench`. |
+| `test_pixelui.py` | `render/foundations.rs`, `app/glyphs.rs`, `app/window.rs` (ampliación y posición del ratón) | La prohibición de fuentes vectoriales: no hay ninguna. El coste por fotograma se mide con `kartlab render-bench`. Un tiempo de 59,999 s se lee «1:00,00», y no «0:60,00» como en Python: es una diferencia buscada. |
 | `test_policyfile.py` | `train/parity.rs` y `app/logica/parity.rs` (la red da lo mismo que en Python), `train/training.rs` (`wrong_configurations_are_refused`, con `normalize_obs`) | Convertir un run de `.zip`: es del conversor de Python y está con él en la etiqueta. |
 | `test_progress.py` | `rules/progress.rs` | Nada. |
 | `test_race.py` | `rules/driving.rs`, `rules/environment.rs`, `rules/progress.rs`, `parity/core.rs` | Nada relevante. |
@@ -122,3 +122,4 @@ Las referencias se comparan píxel a píxel, sin margen, en Windows y en Linux. 
 - Entrenar un tramo (24 de diciembre de 2026): `losses.png`, `drive_practice_start.png`, `drive_practice_done.png` y `drive_practice_above.png` son nuevas. `losses.png` se regrabó después: el número de un tramo con el mismo hueco a los dos lados caía a un lado en Windows y al otro en Linux, y ahora el desempate es fijo.
 - Los objetivos (24 de diciembre de 2026): `menu_track.png`, `menu_known.png` y `menu_loading.png`, por los cuadros de las tarjetas y los nombres en la franja. En `menu_known.png`, además, dos circuitos con objetivos hechos.
 - La IA en el editor (24 de diciembre de 2026): `editor/ai_lap.png` y `editor/ai_stops.png` son nuevas. Las demás del editor no cambian: en ellas no conduce ninguna IA.
+- La flecha del minimapa (30 de diciembre de 2026): `live_3d.png`. Señala el kart que sigue la cámara, la última versión; antes señalaba el fantasma más antiguo.

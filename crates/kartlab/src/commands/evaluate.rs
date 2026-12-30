@@ -1,15 +1,16 @@
-//! `kartlab evaluate`: how many of the reserved tracks a trained policy completes.
+//! `kartlab evaluate`: how many of the reserved tracks a trained policy completes. It is its
+//! exam, unless other tracks or laps are asked for.
 
 use std::path::{Path, PathBuf};
 
 use clap::Args;
 use kart_core::tracksets::EVAL_TRACKS;
 use kart_train::config::TrainConfig;
-use kart_train::evaluate::{TrackResult, eval_tracks, evaluate};
+use kart_train::evaluate::{eval_tracks, evaluate};
+use kart_train::exam;
 use kart_train::policy::SavedPolicy;
-use kart_train::run::{RunPaths, write_yaml};
+use kart_train::run::RunPaths;
 use kartlab::paths::Paths;
-use serde::Serialize;
 
 #[derive(Args)]
 pub struct Options {
@@ -32,25 +33,15 @@ pub struct Options {
     #[arg(long)]
     track_file: Vec<String>,
     /// Vueltas en cada circuito
-    #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u32).range(1..))]
+    #[arg(long, default_value_t = exam::LAPS, value_parser = clap::value_parser!(u32).range(1..))]
     laps: u32,
-}
-
-#[derive(Serialize)]
-struct Report<'a> {
-    model: &'a str,
-    laps: u32,
-    success_rate: f64,
-    progress_mean: f64,
-    lap_time_mean: Option<f64>,
-    drifting_mean: f64,
-    tracks: &'a [TrackResult],
 }
 
 pub fn run(options: &Options) -> Result<(), String> {
     let mut names = [&options.track[..], &options.track_file].concat();
     if names.is_empty() {
-        names = (1..=options.tracks).map(|i| format!("eval:{i}")).collect();
+        names = exam::tracks();
+        names.truncate(options.tracks.into());
     }
     // The policy never sees a track that fails validation: refuse before loading anything.
     let tracks = eval_tracks(&names)?;
@@ -105,21 +96,16 @@ pub fn run(options: &Options) -> Result<(), String> {
             result.drifting_mean() * 100.0
         );
     }
-    if !options.track_file.is_empty() {
-        return Ok(()); // own tracks: the run's official result stays as it is
+    if options.laps != exam::LAPS || names != exam::tracks() {
+        // The game chooses which AI races by the exam, the same one for all.
+        println!(
+            "Esto no se guarda: el examen son {} vueltas en los {EVAL_TRACKS} circuitos de \
+             evaluación",
+            exam::LAPS
+        );
+        return Ok(());
     }
-    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-    let out = run.root.join(format!("eval_{stem}.yaml"));
-    let report = Report {
-        model: &path.file_name().unwrap_or_default().to_string_lossy(),
-        laps: options.laps,
-        success_rate: result.success_rate(),
-        progress_mean: result.progress_mean(),
-        lap_time_mean: result.lap_time_mean(),
-        drifting_mean: result.drifting_mean(),
-        tracks: &result.tracks,
-    };
-    write_yaml(&out, &report)?;
+    let out = exam::keep(&run, &path, &result)?;
     println!("Resultados en {}", out.display());
     Ok(())
 }

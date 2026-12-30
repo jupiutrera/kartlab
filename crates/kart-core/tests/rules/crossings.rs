@@ -83,6 +83,22 @@ fn turning_onto_the_other_branch_is_charged_and_never_credited() {
     assert!(off.min(track.length - off) < 1.0);
 }
 
+/// The same if it is another kart that pushes it there.
+#[test]
+fn a_nudge_onto_the_other_branch_is_charged_too() {
+    let (track, c) = eight();
+    for (from, to) in [(c.s_a, c.s_b), (c.s_b, c.s_a)] {
+        let mut racer = racer_at(&track, from, 0.0);
+        let (x, y, _) = track.pose_at(to + track.half_width + 3.0, 0.0);
+        racer.displace(x - racer.kart.x, y - racer.kart.y);
+        let gained = racer.step(0.0, 0.0);
+        assert!(gained < 0.0 && gained > -track.length, "{gained}");
+        let off = racer.progress.distance - (racer.position.s - from);
+        let off = modulo(off, track.length);
+        assert!(off.min(track.length - off) < 1.0);
+    }
+}
+
 #[test]
 fn circling_at_the_crossing_gains_nothing() {
     let (track, c) = eight();

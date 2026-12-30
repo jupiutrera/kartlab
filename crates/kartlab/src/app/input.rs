@@ -65,6 +65,25 @@ pub enum Event {
     FocusLost,
 }
 
+/// Adds up what a wheel sends into whole notches: a touchpad sends each one in small parts.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Notches(f64);
+
+impl Notches {
+    /// The whole notches that `more` completes. What is left waits for the next part, unless
+    /// that one goes the other way.
+    pub fn add(&mut self, more: f64) -> i32 {
+        if self.0 * more < 0.0 {
+            self.0 = 0.0;
+        }
+        self.0 += more;
+        // Ten tenths are a notch, whatever their last decimals say.
+        let whole = (self.0 + 1e-6_f64.copysign(self.0)).trunc();
+        self.0 -= whole;
+        whole as i32
+    }
+}
+
 /// What is held right now.
 #[derive(Clone, Debug, Default)]
 pub struct Input {

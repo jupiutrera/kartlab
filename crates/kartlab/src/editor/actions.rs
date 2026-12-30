@@ -290,6 +290,7 @@ impl EditorApp {
         if self.model.dirty() && self.now > self.quit_armed_until {
             self.quit_armed_until = self.now + QUIT_WINDOW;
             self.armed_from_window = from_window;
+            self.show_help(false); // it would be on top of the warning
             self.say(
                 "Sin guardar. Esc otra vez para salir",
                 Tone::Warn,

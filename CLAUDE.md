@@ -106,7 +106,7 @@ Sin ventana (CI, capturas): `--frames N --screenshot f.png` en cualquier orden c
 - Un JSON por política (`policy.rs`). Los `.zip` de la versión en Python se convierten con `scripts/convert_models.py` de la etiqueta `python-final`.
 - Preguntar al usuario antes de lanzar cualquier entrenamiento de más de 30 minutos, y antes de cambiar hiperparámetros, la física o la recompensa.
 - Configuración en YAML y semillas fijas. Commit antes de un entrenamiento largo, para que el run quede ligado a un commit.
-- La IA de serie (`Paths::built_in_ai`) solo se usa si no hay ninguna en `runs/`. Si cambias lo que ve o lo que hace la IA, hay que cambiarla también.
+- Sin elegir ninguna, corre la mejor de `runs/` que haya aprobado el examen (`exam.rs`: tres vueltas en los 20 circuitos de evaluación, y al menos 18 sin salirse) y, si no hay, la IA de serie (`Paths::built_in_ai`). El examen lo hace `train` al acabar y lo repite `evaluate`; con otros circuitos o vueltas, `evaluate` no guarda nada. Si cambias lo que ve o lo que hace la IA, hay que cambiarla también.
 - Anotar cada entrenamiento relevante en `docs/experimentos.md`: commit, qué se probó, resultados y conclusiones.
 - Derrapar o no depende de la semilla: compara recetas con al menos cuatro y mira el porcentaje de derrape de `evaluate`, no solo el éxito. En un solo circuito no lo descubre: necesita `practice` en otros.
 - Si el agente no aprende, diagnosticar (recompensa, observaciones, escalas) antes de tocar hiperparámetros.

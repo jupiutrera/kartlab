@@ -173,7 +173,13 @@ fn text_is_measured_and_wrapped_the_same() {
         assert_eq!(ui::ellipsize_start(text, 80), line.tail, "{text}");
     }
     for (seconds, shown) in &golden.clocks {
-        assert_eq!(&ui::fmt_clock(*seconds), shown);
+        // On purpose, the only one that is not the same: Python showed sixty seconds.
+        let shown = if *seconds == Some(59.999) {
+            "1:00,00"
+        } else {
+            shown
+        };
+        assert_eq!(ui::fmt_clock(*seconds), shown);
     }
     for (value, one, two) in &golden.decimals {
         assert_eq!(
@@ -183,6 +189,22 @@ fn text_is_measured_and_wrapped_the_same() {
     }
     for (value, shown) in &golden.counts {
         assert_eq!(&ui::fmt_count(*value), shown);
+    }
+}
+
+#[test]
+fn a_clock_never_shows_sixty_seconds() {
+    let times = [
+        (59.994, "0:59,99"),
+        (59.996, "1:00,00"),
+        (119.999, "2:00,00"),
+        (3599.999, "60:00,00"),
+    ];
+    for (seconds, shown) in times {
+        assert_eq!(ui::fmt_clock(Some(seconds)), shown);
+    }
+    for (seconds, shown) in [(59.4, "0:59"), (59.6, "1:00"), (187.0, "3:07")] {
+        assert_eq!(ui::fmt_minutes(seconds), shown);
     }
 }
 

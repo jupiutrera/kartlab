@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
+use kart_train::exam;
 use kart_train::run::RunPaths;
 
 use super::drivers::Version;
@@ -70,32 +71,20 @@ pub fn built_in(paths: &Paths) -> Option<RunPaths> {
     showable(&run).then_some(run)
 }
 
-/// `success_rate` of `eval_best_model.yaml` (written by `kartlab evaluate` on the reserved
-/// tracks), or `None` if the run was not evaluated or the file cannot be read.
-pub fn eval_success_rate(run: &RunPaths) -> Option<f64> {
-    let text = fs::read_to_string(run.root.join("eval_best_model.yaml")).ok()?;
-    let report: serde_yaml_ng::Value = serde_yaml_ng::from_str(&text).ok()?;
-    report
-        .get("success_rate")?
-        .as_f64()
-        .filter(|rate| rate.is_finite())
-}
-
-/// The run to race against by default: the highest success rate on the reserved tracks, the
-/// most recent on a tie. Without any evaluated run, the latest one with versions.
+/// The run that drives best on any track: of those that passed the exam, the one that completed
+/// more tracks, the most recent on a tie. One still learning, or left half way, is not here.
 pub fn best_generalist_run(runs_dir: &Path) -> Option<RunPaths> {
-    let mut best: Option<(f64, RunPaths)> = None;
+    let mut best: Option<(usize, RunPaths)> = None;
     for run in folders(runs_dir) {
-        let Some(rate) = eval_success_rate(&run) else {
+        let Some(completed) = exam::grade(&run).filter(|tracks| *tracks >= exam::PASS) else {
             continue;
         };
-        let better = best.as_ref().is_none_or(|(top, _)| rate > *top);
+        let better = best.as_ref().is_none_or(|(top, _)| completed > *top);
         if better && run.best_model().exists() && showable(&run) {
-            best = Some((rate, run));
+            best = Some((completed, run));
         }
     }
     best.map(|(_, run)| run)
-        .or_else(|| latest_run_with_checkpoints(runs_dir))
 }
 
 /// Which version of a run.

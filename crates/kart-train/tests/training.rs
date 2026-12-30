@@ -8,6 +8,7 @@ use kart_core::env::EnvConfig;
 use kart_core::rng::Rng;
 use kart_train::config::{LrSchedule, TrainConfig};
 use kart_train::evaluate::{End, EvalResult, TrackResult, eval_tracks, evaluate};
+use kart_train::exam;
 use kart_train::policy::{Policy, SavedPolicy};
 use kart_train::run::RunPaths;
 use kart_train::train::{Options, train};
@@ -114,6 +115,36 @@ fn a_run_leaves_everything_it_did_on_disk() {
     // The copy of the configuration means the same as the original.
     assert_eq!(TrainConfig::load(&run.config()).unwrap(), config);
     assert_eq!(RunPaths::latest(&folder.0), Some(run));
+}
+
+/// The game asks no one: it races with the AI of the player if this file says it is good enough.
+#[test]
+fn the_best_policy_takes_the_exam_if_it_learned_any_track() {
+    let folder = Folder::new("exam");
+    let config = TrainConfig::parse(TINY).unwrap();
+    let report = |run: &RunPaths| run.root.join("eval_best_model.yaml");
+    let examined = run(&config, &folder, 2);
+    let written = fs::read_to_string(report(&examined)).unwrap();
+    assert_eq!(exam::grade(&examined), Some(0));
+
+    // What it says is what the best policy does, taking the exam again.
+    let best = SavedPolicy::load(&examined.best_model()).unwrap();
+    let (env, _) = config.env_config().unwrap();
+    let tracks = eval_tracks(&exam::tracks()).unwrap();
+    let again = evaluate(&best.policy, &tracks, &env, exam::LAPS).unwrap();
+    assert_eq!(again.tracks.len(), 20);
+    let path = exam::keep(&examined, &examined.best_model(), &again).unwrap();
+    assert_eq!(path, report(&examined));
+    assert_eq!(fs::read_to_string(path).unwrap(), written);
+
+    // The one that learns a single track is judged there, and without a best policy there is
+    // nothing to examine.
+    for change in ["env: {track: harbor}", "eval_tracks: []"] {
+        let text = TINY.replace("eval_tracks: [plateau]\n", "") + change;
+        let run = run(&TrainConfig::parse(&text).unwrap(), &folder, 2);
+        assert!(!report(&run).exists(), "{change}");
+        assert_eq!(exam::grade(&run), None);
+    }
 }
 
 #[test]

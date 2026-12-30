@@ -137,3 +137,26 @@ fn a_nudge_moves_the_kart_and_its_place_on_the_track() {
     racer.displace(x - racer.kart.x, y - racer.kart.y);
     assert!(racer.on_grass());
 }
+
+/// Two stretches can pass close to each other. A kart pushed onto the other one has not driven
+/// what there is between them.
+#[test]
+fn a_nudge_onto_another_stretch_earns_nothing() {
+    let track = harbor();
+    let mut racer = racer_at(&track, 100.0, 0.0);
+    let mut nudge = |s: f64| {
+        let (x, y, _) = track.pose_at(s, 0.0);
+        racer.displace(x - racer.kart.x, y - racer.kart.y);
+        assert!((racer.position.s - s).abs() < 0.1);
+        racer.step(0.0, 0.0)
+    };
+    assert!((nudge(101.0) - 1.0).abs() < 0.1, "along the road it counts");
+    for s in [300.0, 101.0] {
+        assert_eq!(nudge(s), 0.0);
+    }
+    assert!(
+        (nudge(102.0) - 1.0).abs() < 0.1,
+        "and from there on, as always"
+    );
+    assert!((racer.progress.distance - 2.0).abs() < 0.1);
+}

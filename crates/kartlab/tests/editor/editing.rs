@@ -146,6 +146,33 @@ fn the_wheel_changes_the_radius_over_a_corner_and_zooms_elsewhere() {
     assert_eq!(s.spec(), before);
 }
 
+/// A touchpad sends each notch in small parts, and each of them used to count as a whole one.
+#[test]
+fn a_touchpad_changes_the_radius_as_much_as_a_wheel() {
+    let mut s = Session::shipped("ejemplo");
+    let corner = s.corner(4);
+    let radius = |s: &Session| s.spec().corners[4][2];
+    let before = radius(&s);
+    for _ in 0..9 {
+        s.wheel(corner, 0.1);
+    }
+    assert_eq!(radius(&s), before);
+    s.wheel(corner, 0.1);
+    assert_eq!(radius(&s), before + 2.0);
+    // The other way starts from zero, whatever was left.
+    for _ in 0..9 {
+        s.wheel(corner, 0.1);
+    }
+    for _ in 0..10 {
+        s.wheel(corner, -0.1);
+    }
+    assert_eq!(radius(&s), before);
+    // Elsewhere every part counts: the zoom is smooth.
+    let zoom = s.app().view().zoom;
+    s.wheel((110, 95), 0.1);
+    assert!(s.app().view().zoom > zoom);
+}
+
 #[test]
 fn the_view_moves_with_the_middle_button_or_space_and_never_edits() {
     let mut s = Session::shipped("ejemplo");
@@ -372,6 +399,44 @@ fn the_help_closes_with_esc_before_the_editor_does() {
     s.key(Key::Escape);
     assert!(!s.app().help_shown() && !s.stage.is_over());
     s.key(Key::Escape);
+    assert!(s.stage.is_over());
+}
+
+/// It covers the map: nothing done with it open is meant for what is under it.
+#[test]
+fn with_the_help_open_nothing_changes_the_design() {
+    let mut s = Session::shipped("ejemplo");
+    s.key(Key::PageUp); // something to undo and to save
+    let (before, saved) = (s.spec(), std::fs::read(s.path()).unwrap());
+    let (corner, edge) = (s.corner(4), s.midpoint(0));
+    s.key(Key::Char('h'));
+    s.click_with(corner, MouseButton::Right);
+    s.wheel(corner, 1.0);
+    for key in [Key::Delete, Key::PageDown, Key::Char('d'), Key::F(2)] {
+        s.key(key);
+    }
+    s.ctrl('z');
+    s.ctrl('s');
+    s.frame();
+    assert!(s.app().help_shown() && s.app().prompt().is_none());
+    assert_eq!(s.spec(), before);
+    assert_eq!(std::fs::read(s.path()).unwrap(), saved);
+
+    s.click(edge);
+    assert!(!s.app().help_shown(), "a click closes it");
+    assert_eq!(s.spec(), before, "and does nothing else");
+    s.click(edge);
+    assert_eq!(s.spec().corners.len(), before.corners.len() + 1);
+}
+
+#[test]
+fn the_warning_of_unsaved_changes_is_not_left_under_the_help() {
+    let mut s = Session::blank();
+    s.key(Key::Char('h'));
+    s.stage.request_quit();
+    assert!(!s.stage.is_over() && s.message().contains("Sin guardar"));
+    assert!(!s.app().help_shown());
+    s.stage.request_quit();
     assert!(s.stage.is_over());
 }
 

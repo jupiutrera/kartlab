@@ -82,6 +82,8 @@ pub struct HudInfo {
     pub label_in: f64,
     /// `false`: something else is in the corner of the minimap.
     pub minimap: bool,
+    /// Which of the karts is the arrow of the minimap; the others are dots.
+    pub followed: usize,
     pub camera: CameraKind,
     pub variant: Variant,
 }
@@ -102,6 +104,7 @@ impl Default for HudInfo {
             label_panel: true,
             label_in: 1.0,
             minimap: true,
+            followed: 0,
             camera: CameraKind::Chase,
             variant: Variant::Day,
         }
@@ -324,7 +327,8 @@ impl Hud {
         self.speed_panel(canvas, info, dt, right);
         if info.minimap {
             let height = self.minimap.picture.height();
-            self.draw_minimap(canvas, karts, (left, CANVAS_H - MARGIN - height));
+            let at = (left, CANVAS_H - MARGIN - height);
+            self.draw_minimap(canvas, karts, info.followed, at);
         }
     }
 
@@ -477,7 +481,13 @@ impl Hud {
         }
     }
 
-    fn draw_minimap(&mut self, canvas: &mut Surface, karts: &[KartVisual], at: (i32, i32)) {
+    fn draw_minimap(
+        &mut self,
+        canvas: &mut Surface,
+        karts: &[KartVisual],
+        followed: usize,
+        at: (i32, i32),
+    ) {
         canvas.blit(&self.minimap.picture, at.0, at.1);
         let (w, h) = self.minimap.picture.size();
         self.reserve(Rect::new(at.0, at.1, w, h));
@@ -485,17 +495,19 @@ impl Hud {
             let (x, y) = self.minimap.to_pixel(visual.kart.x, visual.kart.y);
             (at.0 + x, at.1 + y)
         };
-        let Some((mine, others)) = karts.split_first() else {
-            return;
-        };
-        for visual in others {
+        for (i, visual) in karts.iter().enumerate() {
+            if i == followed {
+                continue;
+            }
             let centre = place(visual);
             canvas.fill_rect(Rect::centered(centre, 5, 5), rgb(ui::NIGHT));
             canvas.fill_rect(Rect::centered(centre, 3, 3), rgb(kart_ink(visual.ramp)));
         }
         // On top of the others, and the only one that points somewhere.
-        let ink = kart_ink(mine.ramp);
-        draw_arrow(canvas, place(mine), mine.kart.heading, ink);
+        if let Some(visual) = karts.get(followed) {
+            let ink = kart_ink(visual.ramp);
+            draw_arrow(canvas, place(visual), visual.kart.heading, ink);
+        }
     }
 
     /// The notice: a plate that steps in from the nearest edge, stays and steps out. It goes where

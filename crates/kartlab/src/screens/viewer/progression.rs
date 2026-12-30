@@ -38,6 +38,10 @@ pub struct Progression {
     /// Steps this version has been driving.
     pub frame: u32,
     end: Option<u32>,
+    /// How long it has been on screen without driving, with the game paused (s).
+    waited: f64,
+    /// The time of the last frame (s).
+    seen: f64,
 }
 
 impl Progression {
@@ -49,6 +53,8 @@ impl Progression {
             driver: None,
             frame: 0,
             end: None,
+            waited: 0.0,
+            seen: shared.now,
         }
     }
 
@@ -68,11 +74,16 @@ impl Progression {
         self.driver = None;
         self.frame = 0;
         self.end = None;
+        self.waited = 0.0;
     }
 }
 
 impl Scene for Progression {
     fn update(&mut self, shared: &mut Shared) -> bool {
+        if shared.interrupted {
+            self.waited += shared.now - self.seen;
+        }
+        self.seen = shared.now;
         if self.driver.is_some() {
             return false;
         }
@@ -160,7 +171,8 @@ impl Scene for Progression {
             return;
         }
         let steps = self.steps();
-        let frame = f64::from(self.frame);
+        // A version chosen with the game paused comes in like any other.
+        let frame = f64::from(self.frame) + self.waited * FPS;
         let previous = self.previous as f64;
         let climbed = ease_in_out(frame / (COUNT_SECONDS * FPS));
         let shown = previous + (steps as f64 - previous) * climbed;
@@ -182,18 +194,18 @@ impl Scene for Progression {
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         timeline(canvas, hud, &names, self.index);
         if !shared.brain {
-            // Under the lap panel.
-            let width = ui::measure("J") + 4 + ui::measure("enjambre");
-            let keys = hud.reserve(Rect::new(3, 47, width + 8, LINE + 4));
-            ui::plate(canvas, keys, ui::SLATE);
-            let width = ui::text(canvas, "J", keys.x + 4, keys.y + 3, ui::YELLOW);
-            ui::text(
-                canvas,
-                "enjambre",
-                keys.x + 8 + width,
-                keys.y + 3,
-                ui::STONE_LIGHT,
-            );
+            // Under the lap panel. The label that says it in the other modes is not here.
+            let paused = shared.paused.then_some(("P", "seguir"));
+            let mut top = 47;
+            for (key, what) in [Some(("J", "enjambre")), paused].into_iter().flatten() {
+                let width = ui::measure(key) + 4 + ui::measure(what);
+                let plate = hud.reserve(Rect::new(3, top, width + 8, LINE + 4));
+                ui::plate(canvas, plate, ui::SLATE);
+                let width = ui::text(canvas, key, plate.x + 4, plate.y + 3, ui::YELLOW);
+                let x = plate.x + 8 + width;
+                ui::text(canvas, what, x, plate.y + 3, ui::STONE_LIGHT);
+                top = plate.bottom() + 1;
+            }
         }
         let title = if steps == 0 {
             "Sin entrenar".to_owned()
@@ -210,7 +222,7 @@ impl Scene for Progression {
         );
         let mut black = 1.0 - ease_in_out(frame / (FADE_IN * FPS));
         if let Some(end) = self.end {
-            let left = (f64::from(end) - frame) / (FADE_OUT * FPS);
+            let left = f64::from(end.saturating_sub(self.frame)) / (FADE_OUT * FPS);
             black = black.max(ease_in_out(1.0 - left));
         }
         dim(canvas, black);

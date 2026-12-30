@@ -78,7 +78,7 @@ impl EditorApp {
     pub(super) fn update_hover(&mut self) {
         let over = self
             .mouse
-            .filter(|&pos| MAP.contains(pos) && self.drag.is_none());
+            .filter(|&pos| MAP.contains(pos) && self.drag.is_none() && !self.help);
         self.hover = over.and_then(|pos| {
             if let Some(k) = self.pick_crossing(pos) {
                 Some(Hover::Crossing(k))
@@ -91,6 +91,9 @@ impl EditorApp {
     }
 
     pub(super) fn handle(&mut self, event: &Event, ctx: &mut Context) {
+        if self.help {
+            return self.help_event(event);
+        }
         match *event {
             Event::KeyDown(key) => self.key(key, ctx),
             Event::KeyRepeat(key) => {
@@ -116,6 +119,25 @@ impl EditorApp {
             // The release will never arrive.
             Event::FocusLost => self.end_drag(),
             Event::KeyUp(_) => {}
+        }
+    }
+
+    pub(super) fn show_help(&mut self, shown: bool) {
+        self.help = shown;
+        self.update_hover();
+    }
+
+    /// The help covers the map, so nothing reaches the design until it is closed.
+    fn help_event(&mut self, event: &Event) {
+        if let Event::MouseMove(pos) | Event::MouseDown(pos, _) = *event {
+            self.mouse = Some(pos);
+        }
+        let closes = matches!(
+            event,
+            Event::KeyDown(Key::Escape | Key::Char('h')) | Event::MouseDown(_, MouseButton::Left)
+        );
+        if closes {
+            self.show_help(false);
         }
     }
 
@@ -222,12 +244,14 @@ impl EditorApp {
             return;
         }
         if let Some(corner) = self.pick_corner(pos) {
-            let step = RADIUS_STEP * if shift { 5.0 } else { 1.0 };
             (self.selected, self.selected_crossing) = (Some(corner), None);
-            let count = notches.round_ties_even().abs().max(1.0);
-            let radius = self.spec().corners[corner][2] + step * count.copysign(notches);
-            self.model.set_radius(corner, radius, self.now);
-            self.changed();
+            let whole = self.wheel.add(notches);
+            if whole != 0 {
+                let step = RADIUS_STEP * if shift { 5.0 } else { 1.0 };
+                let radius = self.spec().corners[corner][2] + step * f64::from(whole);
+                self.model.set_radius(corner, radius, self.now);
+                self.changed();
+            }
         } else {
             self.view
                 .zoom_at(floats(pos), ZOOM_WHEEL_FACTOR.powf(notches));
@@ -272,9 +296,8 @@ impl EditorApp {
         let (ctrl, shift) = (ctx.input.ctrl(), ctx.input.shift());
         let (width, seed) = (self.spec().width, self.spec().decoration_seed as i64);
         match key {
-            Key::Escape if self.help => self.help = false,
             Key::Escape => self.leave(ctx),
-            Key::Char('h') => self.help = !self.help,
+            Key::Char('h') => self.show_help(true),
             Key::Char('s') if ctrl && shift => self.open_save_as(),
             Key::Char('s') if ctrl => {
                 self.save(None);

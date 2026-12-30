@@ -26,6 +26,11 @@ impl Progress {
         }
     }
 
+    /// The arc position up to which the distance is counted (m).
+    pub fn s(&self) -> f64 {
+        self.s
+    }
+
     /// Move to arc position `s` and return the net distance gained (may be negative).
     pub fn update(&mut self, s: f64) -> f64 {
         let half = self.length / 2.0;

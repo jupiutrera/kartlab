@@ -43,6 +43,8 @@ pub struct GameView {
     pub auto_light: bool,
     camera: CameraKind,
     cameras: [Camera; 3],
+    /// Which kart the camera follows.
+    followed: usize,
     /// How hard the last blow was (0 to 1) and how long ago (s).
     blow: Option<(f64, f64)>,
     /// When the view opened: the HUD slides in and the clouds start from there.
@@ -67,6 +69,7 @@ impl GameView {
             auto_light: true,
             camera,
             cameras: CameraKind::ALL.map(Camera::new),
+            followed: 0,
             opened: None,
             fps: VecDeque::with_capacity(FPS_SAMPLES),
             timings: Vec::new(),
@@ -164,6 +167,7 @@ impl GameView {
     /// `karts[focus]`.
     pub fn update(&mut self, karts: &[KartVisual], focus: usize, dt: f64) -> CameraPose {
         self.world.update_effects(karts, dt);
+        self.followed = focus;
         let track = self.world.track().clone();
         let mut pose = self.cameras[self.camera as usize].update(&karts[focus].kart, dt, &track);
         pose.heading += self.shake(dt);
@@ -216,6 +220,7 @@ impl GameView {
         self.hud.begin_frame();
         if let Some(info) = info {
             let info = HudInfo {
+                followed: self.followed,
                 camera: self.camera,
                 variant: self.variant(),
                 ..info

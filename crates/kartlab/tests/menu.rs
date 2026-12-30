@@ -439,6 +439,14 @@ fn the_keys_the_wheel_and_the_mouse_choose_in_the_list() {
     assert_eq!(menu.entry(), "salir");
     menu.wheel(-1.0);
     assert_eq!(menu.entry(), "jugar");
+    // A touchpad sends each notch in small parts, and a wheel that spins, several at once.
+    for _ in 0..10 {
+        assert_eq!(menu.entry(), "jugar");
+        menu.wheel(-0.1);
+    }
+    assert_eq!(menu.entry(), "ia");
+    menu.wheel(2.0);
+    assert_eq!(menu.entry(), "salir");
     menu.keys(&[Key::End]);
     assert_eq!(menu.entry(), "salir");
     menu.move_to((70, 99));
@@ -545,10 +553,14 @@ fn everything_can_be_played_before_training_any_ai() {
         menu.press(Key::Enter);
         comes_back_with(&mut menu, &[Key::Escape]);
     }
-    // One of the player goes before it, unless it is the one chosen.
+    // One of the player goes before it once it is as good, unless this is the one chosen.
     let paths = Paths::new(&folder.0);
     assert_eq!(rival::usual(&paths), Some(shipped.clone()));
     let own = tiny_run(&folder, "2026-01-01_0000_ai");
+    assert_eq!(rival::usual(&paths), Some(shipped.clone()));
+    for file in ["best_model.json", "eval_best_model.yaml"] {
+        fs::copy(shipped.root.join(file), own.root.join(file)).unwrap();
+    }
     assert_eq!(rival::usual(&paths), Some(own));
     menu.frames(200); // the list of runs is not read at every frame
     open(&mut menu, "opciones");
@@ -697,6 +709,11 @@ fn a_circuit_shows_the_record_its_medal_and_the_lap_of_the_ai() {
     let folder = Folder::new("known");
     let run = tiny_run(&folder, "2026-01-01_0000_ai");
     able(&run);
+    let exam = "assets/ia/de-serie/eval_best_model.yaml";
+    let exam = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(exam);
+    fs::copy(exam, run.root.join("eval_best_model.yaml")).unwrap(); // it races
     let harbor = showcase_track("harbor").unwrap();
     let laps = rival::find(&Paths::new(&folder.0), &harbor, Some(&run));
     let ai = laps.unwrap().1.best().lap_time;
@@ -1289,6 +1306,35 @@ fn fullscreen_toggled_from_outside_is_remembered_and_the_scale_stays() {
             .read("settings.json")
             .contains(r#""fullscreen": false"#)
     );
+}
+
+#[test]
+fn the_window_chosen_in_the_pause_of_a_game_stays_after_it() {
+    let folder = Folder::new("pause-window");
+    let mut menu = menu_with(&folder, |options| options.scale = Some(2));
+    let window = |menu: &Menu| (menu.ctx.window.scale, menu.ctx.window.fullscreen);
+    let game = |menu: &mut Menu, options: &[Key]| {
+        open(menu, "conduccion");
+        menu.press(Key::Enter);
+        load(menu);
+        menu.keys(&[Key::Escape, Key::Down, Key::Down, Key::Enter]);
+        menu.frames(1);
+        assert_eq!(menu.depth(), 3, "the options, over the pause");
+        menu.keys(options);
+        menu.keys(&[Key::Escape, Key::Escape]);
+        leaves(menu, &LEAVE);
+        menu.frames(1);
+    };
+    // Nothing touched: the size of the command line goes on.
+    game(&mut menu, &[Key::Right]);
+    assert_eq!(window(&menu), (Some(2), false));
+    // The second section: the size, automatic until now, and full screen.
+    game(&mut menu, &[Key::Right, Key::Down, Key::Right]);
+    assert_eq!(window(&menu), (Some(1), false));
+    game(&mut menu, &[Key::Right, Key::Down, Key::Down, Key::Right]);
+    assert_eq!(window(&menu), (Some(1), true));
+    let saved = Settings::load(&folder.0.join("settings.json"));
+    assert_eq!((saved.scale, saved.fullscreen), window(&menu));
 }
 
 // -- training ------------------------------------------------------------------------------------

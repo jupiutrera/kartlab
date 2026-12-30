@@ -30,7 +30,7 @@ use kart_render::surface::Surface;
 use kart_render::ui::{self, rgb};
 use kart_train::run::RunPaths;
 
-use crate::app::{Activity, Context, Event, Key, MouseButton, Wish};
+use crate::app::{Activity, Context, Event, Key, MouseButton, Notches, Wish};
 use crate::paths::Paths;
 use crate::play::settings::Settings;
 use crate::play::training::TrainingJob;
@@ -124,6 +124,7 @@ pub struct MenuScreen {
     overlay: Option<Overlay>,
     /// The game on top of the menu, or the last one there was.
     played: Option<Flow>,
+    wheel: Notches,
     frames: u64,
 }
 
@@ -140,6 +141,7 @@ impl MenuScreen {
             open,
             overlay: None,
             played: None,
+            wheel: Notches::default(),
             frames: 0,
         }
     }
@@ -376,6 +378,20 @@ impl MenuScreen {
 
     // -- the window -----------------------------------------------------------------------
 
+    /// What was on top may have saved other settings: the options of its pause, or those of a
+    /// race against the specialist. Those of the window that changed are for this session too.
+    fn reload_settings(&mut self) {
+        let hub = &mut self.hub;
+        let saved = Settings::load(&hub.paths.settings());
+        let before = std::mem::replace(&mut hub.settings, saved);
+        if hub.settings.scale != before.scale {
+            hub.scale = hub.settings.scale;
+        }
+        if hub.settings.fullscreen != before.fullscreen {
+            hub.fullscreen = hub.settings.fullscreen;
+        }
+    }
+
     /// F11 is handled outside: notice it, and remember it for the next session.
     fn notice_fullscreen(&mut self, ctx: &Context) {
         if ctx.window.fullscreen != self.hub.fullscreen {
@@ -504,9 +520,8 @@ impl Activity for MenuScreen {
             return ctx.close(); // the race is over
         }
         ctx.window.title = TITLE.to_owned();
+        self.reload_settings();
         self.apply_window(ctx);
-        // What was on top may have saved others: the options of a race against the specialist.
-        self.hub.settings = Settings::load(&self.hub.paths.settings());
         self.hub.invalidate();
         self.list.refresh(&mut self.hub);
         if let (Some(wish), Some(flow)) = (ctx.take_wish(), self.played.take()) {
@@ -553,7 +568,12 @@ impl Activity for MenuScreen {
                 Event::KeyDown(key) => page.key(key, hub),
                 Event::MouseMove(pos) => page.motion(pos, hub),
                 Event::MouseDown(pos, MouseButton::Left) => page.click(pos, hub),
-                Event::Wheel(_, notches) if notches != 0.0 => page.wheel(notches > 0.0, hub),
+                Event::Wheel(_, notches) => {
+                    let whole = self.wheel.add(notches);
+                    for _ in 0..whole.abs() {
+                        page.wheel(whole > 0, hub);
+                    }
+                }
                 _ => {}
             }
         }
