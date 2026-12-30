@@ -1,5 +1,6 @@
-//! What going over a stretch adds to the driving screen: the times of the attempts and the lines
-//! where they start and stop. The rules are in [`crate::play::practice`].
+//! What going over a stretch adds to the driving screen: the times of the attempts, what there is
+//! to say about them and the lines where they start and stop. The rules are in
+//! [`crate::play::practice`].
 
 use kart_core::track::Track;
 use kart_render::font::measure_at;
@@ -9,7 +10,8 @@ use kart_render::rect::Rect;
 use kart_render::surface::Surface;
 use kart_render::ui::{self, Text, fmt_clock};
 
-use crate::play::practice::Practice;
+use crate::play::practice::{Event, Practice};
+use crate::sound::Cue;
 
 /// The lines across the road.
 pub const LINE: Ink = ui::YELLOW;
@@ -19,7 +21,7 @@ pub const LINE_WIDTH: f64 = 0.8;
 /// A name, a time and its colour.
 pub type Row = (&'static str, String, Ink);
 
-pub fn title(practice: &Practice) -> &'static str {
+fn title(practice: &Practice) -> &'static str {
     match practice.number {
         1 => "TU PEOR TRAMO",
         2 => "TRAMO 2",
@@ -76,14 +78,32 @@ pub fn panel(canvas: &mut Surface, hud: &mut Hud, practice: &Practice) {
     }
 }
 
-/// What to say when an attempt ends.
-pub fn announcement(practice: &Practice, time: f64) -> String {
+/// What to play when something happens in an attempt, and what to say if it has ended.
+pub fn react(practice: &Practice, event: Event) -> (Cue, Option<String>) {
+    let Event::Done { time, best, beaten } = event else {
+        return (Cue::Count, None);
+    };
+    let cue = match (beaten, best) {
+        (true, _) => Cue::Record,
+        (false, true) => Cue::Lap,
+        (false, false) => Cue::Back,
+    };
     let gap = format_delta(time - practice.mine);
-    format!("Intento {}: {gap} s", practice.attempt)
+    (cue, Some(format!("Intento {}: {gap} s", practice.attempt)))
+}
+
+/// The two lines of the stretch, across the road. On a bridge they would be on the ground under
+/// it.
+pub fn lines(practice: &Practice, track: &Track) -> Vec<[(f64, f64); 2]> {
+    let on_the_ground = practice
+        .lines()
+        .into_iter()
+        .filter(|&s| track.height_at(s) == 0.0);
+    on_the_ground.map(|s| across(track, s)).collect()
 }
 
 /// Both ends of a line across the road.
-pub fn across(track: &Track, s: f64) -> [(f64, f64); 2] {
+fn across(track: &Track, s: f64) -> [(f64, f64); 2] {
     [1.0, -1.0].map(|side| {
         let (x, y, _) = track.pose_at(s, side * track.half_width);
         (x, y)

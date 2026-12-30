@@ -171,6 +171,19 @@ impl ViewerOptions {
             tips_done: Learned::ALL,
         }
     }
+
+    /// With all that the player has chosen in the settings, except the options of the race.
+    pub fn of_player(run: RunPaths, track: Arc<Track>, settings: &Settings) -> Self {
+        Self {
+            camera: settings.camera_kind(),
+            variant: settings.light,
+            tempo: settings.tempo.factor(),
+            shakes: settings.shake,
+            keys: settings.keys,
+            tips_done: settings.tips_done,
+            ..Self::new(run, track)
+        }
+    }
 }
 
 /// What is on screen: the title, over the best model driving, or one of the modes.

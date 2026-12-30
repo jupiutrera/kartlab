@@ -14,11 +14,12 @@ use std::time::{Duration, Instant, SystemTime};
 use kart_core::rng::Rng;
 use kart_core::track::Track;
 use kart_core::trackfile::TrackSpec;
-use kart_render::palette::rgb;
+use kart_render::camera::CameraKind;
+use kart_render::palette::{Variant, rgb};
 use kart_train::config::TrainConfig;
 use kart_train::policy::{Policy, SavedPolicy};
 use kart_train::run::RunPaths;
-use kartlab::app::{Key, Stage};
+use kartlab::app::{Event, Key, Stage};
 use kartlab::paths::Paths;
 use kartlab::play::pilots::{
     self, Attempt, CROSSING_REFUSAL, Circuit, EVAL_REFUSAL, Outcome, Plan, Point, Trainer,
@@ -27,6 +28,7 @@ use kartlab::play::rival;
 use kartlab::play::training::{Folders, TrainingJob};
 use kartlab::screens::learn::{BUSY, LearnOptions, LearnScreen, Stage as Phase};
 use kartlab::screens::menu::{MenuOptions, MenuScreen};
+use kartlab::screens::viewer::{Mode, ViewerOptions, ViewerScreen};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_kartlab");
 
@@ -595,6 +597,34 @@ fn watching_it_drive_opens_the_viewer_on_top_and_esc_comes_back() {
     assert_eq!(probe.phase(), Phase::Over { learned: true });
     probe.stage.press(Key::Escape);
     assert!(probe.stage.is_over());
+}
+
+/// With the light and the camera that the player has chosen, as everywhere else.
+#[test]
+fn watching_it_drive_follows_the_settings() {
+    let project = Project::new("watch-settings");
+    let circuit = project.plateau();
+    let run = project.record_specialist(&circuit);
+    let chosen = r#"{"light": "night", "camera": "top", "tempo": "normal"}"#;
+    fs::write(project.0.settings(), chosen).unwrap();
+    let viewer = ViewerScreen::new(ViewerOptions {
+        mode: Some(Mode::Watch),
+        embedded: true,
+        camera: Some(CameraKind::Top),
+        variant: Variant::Night,
+        ..ViewerOptions::new(run, Arc::clone(&circuit.track))
+    });
+    let mut wanted = Stage::new(Box::new(viewer.unwrap()), false);
+    wanted.frames(40);
+
+    let screen = LearnScreen::new(&project.0, project.options(circuit)).unwrap();
+    let mut probe = Probe::new(screen, false);
+    probe.stage.press(Key::Enter);
+    probe.stage.press(Key::Enter);
+    probe.stage.event(&Event::KeyDown(Key::Enter));
+    assert_eq!(probe.stage.depth(), 2);
+    probe.stage.frames(40);
+    assert!(probe.stage.canvas.pixels == wanted.canvas.pixels);
 }
 
 #[test]

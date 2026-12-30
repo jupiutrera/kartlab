@@ -1042,6 +1042,33 @@ fn open_goes_straight_to_the_game_or_says_why_not() {
     assert_eq!(without.message().unwrap().1, "Entrena una IA primero.");
 }
 
+/// With the same light, camera and kart, and all the rest of the options.
+#[test]
+fn trying_a_design_is_like_driving_it_from_the_menu() {
+    let folder = Folder::new("try-design");
+    let design = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tracks/ejemplo.json");
+    fs::copy(design, folder.0.join("tracks/bahia.json")).unwrap();
+    folder.write(
+        "settings.json",
+        r#"{"light": "night", "camera": "broadcast", "kart_ramp": 3}"#,
+    );
+    let open = |entry: &str| {
+        let mut menu = menu_with(&folder, |options| {
+            options.open = Some(entry.into());
+            options.track = Some("file:tracks/bahia.json".into());
+        });
+        load(&mut menu);
+        menu
+    };
+    let mut game = open("conduccion");
+    game.frames(40);
+    let mut editor = open("editor");
+    editor.event(&Event::KeyDown(Key::F(5)));
+    assert_eq!((game.depth(), editor.depth()), (2, 3));
+    editor.frames(40);
+    assert!(editor.canvas.pixels == game.canvas.pixels);
+}
+
 #[test]
 fn the_command_captures_the_menu_or_what_it_opens() {
     let folder = Folder::new("command");

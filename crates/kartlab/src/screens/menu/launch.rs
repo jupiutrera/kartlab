@@ -88,17 +88,10 @@ fn track(hub: &mut Hub, choice: &str) -> Result<Arc<Track>, Refusal> {
 fn drive_options(hub: &mut Hub, flow: &Flow, time_trial: bool) -> Result<DriveOptions, Refusal> {
     let track = track(hub, &flow.track)?;
     Ok(DriveOptions {
-        kart_ramp: hub.settings.kart_ramp,
         time_trial,
-        camera: hub.settings.camera_kind().unwrap_or(CameraKind::Chase),
-        variant: hub.settings.light,
         rival: hub.opponent(),
-        tempo: hub.settings.tempo.factor(),
-        shakes: hub.settings.shake,
-        keys: hub.settings.keys,
-        tips_done: hub.settings.tips_done,
         from_menu: true,
-        ..DriveOptions::new(track)
+        ..DriveOptions::of_player(track, &hub.settings)
     })
 }
 
@@ -134,8 +127,6 @@ fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOption
     Ok(ViewerOptions {
         mode: Some(mode),
         embedded: true,
-        camera: settings.camera_kind(),
-        variant: settings.light,
         versus: RaceOptions {
             laps: settings.race_laps,
             rivals: settings.race_rivals,
@@ -146,11 +137,7 @@ fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOption
         pilots: (!against).then(|| hub.paths.clone()),
         home: Some(hub.paths.clone()),
         from_menu: !against,
-        tempo: settings.tempo.factor(),
-        shakes: settings.shake,
-        keys: settings.keys,
-        tips_done: settings.tips_done,
-        ..ViewerOptions::new(run, track)
+        ..ViewerOptions::of_player(run, track, settings)
     })
 }
 
@@ -193,15 +180,8 @@ fn duel(hub: &mut Hub, flow: &Flow, ctx: &mut Context) {
         Err(error) => return hub.say("Circuito no válido", error),
     };
     let options = DriveOptions {
-        kart_ramp: hub.settings.kart_ramp,
-        camera: hub.settings.camera_kind().unwrap_or(CameraKind::Chase),
-        variant: hub.settings.light,
-        tempo: hub.settings.tempo.factor(),
-        shakes: hub.settings.shake,
-        keys: hub.settings.keys,
-        tips_done: hub.settings.tips_done,
         from_menu: true,
-        ..DriveOptions::new(Arc::clone(&circuit.track))
+        ..DriveOptions::of_player(Arc::clone(&circuit.track), &hub.settings)
     };
     let start = DuelOptions {
         veteran: hub.opponent(),
@@ -259,12 +239,7 @@ pub fn editor_options(paths: &Paths, trainer: &Path, usual: Option<RunPaths>) ->
         }),
         try_out: Some(Box::new(move |_, track| {
             let settings = Settings::load(&drive.settings());
-            let options = DriveOptions {
-                kart_ramp: settings.kart_ramp,
-                keys: settings.keys,
-                tips_done: settings.tips_done,
-                ..DriveOptions::new(track)
-            };
+            let options = DriveOptions::of_player(track, &settings);
             Box::new(DriveScreen::new(&drive, options))
         })),
         learn: Some(Box::new(move |spec, track| {
