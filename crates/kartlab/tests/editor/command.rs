@@ -39,6 +39,14 @@ fn frames_without_a_window_leave_a_picture() {
 fn a_new_circuit_is_never_started_over_an_existing_file() {
     let (ok, errors) = editor(&["tracks/ejemplo.json", "--new", "--frames", "1"]);
     assert!(!ok && errors.contains("ya existe"), "{errors}");
+    // Nor over the name of one that is still a draft.
+    let folder = Folder::new();
+    let drafts = folder.outside().join("borradores");
+    std::fs::create_dir(&drafts).unwrap();
+    std::fs::write(drafts.join("mio.json"), "{}").unwrap();
+    let file = folder.outside().join("mio.json").display().to_string();
+    let (ok, errors) = editor(&[&file, "--new", "--frames", "1"]);
+    assert!(!ok && errors.contains("ya existe"), "{errors}");
 }
 
 #[test]

@@ -1,18 +1,19 @@
 //! "Elige circuito": cards with the name, a small drawing and the record of each circuit, and
 //! under them what is known of the chosen one. The same page picks what the editor opens.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kart_core::rng::Rng;
 use kart_core::timetrial::RecordStore;
 use kart_core::track::{Track, TrackParams};
-use kart_core::trackfile::{TrackSpec, load_track_file};
+use kart_core::trackcheck::probe_centerline;
+use kart_core::trackfile::{TrackSpec, build_track, load_track_file};
 use kart_core::tracksets::{
     EVAL_TRACKS, SHOWCASE, eval_track, sample_train_seed, showcase_track, train_track,
 };
 use kart_render::draw;
-use kart_render::palette::rgb;
+use kart_render::palette::{Ink, rgb};
 use kart_render::rect::Rect;
 use kart_render::surface::Surface;
 use kart_render::ui::{self, Text, fmt_clock};
@@ -24,6 +25,7 @@ use super::widgets::{
     Page, W, heading, hint, horizontal, medal_ink, scroll_bar, vertical, wrapped,
 };
 use crate::app::Key;
+use crate::editor::files;
 use crate::panels::goals;
 use crate::paths::Paths;
 use crate::play::aitimes::Answer;
@@ -61,9 +63,10 @@ struct Card {
     key: String,
     title: String,
     track: Option<Arc<Track>>,
-    /// Why it cannot be chosen, and the same in two words for the card.
+    /// Why it cannot be chosen.
     error: Option<String>,
-    badge: &'static str,
+    /// What the card says at the bottom instead of its length or its record.
+    badge: Option<(&'static str, Ink)>,
     thumbnail: Option<Surface>,
     /// The best lap of the player (s).
     record: Option<f64>,
@@ -78,10 +81,10 @@ impl Card {
         Self {
             key: key.into(),
             title: title.into(),
-            thumbnail: track.as_deref().map(thumbnail),
+            thumbnail: track.as_deref().map(|track| thumbnail(&track.points)),
+            badge: track.is_none().then_some(("NO VÁLIDO", ui::RED)),
             track,
             error: None,
-            badge: "NO VÁLIDO",
             record: None,
             done: Done::default(),
             asked: None,
@@ -108,20 +111,21 @@ impl Card {
     fn refuse(&mut self) {
         if let Some(why) = self.track.as_deref().and_then(pilots::refusal) {
             self.error = Some(format!("{why}."));
-            self.badge = if why == pilots::CROSSING_REFUSAL {
+            let badge = if why == pilots::CROSSING_REFUSAL {
                 "CON CRUCES"
             } else {
                 "EVALUACIÓN"
             };
+            self.badge = Some((badge, ui::RED));
         }
     }
 }
 
-/// The centerline in small: dark edges, a light road and a chequered start.
-fn thumbnail(track: &Track) -> Surface {
+/// A centerline in small: dark edges, a light road and a chequered start.
+fn thumbnail(points: &[[f64; 2]]) -> Surface {
     let mut picture = Surface::clear(THUMB.0, THUMB.1);
     let axis = |i: usize| {
-        let values = track.points.iter().map(move |point| point[i]);
+        let values = points.iter().map(move |point| point[i]);
         let low = values.clone().fold(f64::INFINITY, f64::min);
         let high = values.fold(f64::NEG_INFINITY, f64::max);
         ((low + high) / 2.0, (high - low).max(1e-6))
@@ -130,8 +134,7 @@ fn thumbnail(track: &Track) -> Surface {
     let (w, h) = (f64::from(THUMB.0), f64::from(THUMB.1));
     let scale = ((w - 6.0) / width).min((h - 6.0) / height);
     // y points up in the world.
-    let line: Vec<(f64, f64)> = track
-        .points
+    let line: Vec<(f64, f64)> = points
         .iter()
         .map(|p| {
             let x = w / 2.0 + (p[0] - cx) * scale;
@@ -231,9 +234,9 @@ fn showcase_cards() -> impl Iterator<Item = Card> {
         .map(|design| Card::new(design.key, design.name, showcase_track(design.key)))
 }
 
-/// One card per file of `tracks/`. The editor also opens a file whose circuit is not valid yet.
-fn file_cards(paths: &Paths, editing: bool) -> Vec<Card> {
-    let mut files: Vec<_> = std::fs::read_dir(paths.tracks())
+/// The circuit files in a folder, in alphabetical order.
+fn files_in(folder: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<_> = std::fs::read_dir(folder)
         .into_iter()
         .flatten()
         .filter_map(|entry| Some(entry.ok()?.path()))
@@ -241,30 +244,58 @@ fn file_cards(paths: &Paths, editing: bool) -> Vec<Card> {
         .collect();
     files.sort();
     files
-        .into_iter()
-        .map(|path| {
-            let key = file_key(&path, paths);
-            let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-            let mut card = match load_track_file(&path) {
-                Ok(track) => Card::new(key, track.name.clone(), Some(track)),
-                Err(error) => {
-                    let mut card = Card::new(key, stem, None);
-                    card.error = Some(error.to_string());
-                    card
-                }
-            };
-            if editing {
-                match TrackSpec::load(&path) {
-                    Ok(spec) => {
-                        card.title = spec.name;
-                        card.error = None;
-                    }
-                    Err(error) => card.error = Some(error.to_string()),
-                }
-            }
-            card
-        })
-        .collect()
+}
+
+/// The name of a file whose circuit has none to show.
+fn stem(path: &Path) -> String {
+    let stem = path.file_stem().unwrap_or_default();
+    stem.to_string_lossy().into_owned()
+}
+
+/// One card per file of `tracks/`.
+fn file_cards(paths: &Paths) -> impl Iterator<Item = Card> {
+    files_in(&paths.tracks()).into_iter().map(|path| {
+        let key = file_key(&path, paths);
+        match load_track_file(&path) {
+            Ok(track) => Card::new(key, track.name.clone(), Some(track)),
+            Err(error) => Card {
+                error: Some(error.to_string()),
+                ..Card::new(key, stem(&path), None)
+            },
+        }
+    })
+}
+
+/// What the editor can open: the files of `tracks/`, valid or not. A circuit left half way is
+/// seen as its draft, and the drafts of no circuit go at the end.
+fn design_cards(paths: &Paths) -> impl Iterator<Item = Card> {
+    let mut designs = files_in(&paths.tracks());
+    for draft in files_in(&paths.tracks().join(files::DRAFTS)) {
+        let circuit = files::circuit_of(&draft);
+        match designs
+            .iter()
+            .position(|file| Some(file) == circuit.as_ref())
+        {
+            Some(at) => designs[at] = draft,
+            None => designs.push(draft),
+        }
+    }
+    designs.into_iter().map(|path| {
+        let key = file_key(&path, paths);
+        let Ok(spec) = TrackSpec::load(&path) else {
+            return Card::new(key, stem(&path), None); // the editor says what is wrong with it
+        };
+        let mut card = Card::new(key, spec.name.clone(), build_track(&spec).ok());
+        card.thumbnail.get_or_insert_with(|| {
+            // Without a road, its corners give an idea.
+            let corners = || spec.corners.iter().map(|&[x, y, _]| [x, y]).collect();
+            thumbnail(&probe_centerline(&spec).unwrap_or_else(corners))
+        });
+        if files::circuit_of(&path).is_some() {
+            card.badge = Some(("BORRADOR", ui::ORANGE));
+        }
+        card
+    })
 }
 
 fn random_card(seed: u64) -> Card {
@@ -284,12 +315,14 @@ fn eval_card(index: usize) -> Card {
 /// Everything that can be chosen, in order.
 fn cards(hub: &Hub, purpose: Purpose, no_crossings: bool) -> Vec<Card> {
     if purpose == Purpose::Edit {
-        let mut cards = file_cards(&hub.paths, true);
-        cards.push(Card::new(NEW, "Circuito nuevo", None));
-        return cards;
+        let new = Card {
+            badge: Some(("EN BLANCO", ui::STONE_LIGHT)),
+            ..Card::new(NEW, "Circuito nuevo", None)
+        };
+        return design_cards(&hub.paths).chain([new]).collect();
     }
     let mut cards: Vec<Card> = showcase_cards().collect();
-    cards.extend(file_cards(&hub.paths, false));
+    cards.extend(file_cards(&hub.paths));
     cards.push(random_card(hub.random_seed));
     cards.push(eval_card(hub.eval));
     if no_crossings {
@@ -418,7 +451,7 @@ impl TrackPage {
         let Some(card) = self.cards.get(self.selected) else {
             return;
         };
-        if let Some(error) = card.error.as_ref().filter(|_| !self.editing()) {
+        if let Some(error) = &card.error {
             let title = if card.track.is_some() {
                 "No disponible"
             } else {
@@ -501,31 +534,25 @@ impl TrackPage {
             ui::text(canvas, line, x, rect.y + 23 + 9 * row, ink);
         }
         let foot = rect.bottom() - 10;
-        match &card.track {
-            _ if card.error.is_some() && !self.editing() => {
-                ui::text(canvas, card.badge, x, foot, ui::RED);
+        if let Some((badge, ink)) = card.badge {
+            ui::text(canvas, badge, x, foot, ink);
+        } else if let Some(track) = &card.track {
+            match card.record {
+                Some(lap) => ui::text(canvas, &fmt_clock(Some(lap)), x, foot, ui::TEXT),
+                None => ui::text(canvas, &metres(track), x, foot, ui::STONE_LIGHT),
+            };
+            let right = rect.right() - 4;
+            if matches!(ai, Some(Answer::Lap { .. })) {
+                let x = right - ui::measure("IA");
+                ui::text(canvas, "IA", x, foot, ui::CYAN);
             }
-            Some(track) => {
-                match card.record {
-                    Some(lap) => ui::text(canvas, &fmt_clock(Some(lap)), x, foot, ui::TEXT),
-                    None => ui::text(canvas, &metres(track), x, foot, ui::STONE_LIGHT),
-                };
-                let right = rect.right() - 4;
-                if matches!(ai, Some(Answer::Lap { .. })) {
-                    let x = right - ui::measure("IA");
-                    ui::text(canvas, "IA", x, foot, ui::CYAN);
-                }
-                if let Some(medal) = card.medal(ai) {
-                    let x = right - ui::measure("IA") - 10;
-                    let ink = medal_ink(medal);
-                    ui::icon_outlined(canvas, ui::Icon::Dot, x, foot + 1, ink, ui::NIGHT);
-                }
-                if self.purpose == Purpose::Play {
-                    goals::pips(canvas, &card.goals(ai), right, rect.y + 4);
-                }
+            if let Some(medal) = card.medal(ai) {
+                let x = right - ui::measure("IA") - 10;
+                let ink = medal_ink(medal);
+                ui::icon_outlined(canvas, ui::Icon::Dot, x, foot + 1, ink, ui::NIGHT);
             }
-            None => {
-                ui::text(canvas, "EN BLANCO", x, foot, ui::STONE_LIGHT);
+            if self.purpose == Purpose::Play {
+                goals::pips(canvas, &card.goals(ai), right, rect.y + 4);
             }
         }
     }
@@ -573,7 +600,7 @@ impl TrackPage {
             .right()
             .draw(canvas, rect.right() - 5, below);
         let (note, ink) = match &card.track {
-            _ if card.error.is_some() && !self.editing() => {
+            _ if card.error.is_some() => {
                 let note = if card.track.is_some() {
                     "INTRO DICE POR QUÉ"
                 } else {

@@ -1,12 +1,15 @@
 //! Crossings and bridges.
 
+use kart_core::geometry::dist;
+use kart_core::levels::Over;
 use kart_core::rng::Rng;
-use kart_core::trackcheck::analyze;
+use kart_core::trackcheck::{analyze, probe_centerline};
 use kart_core::trackfile::{TrackSpec, build_track, load_track_file};
 use kart_render::ui::LINE;
-use kartlab::app::{Key, MouseButton};
+use kartlab::app::{Key, MouseButton, Pointer};
 use kartlab::editor::{EditorModel, PanelButton};
 
+use crate::common::assert_picture;
 use crate::harness::{Session, shipped, shipped_spec};
 
 /// A figure eight drawn from the template for a new circuit: one corner out, five dragged.
@@ -269,7 +272,110 @@ fn when_the_cut_goes_the_crossing_stays_and_says_why() {
     assert_eq!(missing.crossing, Some(0));
     assert!(!missing.points.is_empty());
     let target = s.track_file("x.json");
-    assert!(!s.app_mut().save(Some(target)));
+    assert!(s.app_mut().save(Some(target.clone())));
+    assert!(s.app().is_draft() && !target.exists());
+}
+
+/// The start line on the screen.
+fn start_line(s: &Session) -> (i32, i32) {
+    let [x, y] = s.spec().start.expect("a design with crossings");
+    s.px(x, y)
+}
+
+/// In the eight, the middle of the straight from the first corner to the second one: the only
+/// place of that side with 30 m of straight road before the line and after it.
+const OTHER_STRAIGHT: [f64; 2] = [-160.7, -10.6];
+
+#[test]
+fn the_start_line_is_dragged_along_the_road() {
+    let mut s = Session::shipped("ocho");
+    let before = s.spec();
+    let line = start_line(&s);
+    s.move_to(line);
+    s.frame();
+    assert_eq!(s.stage.ctx.window.pointer, Pointer::Hand);
+    // To the other straight, with the pointer on the grass beside it.
+    let [x, y] = OTHER_STRAIGHT;
+    let beside = s.px(x - 14.0, y - 3.6);
+    s.drag(line, beside);
+    let [x, y] = s.spec().start.unwrap();
+    assert!(dist([x, y], OTHER_STRAIGHT) < 4.0, "{x} {y}");
+    assert!(s.valid());
+    let track = build_track(&s.spec()).unwrap();
+    let place = track.locate_following(x, y, Some(0));
+    assert!(place.lateral.abs() < 0.1, "in the middle of the road");
+    assert!(dist(track.points[0], [x, y]) < 1.0, "the lap starts there");
+    let moved_back = TrackSpec {
+        start: before.start,
+        ..s.spec()
+    };
+    assert_eq!(moved_back, before, "nothing else has moved");
+    assert_eq!(s.app().model().undo_depth(), 1);
+    s.ctrl('z');
+    assert_eq!(s.spec(), before);
+}
+
+#[test]
+fn the_same_road_goes_over_wherever_the_start_line_is() {
+    let mut s = Session::shipped("ocho_puente");
+    // The heading of the road on top at the bridge.
+    let on_top = |s: &Session| {
+        let track = build_track(&s.spec()).unwrap();
+        let cut = track.crossings[0];
+        let at = match s.spec().bridge.unwrap().over {
+            Over::First => cut.index_a,
+            Over::Second => cut.index_b,
+        };
+        let ([ax, ay], [bx, by]) = (track.points[at], track.points[at + 1]);
+        (by - ay).atan2(bx - ax)
+    };
+    let (before, over) = (on_top(&s), s.spec().bridge.unwrap().over);
+    // Past one of its two branches: the first one is now the other.
+    let [x, y] = OTHER_STRAIGHT;
+    let (line, side) = (start_line(&s), s.px(x, y));
+    s.drag(line, side);
+    assert_ne!(s.spec().bridge.unwrap().over, over);
+    assert!((on_top(&s) - before).abs() < 0.05);
+    // And back, past the other one.
+    let (line, side) = (start_line(&s), s.px(206.6, -54.3));
+    s.drag(line, side);
+    assert_eq!(s.spec().bridge.unwrap().over, over);
+    assert!((on_top(&s) - before).abs() < 0.05 && s.valid());
+}
+
+#[test]
+fn a_start_line_in_a_bend_is_in_sight_and_can_be_dragged_out() {
+    let eight = shipped_spec("ocho");
+    let [x, y, _] = eight.corners[3];
+    let away = |p: &[f64; 2]| dist(*p, [x, y]);
+    let road = probe_centerline(&eight).unwrap();
+    let bend = road
+        .into_iter()
+        .min_by(|a, b| away(a).total_cmp(&away(b)))
+        .unwrap();
+    let mut s = Session::design(&TrackSpec {
+        start: Some(bend),
+        ..eight
+    });
+    assert_eq!(s.codes(), ["start_in_curve"]);
+    let line = start_line(&s);
+    s.move_to(line);
+    s.frame();
+    assert_picture(&s.stage.canvas, "editor/start_in_curve.png", 0);
+    let straight = s.px(206.6, -54.3);
+    s.drag(line, straight);
+    assert!(s.valid());
+}
+
+#[test]
+fn without_crossings_the_start_line_is_not_a_handle() {
+    let mut s = Session::shipped("ejemplo");
+    let corners = s.spec().corners.len();
+    let [x, y] = build_track(&s.spec()).unwrap().points[0];
+    let line = s.px(x, y);
+    s.drag(line, (line.0, line.1 + 9));
+    assert_eq!(s.spec().start, None);
+    assert_eq!(s.spec().corners.len(), corners + 1, "a corner, as always");
 }
 
 #[test]
@@ -362,10 +468,10 @@ fn designs_made_with_the_editors_operations_are_judged_like_the_loader() {
     };
     let mut model = EditorModel::new(plain, true);
     let (mut valid, mut bridges) = (0, 0);
-    for _ in 0..60 {
+    for _ in 0..70 {
         let corner = rng.integers(model.spec().corners.len() as u32) as usize;
         let [x, y, _] = model.spec().corners[corner];
-        match rng.integers(6) {
+        match rng.integers(7) {
             0 => {
                 model.declare_crossing(None);
             }
@@ -382,6 +488,9 @@ fn designs_made_with_the_editors_operations_are_judged_like_the_loader() {
                 let (dx, dy) = (rng.uniform(-30.0, 30.0), rng.uniform(-30.0, 30.0));
                 model.move_corner(corner, x + dx, y + dy);
             }
+            5 => {
+                model.move_start(rng.uniform(-200.0, 200.0), rng.uniform(-200.0, 200.0));
+            }
             _ => {
                 model.set_radius(corner, [20.0, 45.0, 70.0][rng.integers(3) as usize], 0.0);
             }
@@ -396,8 +505,9 @@ fn designs_made_with_the_editors_operations_are_judged_like_the_loader() {
         if let Some(bridge) = spec.bridge {
             assert!(bridge.crossing < spec.crossings.len());
         }
+        // A draft is read back as it was, too.
+        assert_eq!(&TrackSpec::from_json(&spec.to_json()).unwrap(), spec);
         if analysis.is_valid() {
-            assert_eq!(&TrackSpec::from_json(&spec.to_json()).unwrap(), spec);
             valid += 1;
             bridges += u32::from(spec.bridge.is_some());
         }

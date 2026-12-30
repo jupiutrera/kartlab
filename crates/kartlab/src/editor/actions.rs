@@ -218,41 +218,52 @@ impl EditorApp {
         }
     }
 
-    /// Write the design to `target` (its own file if `None`), if and only if it is valid.
+    /// Write the design to `target` (its own file if `None`). One with problems goes to the
+    /// draft of that file, and the circuit stays as it was: the game never gets it half done.
     /// It never overwrites a file other than the one being edited.
     pub fn save(&mut self, target: Option<PathBuf>) -> bool {
         self.refresh();
-        let problems = self.checked.analysis.problems.len();
-        if problems > 0 {
-            let s = if problems == 1 { "" } else { "s" };
-            let text = format!("No se guarda: hay {problems} problema{s}");
-            self.say(text, Tone::Error, 6.0);
-            return false;
-        }
         let target = target.or_else(|| self.path.clone()).unwrap_or_else(|| {
             let name = format!("{}.json", files::slugify(&self.spec().name));
             self.root.join("tracks").join(name)
         });
+        let target = files::circuit_of(&target).unwrap_or(target);
         let own = self
             .path
             .as_ref()
             .is_some_and(|own| files::same_file(&target, own));
-        let shown = files::short_path(&target, &self.root);
-        if target.exists() && !own {
+        if let Some(taken) = files::taken(&target).filter(|_| !own) {
+            let shown = files::short_path(&taken, &self.root);
             let text = format!("Ya existe {shown}. Usa otro nombre");
             self.say(text, Tone::Error, 6.0);
             return false;
         }
-        if let Err(error) = self.spec().save(&target) {
-            let text = format!("No se pudo escribir {}: {error}", target.display());
+        let problems = self.checked.analysis.problems.len();
+        let draft = files::draft_of(&target);
+        let file = if problems > 0 { &draft } else { &target };
+        if let Err(error) = self.spec().save(file) {
+            let text = format!("No se pudo escribir {}: {error}", file.display());
             self.say(text, Tone::Error, 6.0);
             return false;
         }
-        self.path = Some(target);
         self.model.mark_saved();
-        let length = self.checked.analysis.length.unwrap_or_default();
-        let metres = fmt_count(length.round_ties_even() as u64);
-        self.say(format!("Guardado {shown} ({metres} m)"), Tone::Ok, 4.5);
+        self.draft = problems > 0;
+        if self.draft {
+            let s = if problems == 1 { "" } else { "s" };
+            let text = format!("Guardado como borrador: tiene {problems} problema{s}");
+            self.say(text, Tone::Warn, 6.0);
+        } else if draft.exists() && std::fs::remove_file(&draft).is_err() {
+            // The editor would go on with it the next time.
+            let shown = files::short_path(&draft, &self.root);
+            let text = format!("Guardado, pero no se pudo borrar {shown}");
+            self.say(text, Tone::Warn, 8.0);
+        } else {
+            let shown = files::short_path(&target, &self.root);
+            let length = self.checked.analysis.length.unwrap_or_default();
+            let metres = fmt_count(length.round_ties_even() as u64);
+            self.say(format!("Guardado {shown} ({metres} m)"), Tone::Ok, 4.5);
+        }
+        self.path = Some(target);
         true
     }
 

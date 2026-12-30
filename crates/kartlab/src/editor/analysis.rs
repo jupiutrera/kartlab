@@ -1,9 +1,9 @@
 //! The validator's verdict on the design, with what is needed to draw its road.
 
-use kart_core::geometry::{Point, find_crossings, segment_lengths};
+use kart_core::geometry::{Point, dist, find_crossings, segment_lengths};
 use kart_core::levels::{Over, bridge_reach, deck_half_length, tunnel_half_length};
-use kart_core::math::modulo;
-use kart_core::trackcheck::{Analysis, analyze, match_declared};
+use kart_core::math::{argmin, modulo};
+use kart_core::trackcheck::{Analysis, Problem, analyze, match_declared, probe_centerline};
 use kart_core::trackfile::TrackSpec;
 
 /// The stretches of the road around the bridge, one flag per sample.
@@ -27,6 +27,12 @@ pub struct Road {
 }
 
 impl Road {
+    /// The sample of the start line of `spec`, which may have moved since this was made.
+    pub fn start(&self, spec: &TrackSpec) -> usize {
+        let nearest = |start| argmin(self.centre.iter().map(|p| dist(*p, start)));
+        spec.start.map_or(0, nearest)
+    }
+
     pub fn offset(&self, by: f64) -> Vec<Point> {
         let along = self.centre.iter().zip(&self.normals);
         along
@@ -46,7 +52,13 @@ pub struct Checked {
 impl Checked {
     pub fn new(spec: &TrackSpec) -> Self {
         let analysis = analyze(spec, true);
-        let road = analysis.points.clone().map(|centre| {
+        let centre = analysis.points.clone().or_else(|| {
+            // With only the start line out of place there is a road, and the line has to be in
+            // sight to be moved.
+            let only_that = analysis.problems.iter().all(Problem::is_of_start);
+            only_that.then(|| probe_centerline(spec)).flatten()
+        });
+        let road = centre.map(|centre| {
             let n = centre.len();
             let normals = (0..n)
                 .map(|i| {

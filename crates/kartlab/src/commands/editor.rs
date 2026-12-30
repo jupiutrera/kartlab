@@ -3,8 +3,7 @@
 use std::path::PathBuf;
 
 use clap::Args;
-use kart_core::trackfile::TrackSpec;
-use kartlab::editor::{EditorApp, EditorOptions, new_track};
+use kartlab::editor::{EditorApp, EditorOptions, files, new_track};
 use kartlab::paths::Paths;
 use kartlab::play::rival;
 use kartlab::screens::menu::editor_options;
@@ -24,29 +23,22 @@ pub struct Options {
 }
 
 pub fn run(options: Options) -> Result<(), String> {
-    let (spec, new) = match &options.track {
-        Some(path) if !options.new => {
-            let spec = TrackSpec::load(path)
-                .map_err(|error| format!("No se pudo abrir el circuito:\n{error}"))?;
-            (spec, false)
-        }
-        Some(path) if path.exists() => {
-            return Err(format!(
-                "{} ya existe: quita --new para editarlo (no se sobrescribe un circuito)",
-                path.display()
-            ));
-        }
-        _ => (new_track(), true),
-    };
     let paths = Paths::discover();
     let program = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("kartlab"));
-    let editor = EditorApp::new(
-        spec,
-        options.track,
-        EditorOptions {
-            new,
-            ..editor_options(&paths, &program, rival::usual(&paths))
-        },
-    );
+    let setup = editor_options(&paths, &program, rival::usual(&paths));
+    let editor = match options.track {
+        Some(file) if !options.new => EditorApp::open(&file, setup)
+            .map_err(|error| format!("No se pudo abrir el circuito:\n{error}"))?,
+        file => {
+            if let Some(taken) = file.as_deref().and_then(files::taken) {
+                return Err(format!(
+                    "{} ya existe: quita --new para editarlo (no se sobrescribe un circuito)",
+                    taken.display()
+                ));
+            }
+            let setup = EditorOptions { new: true, ..setup };
+            EditorApp::new(new_track(), file, setup)
+        }
+    };
     show(Box::new(editor), &options.window)
 }

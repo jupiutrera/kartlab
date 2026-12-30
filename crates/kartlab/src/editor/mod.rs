@@ -8,7 +8,11 @@
 //! panel offers `C` (or a click on the notice) to declare it at the real point. A crossing is
 //! chosen with a click on its X; then `B` swaps level crossing and bridge, `O` picks the branch
 //! that goes over and Del removes it. Dragging a corner moves the declared points with the real
-//! cut; if the cut goes away the crossing stays and is shown in red with its reason.
+//! cut; if the cut goes away the crossing stays and is shown in red with its reason. The start
+//! line of these circuits is in the file, so it can be dragged too.
+//!
+//! A design with problems is saved as a draft (`files::DRAFTS`): the circuit that the game races
+//! on stays as it was until the design is valid.
 
 mod actions;
 pub mod analysis;
@@ -28,7 +32,7 @@ use std::sync::Arc;
 
 use kart_core::track::Track;
 use kart_core::trackcheck::Analysis;
-use kart_core::trackfile::TrackSpec;
+use kart_core::trackfile::{TrackFileError, TrackSpec};
 use kart_render::rect::Rect;
 use kart_render::surface::Surface;
 use kart_render::{CANVAS_H, CANVAS_W};
@@ -139,6 +143,8 @@ impl PanelButton {
 enum Hover {
     Corner(usize),
     Crossing(usize),
+    /// The start line, where it can be moved.
+    Start,
     /// A side of the polygon and the world point on it nearest to the pointer.
     Edge(usize, [f64; 2]),
 }
@@ -153,6 +159,7 @@ enum Drag {
         index: usize,
         offset: [f64; 2],
     },
+    Start,
 }
 
 pub struct EditorApp {
@@ -161,6 +168,8 @@ pub struct EditorApp {
     /// The design changed since `checked`.
     stale: bool,
     path: Option<PathBuf>,
+    /// What was saved last, or opened, is the draft of `path`.
+    draft: bool,
     root: PathBuf,
     try_out: Option<TryOut>,
     learn: Option<TryOut>,
@@ -199,6 +208,7 @@ impl EditorApp {
             model: EditorModel::new(spec, !options.new),
             stale: false,
             path,
+            draft: false,
             root: options.root,
             try_out: options.try_out,
             learn: options.learn,
@@ -225,6 +235,25 @@ impl EditorApp {
         app
     }
 
+    /// Edit the circuit in `file`. If it was left as a draft it goes on from there, and an undo
+    /// goes back to the circuit as it was saved.
+    pub fn open(file: &Path, options: EditorOptions) -> Result<Self, TrackFileError> {
+        let circuit = files::circuit_of(file).unwrap_or_else(|| file.to_owned());
+        let draft = files::draft_of(&circuit);
+        if !draft.exists() {
+            let spec = TrackSpec::load(&circuit)?;
+            return Ok(Self::new(spec, Some(circuit), options));
+        }
+        let spec = TrackSpec::load(&draft)?;
+        let saved = TrackSpec::load(&circuit).ok();
+        let mut app = Self::new(spec, Some(circuit), options);
+        app.draft = true;
+        if let Some(saved) = saved {
+            app.model = app.model.since(saved);
+        }
+        Ok(app)
+    }
+
     pub fn model(&self) -> &EditorModel {
         &self.model
     }
@@ -243,8 +272,13 @@ impl EditorApp {
         self.ai
     }
 
+    /// The file of the circuit, whether or not the design is only its draft for now.
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
+    }
+
+    pub fn is_draft(&self) -> bool {
+        self.draft
     }
 
     pub fn view(&self) -> &Viewport {
@@ -309,7 +343,7 @@ impl EditorApp {
 
     /// Have the AI try a valid design once nobody is changing it.
     fn follow_trial(&mut self, interactive: bool) {
-        let held = matches!(self.drag, Some((Drag::Corner { .. }, _)));
+        let held = matches!(self.drag, Some((Drag::Corner { .. } | Drag::Start, _)));
         let settled = !held && (!interactive || self.now - self.changed_at >= SETTLED);
         let valid = self.checked.analysis.problems.is_empty();
         self.ai = self
@@ -324,7 +358,7 @@ impl EditorApp {
         ctx.window.title = format!("{}{mark}, {TITLE}", self.spec().name);
         ctx.window.pointer = match (&self.drag, self.hover) {
             (Some(_), _) => Pointer::Move,
-            (None, Some(Hover::Corner(_) | Hover::Crossing(_))) => Pointer::Hand,
+            (None, Some(Hover::Corner(_) | Hover::Crossing(_) | Hover::Start)) => Pointer::Hand,
             (None, Some(Hover::Edge(..))) => Pointer::Cross,
             (None, None) => Pointer::Arrow,
         };
@@ -337,9 +371,13 @@ impl Activity for EditorApp {
         self.title_before.clone_from(&ctx.window.title);
         self.follow_window(ctx);
         let opened = self.path.as_ref().filter(|_| !self.model.dirty());
-        if let Some(path) = opened {
-            let text = format!("Abierto {}", files::short_path(path, &self.root));
-            self.say(text, Tone::Info, 4.5);
+        if self.draft && self.model.undo_depth() > 0 {
+            let text = "Abierto el borrador. Ctrl + Z vuelve al circuito guardado";
+            self.say(text, Tone::Info, 6.0);
+        } else if let Some(path) = opened {
+            let draft = self.draft.then(|| files::draft_of(path));
+            let shown = files::short_path(draft.as_ref().unwrap_or(path), &self.root);
+            self.say(format!("Abierto {shown}"), Tone::Info, 4.5);
         } else if self.model.dirty() {
             self.say("Clic en un borde para añadir esquinas", Tone::Info, 4.5);
         }

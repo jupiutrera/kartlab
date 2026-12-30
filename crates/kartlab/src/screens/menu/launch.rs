@@ -5,7 +5,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use kart_core::track::Track;
-use kart_core::trackfile::TrackSpec;
 use kart_render::camera::CameraKind;
 use kart_train::run::RunPaths;
 
@@ -228,22 +227,20 @@ fn learn(hub: &mut Hub, flow: &Flow, ctx: &mut Context) {
 }
 
 fn editor(hub: &mut Hub, flow: &Flow, ctx: &mut Context) {
-    let (spec, path, new) = if flow.track == NEW {
-        (new_track(), None, true)
-    } else {
-        let file = flow.track.strip_prefix("file:").unwrap_or(&flow.track);
-        let path = hub.paths.root.join(file);
-        match TrackSpec::load(&path) {
-            Ok(spec) => (spec, Some(path), false),
-            Err(error) => return hub.say("No se pudo abrir el circuito", error.to_string()),
-        }
-    };
     let usual = hub.opponent();
-    let options = EditorOptions {
-        new,
-        ..editor_options(&hub.paths, &hub.trainer, usual)
-    };
-    ctx.open(Box::new(EditorApp::new(spec, path, options)));
+    let options = editor_options(&hub.paths, &hub.trainer, usual);
+    if flow.track == NEW {
+        let options = EditorOptions {
+            new: true,
+            ..options
+        };
+        return ctx.open(Box::new(EditorApp::new(new_track(), None, options)));
+    }
+    let file = flow.track.strip_prefix("file:").unwrap_or(&flow.track);
+    match EditorApp::open(&hub.paths.root.join(file), options) {
+        Ok(editor) => ctx.open(Box::new(editor)),
+        Err(error) => hub.say("No se pudo abrir el circuito", error.to_string()),
+    }
 }
 
 /// An editor that can drive a design, and have the AI learn it, on top of itself. `usual` is

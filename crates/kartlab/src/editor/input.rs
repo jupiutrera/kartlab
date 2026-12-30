@@ -8,6 +8,7 @@ use crate::app::{Context, Event, Key, MouseButton};
 /// How near the pointer has to be, in canvas pixels.
 const CORNER_PICK: f64 = 4.0;
 const CROSSING_PICK: f64 = 4.0;
+const START_PICK: f64 = 4.0;
 const EDGE_PICK: f64 = 3.0;
 /// One notch of the wheel over a corner (five times with Shift), and one key press (m).
 const RADIUS_STEP: f64 = 2.0;
@@ -24,6 +25,18 @@ fn distance2(a: (f64, f64), b: (f64, f64)) -> f64 {
 
 fn floats((x, y): (i32, i32)) -> (f64, f64) {
     (f64::from(x), f64::from(y))
+}
+
+/// The point of the segment from `a` to `b` nearest to the pointer.
+fn foot(pos: (f64, f64), a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let length2 = dx * dx + dy * dy;
+    let t = if length2 == 0.0 {
+        0.0
+    } else {
+        (((pos.0 - a.0) * dx + (pos.1 - a.1) * dy) / length2).clamp(0.0, 1.0)
+    };
+    (a.0 + t * dx, a.1 + t * dy)
 }
 
 /// The nearest of `points` within `reach` of the pointer; the last one on a tie, which is the
@@ -60,19 +73,22 @@ impl EditorApp {
         let pos = floats(pos);
         let n = self.spec().corners.len();
         let feet: Vec<(f64, f64)> = (0..n)
-            .map(|i| {
-                let (a, b) = (self.corner_screen(i), self.corner_screen((i + 1) % n));
-                let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-                let length2 = dx * dx + dy * dy;
-                let t = if length2 == 0.0 {
-                    0.0
-                } else {
-                    (((pos.0 - a.0) * dx + (pos.1 - a.1) * dy) / length2).clamp(0.0, 1.0)
-                };
-                (a.0 + t * dx, a.1 + t * dy)
-            })
+            .map(|i| foot(pos, self.corner_screen(i), self.corner_screen((i + 1) % n)))
             .collect();
         nearest(pos, feet.iter().copied(), EDGE_PICK).map(|i| (i, self.view.to_world(feet[i])))
+    }
+
+    /// Whether the start line is under the pointer. Only a circuit with crossings says where it
+    /// goes; in the others it is always on the straightest stretch.
+    fn on_start(&self, pos: (i32, i32)) -> bool {
+        let Some(road) = &self.checked.road else {
+            return false;
+        };
+        let start = road.start(self.spec());
+        let ends = [&road.left, &road.right].map(|side| self.view.to_screen(side[start]));
+        let line = foot(floats(pos), ends[0], ends[1]);
+        !self.spec().crossings.is_empty()
+            && nearest(floats(pos), [line].into_iter(), START_PICK).is_some()
     }
 
     pub(super) fn update_hover(&mut self) {
@@ -84,6 +100,8 @@ impl EditorApp {
                 Some(Hover::Crossing(k))
             } else if let Some(i) = self.pick_corner(pos) {
                 Some(Hover::Corner(i))
+            } else if self.on_start(pos) {
+                Some(Hover::Start)
             } else {
                 self.pick_edge(pos).map(|(i, at)| Hover::Edge(i, at))
             }
@@ -156,7 +174,7 @@ impl EditorApp {
     }
 
     fn end_drag(&mut self) {
-        if let Some((Drag::Corner { .. }, _)) = self.drag.take() {
+        if let Some((Drag::Corner { .. } | Drag::Start, _)) = self.drag.take() {
             self.model.end_drag();
             self.changed();
         }
@@ -199,6 +217,10 @@ impl EditorApp {
             self.model.begin_drag();
             let offset = [cx - wx, cy - wy];
             self.drag = Some((Drag::Corner { index, offset }, MouseButton::Left));
+        } else if self.on_start(pos) {
+            (self.selected, self.selected_crossing) = (None, None);
+            self.model.begin_drag();
+            self.drag = Some((Drag::Start, MouseButton::Left));
         } else if let Some((edge, [x, y])) = self.pick_edge(pos) {
             if self.spec().corners.len() >= MAX_CORNERS {
                 let text = format!("Como máximo {MAX_CORNERS} esquinas");
@@ -232,6 +254,12 @@ impl EditorApp {
                     (x, y) = (grid(x), grid(y));
                 }
                 if self.model.move_corner(index, x, y) {
+                    self.changed();
+                }
+            }
+            Some((Drag::Start, _)) => {
+                let [x, y] = self.view.to_world(floats(pos));
+                if self.model.move_start(x, y) {
                     self.changed();
                 }
             }

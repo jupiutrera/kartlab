@@ -85,6 +85,14 @@ impl EditorModel {
         }
     }
 
+    /// An undo goes back to `earlier`.
+    pub fn since(mut self, earlier: TrackSpec) -> Self {
+        if earlier != self.spec {
+            self.undo.push_back(earlier);
+        }
+        self
+    }
+
     pub fn spec(&self) -> &TrackSpec {
         &self.spec
     }
@@ -281,6 +289,12 @@ impl EditorModel {
 
     pub fn remove_crossing(&mut self, index: usize) -> bool {
         self.apply(trackedit::remove_crossing(&self.spec, index))
+    }
+
+    /// Put the start line where the road passes nearest to (x, y). False if nothing changed:
+    /// without crossings the line goes by itself on a straight.
+    pub fn move_start(&mut self, x: f64, y: f64) -> bool {
+        trackedit::move_start(&self.spec, [x, y]).is_some_and(|spec| self.apply(spec))
     }
 
     /// Level crossing <-> bridge.

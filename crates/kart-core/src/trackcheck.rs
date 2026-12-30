@@ -89,6 +89,14 @@ impl Problem {
     pub fn is_cut(&self) -> bool {
         ["polygon_cross", "self_crossing", "crossing_undeclared"].contains(&self.code)
     }
+
+    /// The start line is in a bad place: moving it is the way out.
+    pub fn is_of_start(&self) -> bool {
+        matches!(
+            self.code,
+            "start_off_track" | "start_in_curve" | "crossing_start" | "bridge_ramp_start"
+        )
+    }
 }
 
 /// A design analysed.

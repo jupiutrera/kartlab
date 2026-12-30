@@ -26,6 +26,20 @@ fn rounded(p: Point) -> Point {
     p.map(|v| round_to(v, COORD_DECIMALS))
 }
 
+/// The point of the centerline nearest to `p`.
+fn nearest_on(points: &[Point], p: Point) -> Point {
+    let n = points.len();
+    let foot = |i: usize| {
+        let (a, b) = (points[i], points[(i + 1) % n]);
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let length2 = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
+        let t = ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / length2;
+        let t = t.clamp(0.0, 1.0);
+        [a[0] + t * d[0], a[1] + t * d[1]]
+    };
+    foot(argmin((0..n).map(|i| dist(foot(i), p))))
+}
+
 /// The real crossings of a centerline that no declared crossing names yet.
 fn free_among(found: &[Crossing], declared: &[Point]) -> Vec<Crossing> {
     let taken = match_declared(found, declared);
@@ -93,10 +107,47 @@ pub fn toggle_bridge(spec: &TrackSpec, index: usize) -> Option<TrackSpec> {
 pub fn flip_over(spec: &TrackSpec, index: usize) -> Option<TrackSpec> {
     let mut changed = spec.clone();
     let bridge = changed.bridge.as_mut().filter(|b| b.crossing == index)?;
-    bridge.over = match bridge.over {
+    bridge.over = the_other(bridge.over);
+    Some(changed)
+}
+
+fn the_other(branch: Over) -> Over {
+    match branch {
         Over::First => Over::Second,
         Over::Second => Over::First,
-    };
+    }
+}
+
+/// Put the start line where the road passes nearest to `near`. `None` without crossings, where
+/// the line goes by itself on the straightest stretch, or if there is no road.
+///
+/// The branches of a bridge are named in driving order from the start line. If the line goes
+/// past one of them the names swap, so the road on top is still the same.
+pub fn move_start(spec: &TrackSpec, near: Point) -> Option<TrackSpec> {
+    if spec.crossings.is_empty() {
+        return None;
+    }
+    let points = probe_centerline(spec)?;
+    let place = rounded(nearest_on(&points, near));
+    let mut changed = spec.clone();
+    changed.start = Some(place);
+    if let Some(bridge) = &mut changed.bridge {
+        let found = find_crossings(&points);
+        let named = match_declared(&found, &spec.crossings);
+        if let Some(&Some(k)) = named.get(bridge.crossing) {
+            let n = points.len();
+            // Which branch comes first after a start line at `start`.
+            let a_first = |start: Point| {
+                let from = argmin(points.iter().map(|p| dist(*p, start)));
+                let ahead = |index: usize| (index + n - from) % n;
+                ahead(found[k].index_a) < ahead(found[k].index_b)
+            };
+            // Without a `start` the loader picks the place: sample 0.
+            if a_first(spec.start.unwrap_or(points[0])) != a_first(place) {
+                bridge.over = the_other(bridge.over);
+            }
+        }
+    }
     Some(changed)
 }
 
@@ -153,16 +204,7 @@ pub fn follow_crossings(spec: &TrackSpec, before: Option<&TrackSpec>) -> TrackSp
 /// The start line on the road again: the nearest point of the centerline, if the road passed
 /// near it and it is off the road now.
 fn follow_start(points: &[Point], start: Point) -> Point {
-    let n = points.len();
-    let foot = |i: usize| {
-        let (a, b) = (points[i], points[(i + 1) % n]);
-        let d = [b[0] - a[0], b[1] - a[1]];
-        let length2 = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
-        let t = ((start[0] - a[0]) * d[0] + (start[1] - a[1]) * d[1]) / length2;
-        let t = t.clamp(0.0, 1.0);
-        [a[0] + t * d[0], a[1] + t * d[1]]
-    };
-    let nearest = foot(argmin((0..n).map(|i| dist(foot(i), start))));
+    let nearest = nearest_on(points, start);
     let away = dist(nearest, start);
     if away <= FOLLOW_TOLERANCE || away > START_FOLLOW {
         start

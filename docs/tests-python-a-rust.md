@@ -123,3 +123,8 @@ Las referencias se comparan píxel a píxel, sin margen, en Windows y en Linux. 
 - Los objetivos (24 de diciembre de 2026): `menu_track.png`, `menu_known.png` y `menu_loading.png`, por los cuadros de las tarjetas y los nombres en la franja. En `menu_known.png`, además, dos circuitos con objetivos hechos.
 - La IA en el editor (24 de diciembre de 2026): `editor/ai_lap.png` y `editor/ai_stops.png` son nuevas. Las demás del editor no cambian: en ellas no conduce ninguna IA.
 - La flecha del minimapa (30 de diciembre de 2026): `live_3d.png`. Señala el kart que sigue la cámara, la última versión; antes señalaba el fantasma más antiguo.
+- Borradores y línea de meta en el editor (30 de diciembre de 2026):
+  - `editor/refused_save.png`: guardar con un problema ya no se rechaza. El aviso dice que es un borrador, y el panel también. En `editor/scenarios.json`, el mensaje y el asterisco de ese recorrido son los de antes; la excepción está en `tests/editor/pictures.rs` (`CHANGED`).
+  - `editor/help.png`: una fila para la meta, y F5 y F6 juntas.
+  - `menu_editor.png`: un fichero dañado dice «NO VÁLIDO», no «EN BLANCO».
+  - Nuevas: `editor/start_in_curve.png` y `menu_drafts.png`.

@@ -4,6 +4,30 @@ use std::path::{Component, Path, PathBuf};
 
 pub use super::slug::slugify;
 
+/// The folder of the designs that are not valid yet, beside the circuits. Nothing is raced or
+/// learned from there.
+pub const DRAFTS: &str = "borradores";
+
+/// The draft of the circuit in `file`.
+pub fn draft_of(file: &Path) -> PathBuf {
+    file.with_file_name(DRAFTS)
+        .join(file.file_name().unwrap_or_default())
+}
+
+/// The circuit that `file` is a draft of; `None` if it is not a draft.
+pub fn circuit_of(file: &Path) -> Option<PathBuf> {
+    let folder = file.parent()?;
+    let is_draft = folder.file_name()? == DRAFTS;
+    is_draft.then(|| folder.with_file_name(file.file_name().unwrap_or_default()))
+}
+
+/// What already has the name of the circuit in `file`: itself or its draft.
+pub fn taken(file: &Path) -> Option<PathBuf> {
+    [file.to_owned(), draft_of(file)]
+        .into_iter()
+        .find(|taken| taken.exists())
+}
+
 /// The file a "save as" answer means: a bare name goes to `<root>/tracks/<slug>.json`;
 /// anything with a folder or a `.json` ending is a path, relative to the project `root`.
 ///

@@ -22,6 +22,9 @@ records/
 # Lo que la IA ha aprendido de circuitos sueltos
 pilots/
 
+# Circuitos a medio hacer que guarda el editor
+/tracks/borradores/
+
 # Ajustes del jugador y registros de los entrenamientos que lanza el menú
 settings.json
 .settings.json.*.tmp
