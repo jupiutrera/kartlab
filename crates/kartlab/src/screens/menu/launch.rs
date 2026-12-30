@@ -39,16 +39,6 @@ pub struct Deferred {
     pub shown: bool,
 }
 
-/// The camera chosen in the options; `None` leaves it to the screen.
-fn camera(hub: &Hub) -> Option<CameraKind> {
-    match hub.settings.camera.as_str() {
-        "chase" => Some(CameraKind::Chase),
-        "broadcast" => Some(CameraKind::Broadcast),
-        "top" => Some(CameraKind::Top),
-        _ => None,
-    }
-}
-
 pub fn start(menu: &mut MenuScreen, what: Pending, ctx: &mut Context) {
     match what {
         Pending::Entry(flow) => {
@@ -62,6 +52,7 @@ pub fn start(menu: &mut MenuScreen, what: Pending, ctx: &mut Context) {
             if let Some(launch) = flow.entry.launch {
                 run(menu, launch, &flow, ctx);
             }
+            menu.played = Some(flow);
         }
         // The live view goes back to the training page.
         Pending::Live(run) => live(&mut menu.hub, run, ctx),
@@ -95,11 +86,12 @@ fn drive_options(hub: &mut Hub, flow: &Flow, time_trial: bool) -> Result<DriveOp
     Ok(DriveOptions {
         kart_ramp: flow.kart,
         time_trial,
-        camera: camera(hub).unwrap_or(CameraKind::Chase),
+        camera: hub.settings.camera_kind().unwrap_or(CameraKind::Chase),
         variant: hub.settings.light,
         rival: hub.opponent(),
         tempo: hub.settings.tempo.factor(),
         shakes: hub.settings.shake,
+        from_menu: true,
         ..DriveOptions::new(track)
     })
 }
@@ -113,9 +105,9 @@ fn drive(hub: &mut Hub, flow: &Flow, time_trial: bool, ctx: &mut Context) {
 
 fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOptions, Refusal> {
     let versus = mode == Mode::Versus;
-    let (run, track, usual) = if let Some((run, track)) = flow.against.clone() {
-        let usual = hub.opponent().unwrap_or_else(|| run.clone());
-        (run, track, Some(usual))
+    let against = flow.against.is_some();
+    let (run, track) = if let Some(chosen) = flow.against.clone() {
+        chosen
     } else {
         let run = if versus {
             hub.opponent()
@@ -128,7 +120,7 @@ fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOption
             let text = "La carrera no admite circuitos con cruces a nivel.";
             return Err(("Circuito no válido", text.to_owned()));
         }
-        (run, track, None)
+        (run, track)
     };
     let settings = &hub.settings;
     let difficulty = difficulty_of(&settings.race_difficulty)
@@ -136,7 +128,7 @@ fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOption
     Ok(ViewerOptions {
         mode: Some(mode),
         embedded: true,
-        camera: camera(hub),
+        camera: settings.camera_kind(),
         variant: settings.light,
         versus: RaceOptions {
             laps: settings.race_laps,
@@ -149,8 +141,9 @@ fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOption
                 settings.kart_ramp
             },
         },
-        pilots: Some(hub.paths.clone()),
-        usual,
+        pilots: (!against).then(|| hub.paths.clone()),
+        home: Some(hub.paths.clone()),
+        from_menu: !against,
         tempo: settings.tempo.factor(),
         shakes: settings.shake,
         ..ViewerOptions::new(run, track)
@@ -168,7 +161,7 @@ fn view(hub: &mut Hub, flow: &Flow, mode: Mode, ctx: &mut Context) {
 
 fn live(hub: &mut Hub, run: RunPaths, ctx: &mut Context) {
     let options = LiveOptions {
-        camera: camera(hub).unwrap_or(CameraKind::Broadcast),
+        camera: hub.settings.camera_kind().unwrap_or(CameraKind::Broadcast),
         variant: hub.settings.light,
         ..LiveOptions::new(run)
     };
@@ -197,10 +190,11 @@ fn duel(hub: &mut Hub, flow: &Flow, ctx: &mut Context) {
     };
     let options = DriveOptions {
         kart_ramp: flow.kart,
-        camera: camera(hub).unwrap_or(CameraKind::Chase),
+        camera: hub.settings.camera_kind().unwrap_or(CameraKind::Chase),
         variant: hub.settings.light,
         tempo: hub.settings.tempo.factor(),
         shakes: hub.settings.shake,
+        from_menu: true,
         ..DriveOptions::new(Arc::clone(&circuit.track))
     };
     let start = DuelOptions {
@@ -316,6 +310,30 @@ mod tests {
             let (title, _) = track(&mut hub, bad).unwrap_err();
             assert_eq!(title, "Circuito no válido", "{bad}");
         }
+    }
+
+    #[test]
+    fn the_next_circuit_is_of_the_same_kind() {
+        let folder = std::env::temp_dir().join(format!("kartlab-next-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("tracks")).unwrap();
+        for file in ["ejemplo.json", "ocho.json"] {
+            let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tracks");
+            std::fs::copy(shipped.join(file), folder.join("tracks").join(file)).unwrap();
+        }
+        let mut hub = Hub::new(Paths::new(&folder), MenuOptions::default());
+        let mut next = |entry: &str, track: &str| tracks::following(&mut hub, &flow(entry, track));
+        assert_eq!(next("contrarreloj", "eval:7"), "eval:8");
+        assert_eq!(next("contrarreloj", "eval:20"), "eval:1");
+        let random = next("conduccion", "random:5");
+        assert!(random.starts_with("random:") && random != "random:5");
+        assert_eq!(next("contrarreloj", "harbor"), "canyon");
+        assert_eq!(next("contrarreloj", "plateau"), "file:tracks/ejemplo.json");
+        // The eight crosses itself: neither the race nor the duel take it.
+        let last = "file:tracks/ejemplo.json";
+        assert_eq!(next("contrarreloj", last), "file:tracks/ocho.json");
+        assert_eq!(next("carrera", last), "harbor");
+        assert_eq!(next("duelo", last), "harbor");
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

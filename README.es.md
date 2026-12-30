@@ -63,7 +63,8 @@ cargo run --release -- drive --time-trial --track-file tracks/ejemplo.json
 | Tecla | Acción |
 | --- | --- |
 | Flechas o WASD | Girar, acelerar y frenar (con el kart parado, marcha atrás) |
-| Mayús | Derrape: mantener con el volante girado |
+| Mayús o Espacio | Derrape: mantener con el volante girado |
+| Esc o P | Pausa: seguir, reiniciar, opciones, otro circuito o salir |
 | R | Volver a la línea de salida |
 | K | Activar o desactivar la contrarreloj |
 | F, I | Fantasma del récord y fantasma de la IA |
@@ -72,9 +73,13 @@ cargo run --release -- drive --time-trial --track-file tracks/ejemplo.json
 | E, N | Siguiente circuito de evaluación; circuito aleatorio |
 | C, V | Cámara; día, atardecer o noche |
 | T, G | Vista cenital; rayos que ve la IA |
-| P, L | Pausa; modo ligero (30 fps) |
+| L | Modo ligero (30 fps) |
 | F3, F9, F11, F12 | Diagnóstico; sonido; pantalla completa; captura en `capturas/` |
-| H, Esc | Ayuda; volver |
+| H | Ayuda, que también para el juego |
+
+En contrarreloj, duelo y carrera, las teclas de probar cosas (Tab, 1, 2, 3, E y N) no hacen nada: están pegadas a las de conducir. Si la ventana pierde el foco, el juego se pausa solo. Al acabar, los botones de los resultados repiten, pasan al siguiente circuito o vuelven al menú.
+
+![El menú de pausa en una carrera](docs/img/pausa.png)
 
 En **Opciones**, «Velocidad» decide a qué ritmo va todo: Normal, Rápida (la de fábrica, un 25 % más) o Muy rápida (un 50 % más). Son más pasos de la misma simulación por segundo, así que el cronómetro del juego corre igual de deprisa que los karts, y los récords y la IA valen en las tres. «Vibración de cámara» quita la sacudida de los golpes.
 
@@ -84,13 +89,13 @@ En **Opciones**, «Velocidad» decide a qué ritmo va todo: Normal, Rápida (la 
 
 Tres vueltas con cuenta atrás. Tu mejor vuelta en cada circuito se guarda en `records/` y reaparece como un fantasma azul, con la diferencia en vivo bajo el cronómetro. Solo cuentan las vueltas completas y conducidas a mano. Si cambia el circuito o la física del kart, el récord se ignora con un aviso.
 
-Si la IA sabe el circuito, su fantasma corre a tu lado, vuelta contra vuelta: en la primera sale parada, como tú, y en las otras dos da las mejores que sabe. La más rápida marca el **oro**. La plata está a un 5 % y el bronce a un 12 %. Al acabar, la M abre un mapa con los tramos donde ganas y donde pierdes.
+Si la IA sabe el circuito, su fantasma corre a tu lado, vuelta contra vuelta: en la primera sale parada, como tú, y en las otras dos da las mejores que sabe. La más rápida marca el **oro**. La plata está a un 5 % y el bronce a un 12 %. Al acabar, «Comparar» (o la M) abre un mapa con los tramos donde ganas y donde pierdes.
 
 ### Derrape y turbo
 
 ![Derrape con chispas](docs/img/derrape.png)
 
-A más de 36 km/h, con el volante girado y sin pisar la hierba, mantén **Mayús**: el kart desliza y cierra más la curva. Girar hacia dentro la cierra y contravolantear la abre. Al soltar, da un turbo proporcional al tiempo derrapado, con un máximo a los 2,4 s. Las chispas dicen cuánto llevas:
+A más de 36 km/h, con el volante girado y sin pisar la hierba, mantén **Mayús** o **Espacio**: el kart desliza y cierra más la curva. Girar hacia dentro la cierra y contravolantear la abre. Al soltar, da un turbo proporcional al tiempo derrapado, con un máximo a los 2,4 s. Las chispas dicen cuánto llevas:
 
 | Chispas | Derrapando | Turbo |
 |---|---|---|
@@ -159,8 +164,11 @@ cargo run --release -- viewer --mode race --track canyon  # directo a una carrer
 | 0 | Quitar el sabotaje |
 | J | Enjambre (en la progresión) |
 | S | Cámara lenta |
-| WASD, Mayús, Tab, Intro | En la carrera contra la IA: conducir, derrapar, piloto automático y repetir |
-| R, 1, 2, 3, E, N, C, V, G, P, L, F3, F9, F11, F12, H, Esc | Como al conducir |
+| P o Espacio | Pausa |
+| R, 1, 2, 3, E, N, C, V, G, L, F3, F9, F11, F12, H | Como al conducir |
+| Esc | Volver |
+
+En la carrera contra la IA se conduce, se derrapa y se pausa con las mismas teclas que en las demás.
 
 ### Panel cerebro
 

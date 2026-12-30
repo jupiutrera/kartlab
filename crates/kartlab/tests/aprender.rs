@@ -494,7 +494,10 @@ fn a_circuit_it_knows_shows_how_it_learned_it() {
     assert_eq!(probe.stage.depth(), 3);
     probe.stage.frames(60);
     probe.save("carrera.png");
-    probe.stage.press(Key::Escape);
+    // It asks first, and the last line leaves.
+    for key in [Key::Escape, Key::Up, Key::Enter] {
+        probe.stage.press(key);
+    }
     probe.stage.frames(1);
     assert_eq!(probe.stage.depth(), 1);
     assert_eq!(probe.phase(), Phase::Over { learned: true });

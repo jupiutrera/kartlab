@@ -13,6 +13,7 @@ use kart_render::visual::KartVisual;
 use crate::app::Key;
 use crate::panels::brain::Side;
 use crate::panels::chart::{MetricsReader, RewardChart};
+use crate::panels::choices::Choices;
 use crate::play::drivers::{PolicyDriver, Version, format_steps};
 use crate::play::standings::{Controls, RaceOptions};
 use crate::play::versions::{Pick, VersionLibrary};
@@ -36,6 +37,8 @@ pub(crate) struct Shared {
     pub controls: Controls,
     /// The game is paused or the help is open.
     pub interrupted: bool,
+    /// The menu can open the race again on another circuit or with other options.
+    pub from_menu: bool,
     /// The brain panel is open.
     pub brain: bool,
     /// What has to be heard after this frame.
@@ -107,6 +110,11 @@ pub(crate) trait Scene {
     fn shot(&self, shared: &Shared) -> Option<Shot>;
 
     fn overlays(&mut self, _canvas: &mut Surface, _shared: &mut Shared) {}
+
+    /// The buttons under the results, once they are up.
+    fn ending(&mut self) -> Option<&mut Choices> {
+        None
+    }
 
     /// Whether the scene took the key.
     fn key(&mut self, _key: Key, _shared: &mut Shared) -> bool {

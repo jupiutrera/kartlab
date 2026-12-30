@@ -5,6 +5,7 @@
 
 pub mod drive;
 mod duel;
+mod hands;
 pub mod learn;
 pub mod live;
 pub mod losses;

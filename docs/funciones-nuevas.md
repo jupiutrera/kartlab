@@ -315,6 +315,23 @@ Nadie lo ha jugado todavía con las manos. La dificultad está medida con tiempo
 ### Sin comprobar
 Los momentos en que cambia el color y la fuerza de la sacudida solo se pueden juzgar jugando.
 
+## F11. Pausa y final de carrera
+
+**Qué es:** ninguna tecla suelta hace perder una carrera, y al parar o al acabar se elige con un menú.
+
+- **Pausa** (`panels/choices.rs`), con Esc o P al conducir, en contrarreloj, en el duelo y en la carrera contra la IA: Seguir, Reiniciar, Opciones, Otro circuito y Salir. La misma tecla vuelve al juego. También se pausa sola si la ventana pierde el foco.
+- **Teclas que no actúan con algo en juego** (contrarreloj, duelo y carrera): Tab, 1, 2, 3, E y N, que están pegadas a WASD. La R solo se queda en contrarreloj, donde repetir rápido es normal. K cambia de modo solo si se entró en conducción libre.
+- **Derrape con Mayús o con Espacio:** cinco toques de Mayús seguidos abren las teclas especiales de Windows. `screens/hands.rs` lee las teclas para todas las pantallas.
+- **Ayuda:** para el juego, y Esc la cierra. Solo enseña las teclas que valen ahí.
+- **Opciones desde la pausa:** la página del menú sobre la imagen parada. Al volver se aplica solo lo que se haya cambiado.
+- **Resultados con botones:** Repetir, Comparar (contrarreloj), Siguiente, Opciones (carrera) y Menú. Espacio no los pulsa: puede ser el final de un derrape.
+- **Siguiente circuito:** otro aleatorio si era aleatorio, la siguiente evaluación si era una de ellas y, si no, el siguiente con nombre que admita ese modo.
+- **Ver a la IA** no cambia: P o Espacio la paran, Esc vuelve y perder el foco no la detiene.
+
+### Aceptación
+- Esc nunca sale de una carrera sin preguntar. Con los resultados en pantalla sí sale: ya no hay nada que perder.
+- Lo que el menú no puede hacer no se ofrece: sin menú debajo (línea de comandos, editor) no están «Otro circuito» ni «Siguiente».
+
 ---
 
 ## Rechazadas

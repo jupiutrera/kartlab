@@ -17,6 +17,7 @@ use kart_render::surface::Surface;
 use kart_render::ui;
 use kartlab::panels::brain::{BrainData, BrainPanel, Side};
 use kartlab::panels::chart::{MetricsReader, MetricsRow, RewardChart};
+use kartlab::panels::choices::{Choice, Choices};
 use kartlab::panels::overlays::{self, HelpRow, Standing};
 use kartlab::panels::racehud::{self, Results};
 use kartlab::panels::title::{MenuEntry, TitleScreen, veil};
@@ -302,6 +303,16 @@ const TRIAL_ROWS: [(&str, u8); 4] = [
     ("Antes: 1:21,50", ui::STONE_LIGHT),
 ];
 
+/// The buttons of a race from the menu: the widest row there is.
+fn next() -> Choices {
+    Choices::over(vec![
+        Choice::Repeat,
+        Choice::NextTrack,
+        Choice::Rules,
+        Choice::Menu,
+    ])
+}
+
 #[test]
 fn results_match_the_reference() {
     let owned = race_rows();
@@ -336,9 +347,8 @@ fn results_match_the_reference() {
                 title,
                 place,
                 lines,
-                footer: "Intro repetir, Esc salir",
             };
-            racehud::results(&mut canvas, &mut hud, &what, age);
+            racehud::results(&mut canvas, &mut hud, &what, &mut next(), age);
             canvas
         })
         .collect();
@@ -925,9 +935,9 @@ fn the_results_card_covers_no_panel_of_a_view_from_above() {
             title: "Resultados",
             place: None,
             lines: &TRIAL_ROWS,
-            footer: "Intro repetir, Esc salir",
         };
-        let card = racehud::results(&mut canvas, &mut hud, &what, 1.0).expect("the card shows");
+        let card = racehud::results(&mut canvas, &mut hud, &what, &mut next(), 1.0);
+        let card = card.expect("the card shows");
         assert!(canvas.rect().union(&card) == canvas.rect());
         assert!(
             others.iter().all(|panel| !panel.overlaps(&card)),

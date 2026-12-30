@@ -14,6 +14,8 @@ use kart_render::surface::Surface;
 use kart_render::ui::{self, Text, rgb};
 use kart_render::{CANVAS_H, CANVAS_W};
 
+use super::choices::Choices;
+
 /// The speed plate of the HUD starts here: the place sits above it.
 const SPEED_TOP: i32 = 159;
 
@@ -148,8 +150,6 @@ pub struct Results<'a> {
     /// The rows of the table, cells apart by two spaces; a row with one cell is a sentence that
     /// spans the columns.
     pub lines: &'a [(&'a str, Ink)],
-    /// The keys.
-    pub footer: &'a str,
 }
 
 /// The cells of a row: apart by two spaces or more.
@@ -181,9 +181,15 @@ fn results_spot(w: i32, h: i32, panels: &[Rect]) -> Rect {
     )
 }
 
-/// The results panel: a big place (if any), the title, the table and the keys, `age` seconds
-/// after the finish. Returns where the card is once it shows.
-pub fn results(canvas: &mut Surface, hud: &mut Hud, what: &Results, age: f64) -> Option<Rect> {
+/// The results panel: a big place (if any), the title, the table and what can be done next,
+/// `age` seconds after the finish. Returns where the card is once it shows.
+pub fn results(
+    canvas: &mut Surface,
+    hud: &mut Hud,
+    what: &Results,
+    next: &mut Choices,
+    age: f64,
+) -> Option<Rect> {
     let alpha = (age / 0.4).clamp(0.0, 1.0);
     if alpha <= 0.0 {
         return None;
@@ -212,19 +218,16 @@ pub fn results(canvas: &mut Surface, hud: &mut Hud, what: &Results, age: f64) ->
         (text, place_look(place), size)
     });
     let badge_size = badge.as_ref().map(|&(_, _, size)| size);
+    let (buttons_w, buttons_h) = next.row_size();
     let head_w = measure_at(what.title, 2, false) + badge_size.map_or(0, |(w, _)| w + 8);
-    let w = table_w
-        .max(sentence_w)
-        .max(head_w)
-        .max(ui::measure(what.footer))
-        + 24;
+    let w = table_w.max(sentence_w).max(head_w).max(buttons_w) + 24;
     let top_h = badge_size.map_or(0, |(_, h)| h).max(14);
     // A sentence after the table gets a little air.
     let airy: Vec<bool> = (0..rows.len())
         .map(|k| k > 0 && rows[k].0.len() == 1 && rows[k - 1].0.len() > 1)
         .collect();
     let air = 3 * airy.iter().filter(|&&gap| gap).count() as i32;
-    let h = 8 + top_h + 8 + 9 * rows.len() as i32 + air + 6 + 9 + 6;
+    let h = 8 + top_h + 8 + 9 * rows.len() as i32 + air + 6 + buttons_h + 7;
     let card = results_spot(w, h, hud.reserved());
     let x = card.x;
     let y = card.y + ((1.0 - alpha) * 12.0).round_ties_even() as i32;
@@ -258,6 +261,6 @@ pub fn results(canvas: &mut Surface, hud: &mut Hud, what: &Results, age: f64) ->
         }
         row_y += 9;
     }
-    ui::text(canvas, what.footer, x + 12, row_y + 6, ui::STONE_LIGHT);
+    next.draw_row(canvas, x + 12, row_y + 6);
     Some(card)
 }

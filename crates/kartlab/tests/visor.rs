@@ -244,6 +244,11 @@ fn escape_returns_to_the_menu_that_opened_the_viewer() {
             ..options(&run, Some(mode))
         });
         viewer.frames(5).press(Key::Escape);
+        if mode == Mode::Versus {
+            // In a race it asks first: the last line leaves.
+            assert!(viewer.get().paused() && !viewer.stage.is_over());
+            viewer.press(Key::Up).press(Key::Enter);
+        }
         assert!(viewer.stage.is_over(), "{mode:?}");
     }
 }
@@ -607,9 +612,10 @@ fn panels_keep_clear_of_each_other_and_notices_of_them_all() {
 
 #[test]
 fn the_help_fits_the_canvas() {
-    let plate = help::plate();
-    assert!(plate.width() <= 320 && plate.height() <= 180);
-    assert!(help::LEFT <= help::ROWS.len());
+    for race in [false, true] {
+        let plate = help::plate(race);
+        assert!(plate.width() <= 320 && plate.height() <= 180);
+    }
 }
 
 // -- what the Python version did not have ----------------------------------------------------------
@@ -678,26 +684,16 @@ fn every_circuit_has_its_rival() {
     policy().save(&learned.checkpoint(8_000)).unwrap();
     policy().save(&learned.best_model()).unwrap();
 
-    let race = |pilots: Option<Paths>| {
+    let race = |track: &str, pilots: Option<Paths>| {
         Viewer::open(ViewerOptions {
-            track: plateau.clone(),
+            track: showcase_track(track).unwrap(),
             pilots,
             ..options(&usual, Some(Mode::Versus))
         })
     };
     let specialist = Some("Rival: especialista de este circuito");
-    let mut viewer = race(Some(paths));
+    let mut viewer = race("plateau", Some(paths.clone()));
     viewer.frames(5);
-    assert_eq!(viewer.get().run(), &learned);
-    assert_eq!(viewer.notice().as_deref(), specialist);
-    viewer.press(Key::Char('1')).frames(5);
-    assert_eq!(viewer.get().run(), &usual.paths);
-    let notice = viewer.notice().unwrap();
-    assert!(
-        notice.starts_with("La IA no sabe este circuito"),
-        "{notice}"
-    );
-    viewer.press(Key::Char('3')).frames(5);
     assert_eq!(viewer.get().run(), &learned);
     assert_eq!(viewer.notice().as_deref(), specialist);
 
@@ -705,27 +701,18 @@ fn every_circuit_has_its_rival() {
     viewer.press(Key::Char('m')).frames(60);
     assert_eq!(viewer.mode(), Some(Mode::Versus));
 
-    // Racing against the one that has just learned: on the other circuits, the usual one.
-    let mut careful = policy();
-    *careful.policy.actor.params.last_mut().unwrap() = 2.0;
-    careful.save(&usual.paths.best_model()).unwrap();
-    let mut viewer = Viewer::open(ViewerOptions {
-        run: learned.clone(),
-        track: plateau.clone(),
-        pilots: Some(Paths::new(&usual.home)),
-        usual: Some(usual.paths.clone()),
-        ..options(&usual, Some(Mode::Versus))
-    });
-    assert_eq!((viewer.get().run(), viewer.notice()), (&learned, None));
-    viewer.press(Key::Char('1')).frames(5);
+    let mut viewer = race("harbor", Some(paths));
+    viewer.frames(5);
     assert_eq!(viewer.get().run(), &usual.paths);
-    assert_eq!(viewer.notice().as_deref(), Some("Puerto"));
+    let notice = viewer.notice().unwrap();
+    assert!(
+        notice.starts_with("La IA no sabe este circuito"),
+        "{notice}"
+    );
 
     // One asked for by name races everywhere.
-    let mut viewer = race(None);
-    viewer.press(Key::Char('2')).frames(5);
-    assert_eq!(viewer.get().run(), &usual.paths);
-    assert_eq!(viewer.notice().as_deref(), Some("Cañón"));
+    let viewer = race("plateau", None);
+    assert_eq!((viewer.get().run(), viewer.notice()), (&usual.paths, None));
 }
 
 #[test]
@@ -789,7 +776,9 @@ fn the_countdown_the_engine_the_bumps_and_the_laps_are_heard() {
     let mut two_laps = options(&run, Some(Mode::Versus));
     two_laps.versus.laps = 2;
     let mut viewer = Viewer::open(two_laps);
-    viewer.frames(1).press(Key::Tab).frames(182);
+    viewer.frames(1);
+    viewer.race(|race| race.autopilot_on = true);
+    viewer.frames(182);
     viewer.stage.ctx.sound.heard.clear();
     let mut laps = Vec::new();
     for _ in 0..10_000 {
@@ -806,7 +795,7 @@ fn the_countdown_the_engine_the_bumps_and_the_laps_are_heard() {
 // -- the race against the AI -----------------------------------------------------------------------
 
 #[test]
-fn the_mode_panel_shows_for_the_countdown_the_help_and_the_pause() {
+fn the_mode_panel_shows_for_the_countdown_and_the_help_but_not_under_the_pause() {
     let run = run("vspanels");
     let mut viewer = Viewer::open(options(&run, Some(Mode::Versus)));
     viewer.frames(5);
@@ -825,7 +814,7 @@ fn the_mode_panel_shows_for_the_countdown_the_help_and_the_pause() {
     viewer.press(Key::Char('h'));
     assert!(!panel(&viewer));
     viewer.press(Key::Char('p'));
-    assert!(panel(&viewer));
+    assert!(!panel(&viewer));
 }
 
 #[test]
@@ -850,12 +839,63 @@ fn the_player_drives_with_the_arrows_or_wasd_and_s_brakes() {
     viewer.frames(1);
     assert_eq!(viewer.race(|race| race.controls), (-1.0, -1.0));
     assert_eq!(viewer.get().speed(), 1.0, "no slow motion here");
-    viewer.press(Key::Tab);
-    assert!(viewer.race(|race| race.autopilot_on));
+    viewer.release(Key::Shift);
+    viewer.frames(1);
+    assert!(!viewer.race(|race| race.drift.hold));
+    viewer.hold(Key::Space);
+    viewer.frames(1);
+    assert!(viewer.race(|race| race.drift.hold) && !viewer.get().paused());
+    viewer.race(|race| race.autopilot_on = true);
     let label = viewer.get().hud_info().unwrap().label;
     assert_eq!(label, "Piloto automático");
-    viewer.press(Key::Tab);
+}
+
+#[test]
+fn a_race_pauses_and_the_keys_beside_the_wheel_do_nothing() {
+    let run = run("vspause");
+    let mut viewer = Viewer::open(options(&run, Some(Mode::Versus)));
+    viewer.frames(240);
+    let steps = |viewer: &Viewer| viewer.race(|race| race.steps);
+    let before = steps(&viewer);
+    for key in [Key::Tab, Key::Space] {
+        viewer.press(key);
+    }
+    for key in ['r', 'e', 'n', '1', '2', '3'] {
+        viewer.press(Key::Char(key));
+    }
+    assert_eq!(steps(&viewer), before + 8, "one step a key");
+    assert_eq!(viewer.get().track().name, "Puerto");
     assert!(viewer.race(|race| !race.autopilot_on));
+
+    for pause in [Key::Escape, Key::Char('p')] {
+        let before = steps(&viewer);
+        viewer.press(pause).frames(20);
+        assert!(viewer.get().paused() && steps(&viewer) == before);
+        viewer.press(pause).frames(20);
+        assert!(!viewer.get().paused() && steps(&viewer) > before);
+    }
+    viewer.stage.focus(false);
+    assert!(viewer.get().paused());
+    viewer.press(Key::Down).press(Key::Enter);
+    assert!(!viewer.get().paused() && steps(&viewer) == 0, "it restarts");
+
+    // The help stops it too, in every mode.
+    for mode in [Mode::Versus, Mode::Watch] {
+        let mut viewer = Viewer::open(options(&run, Some(mode)));
+        viewer.frames(240).press(Key::Char('h'));
+        let places = |viewer: &Viewer| -> Vec<(f64, f64)> {
+            let karts = viewer.get().karts();
+            karts.iter().map(|k| (k.kart.x, k.kart.y)).collect()
+        };
+        let before = places(&viewer);
+        viewer.frames(20);
+        assert_eq!(places(&viewer), before, "{mode:?}");
+    }
+    // Looking away does not stop the AI when nobody else drives.
+    let mut viewer = Viewer::open(options(&run, Some(Mode::Watch)));
+    viewer.frames(20);
+    viewer.stage.focus(false);
+    assert!(!viewer.get().paused());
 }
 
 #[test]
@@ -885,9 +925,6 @@ fn enter_races_again_once_the_results_are_out() {
     viewer.frames(240);
     viewer.press(Key::Enter);
     assert!(viewer.race(|race| race.steps == 0 && race.ended_at.is_none()));
-    // R does the same at any time.
-    viewer.frames(300).press(Key::Char('r'));
-    assert!(viewer.race(|race| race.steps == 0));
 }
 
 fn track_file(name: &str) -> Arc<Track> {
