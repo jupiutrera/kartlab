@@ -55,6 +55,34 @@ fn frames(view: &mut GameView, count: usize, fps: f64, mut after: impl FnMut(&mu
     }
 }
 
+/// In the race of versions the kart followed is any of them.
+#[test]
+fn the_arrow_of_the_minimap_is_the_kart_followed() {
+    let track = plateau();
+    let kart = |s, ramp| KartVisual {
+        ramp,
+        ..kart_at(&track, s)
+    };
+    let minimap = |karts: &[KartVisual], focus: usize| {
+        let mut view = GameView::new(track.clone(), CameraKind::Chase, Variant::Day);
+        let mut canvas = canvas();
+        let pose = view.update(karts, focus, DT);
+        view.draw(&mut canvas, &pose, karts, Some(HudInfo::default()), DT, 0.0);
+        view.draw(&mut canvas, &pose, karts, Some(HudInfo::default()), DT, 9.0); // all in
+        let (w, h) = view.hud.minimap_size();
+        let mut corner = Surface::new(w, h);
+        corner.blit(&canvas, -3, h + 3 - CANVAS_H);
+        corner.pixels
+    };
+    let (one, two) = (kart(10.0, 0), kart(300.0, 1));
+    let first = minimap(&[one.clone(), two.clone()], 0);
+    assert!(first != minimap(&[one.clone(), two.clone()], 1));
+    assert!(
+        first == minimap(&[two, one], 1),
+        "whatever its place among them"
+    );
+}
+
 #[test]
 fn a_slow_computer_gets_the_light_mode() {
     let mut view = GameView::new(plateau(), CameraKind::Chase, Variant::Day);
