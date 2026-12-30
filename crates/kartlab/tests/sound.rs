@@ -2,6 +2,7 @@
 //! mute is silence. Each sound is also written to `target/sounds/` to be listened to.
 
 use std::fs;
+use std::hint::black_box;
 use std::path::Path;
 use std::time::Instant;
 
@@ -216,24 +217,39 @@ fn muted_is_exactly_zero_and_the_change_does_not_click() {
     assert!(sound[RATE * 55 / 100..].iter().all(|&s| s == 0.0));
 }
 
+/// The best time that `work` has taken so far (ms).
+fn time<T>(best: &mut f64, work: impl FnOnce() -> T) {
+    let start = Instant::now();
+    black_box(work());
+    *best = best.min(start.elapsed().as_secs_f64() * 1000.0);
+}
+
+/// How many milliseconds it takes depends on how fast the computer goes at the moment, with the
+/// battery low or with something else to do. So it is measured against plain arithmetic done at
+/// the same time, in small turns, and the best of each turn is what counts.
 #[test]
-fn a_second_of_everything_costs_a_few_milliseconds() {
-    let mut synth = synth(0.5);
-    synth.set_ride(FULL_RIDE);
-    synth.set_music_volume(0.5);
-    synth.set_music(Music::Race);
-    for (_, cue) in CUES {
-        synth.play(cue);
+fn a_second_of_everything_costs_little() {
+    const TURNS: usize = 100;
+    let sum = |links: usize| (0..links).fold(black_box(1.0_f32), |x, _| x * 0.999 + 0.01);
+    let (mut sound, mut sums) = ([f64::INFINITY; TURNS], [f64::INFINITY; TURNS]);
+    for _ in 0..8 {
+        let mut synth = synth(0.5);
+        synth.set_ride(FULL_RIDE);
+        synth.set_music_volume(0.5);
+        synth.set_music(Music::Race);
+        for (_, cue) in CUES {
+            synth.play(cue);
+        }
+        for (sound, sums) in sound.iter_mut().zip(&mut sums) {
+            time(sound, || listen(&mut synth, 1.0 / TURNS as f64));
+            time(sums, || sum(RATE / TURNS * 100));
+        }
     }
-    // The best of three: another program may be using the computer.
-    let cost = (0..3).map(|_| {
-        let start = Instant::now();
-        std::hint::black_box(listen(&mut synth, 1.0));
-        start.elapsed().as_secs_f64() * 1000.0
-    });
-    let cost = cost.fold(f64::INFINITY, f64::min);
-    println!("1 s of sound in {cost:.1} ms");
-    assert!(cost < 40.0, "{cost} ms");
+    let [sound, sums] = [sound, sums].map(|best| best.iter().sum::<f64>());
+    // At full speed the sums take some 10 ms and the sound 25. With every core busy, the sound
+    // gets to five times the sums. The limit is what would be a tenth of a core at full speed.
+    println!("1 s of sound in {sound:.1} ms, the sums in {sums:.1} ms");
+    assert!(sound < 10.0 * sums, "{sound} ms, against {sums} ms");
 }
 
 // -- music ------------------------------------------------------------------------------------------
