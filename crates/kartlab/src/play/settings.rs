@@ -13,6 +13,7 @@ use kart_render::palette::Variant;
 use serde_json::{Map, Value};
 
 use super::keys::Keys;
+use super::tips::Learned;
 use crate::sound::MAX_VOLUME;
 
 pub const SCALES: std::ops::RangeInclusive<u32> = 1..=6;
@@ -95,6 +96,8 @@ pub struct Settings {
     pub sound_volume: u8,
     pub keys: Keys,
     pub last_game: Option<Game>,
+    /// What there is no need to tell the player any more.
+    pub tips_done: Learned,
     /// Keys of the file that mean nothing here.
     pub unknown: Map<String, Value>,
 }
@@ -119,6 +122,7 @@ impl Default for Settings {
             sound_volume: MAX_VOLUME / 2,
             keys: Keys::default(),
             last_game: None,
+            tips_done: Learned::default(),
             unknown: Map::new(),
         }
     }
@@ -223,6 +227,7 @@ impl Settings {
                     .zip(text("track"))
                     .map(|(mode, track)| Game { mode, track });
             }
+            "tips_done" => self.tips_done = Learned::from_value(value),
             _ => return false,
         }
         true
@@ -230,7 +235,7 @@ impl Settings {
 
     pub fn to_json(&self) -> String {
         let last_game = self.last_game.as_ref();
-        let known: [(&str, Value); 17] = [
+        let known: [(&str, Value); 18] = [
             ("scale", self.scale.map_or("auto".into(), Value::from)),
             ("fullscreen", self.fullscreen.into()),
             ("light", self.light.key().into()),
@@ -254,6 +259,7 @@ impl Settings {
                     |game| serde_json::json!({"mode": game.mode, "track": game.track}),
                 ),
             ),
+            ("tips_done", self.tips_done.to_value()),
         ];
         let unknown = self.unknown.iter().map(|(k, v)| (k.as_str(), v.clone()));
         let lines: Vec<String> = known

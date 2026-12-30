@@ -96,6 +96,7 @@ fn drive_options(hub: &mut Hub, flow: &Flow, time_trial: bool) -> Result<DriveOp
         tempo: hub.settings.tempo.factor(),
         shakes: hub.settings.shake,
         keys: hub.settings.keys,
+        tips_done: hub.settings.tips_done,
         from_menu: true,
         ..DriveOptions::new(track)
     })
@@ -148,6 +149,7 @@ fn viewer_options(hub: &mut Hub, flow: &Flow, mode: Mode) -> Result<ViewerOption
         tempo: settings.tempo.factor(),
         shakes: settings.shake,
         keys: settings.keys,
+        tips_done: settings.tips_done,
         ..ViewerOptions::new(run, track)
     })
 }
@@ -197,6 +199,7 @@ fn duel(hub: &mut Hub, flow: &Flow, ctx: &mut Context) {
         tempo: hub.settings.tempo.factor(),
         shakes: hub.settings.shake,
         keys: hub.settings.keys,
+        tips_done: hub.settings.tips_done,
         from_menu: true,
         ..DriveOptions::new(Arc::clone(&circuit.track))
     };
@@ -253,6 +256,7 @@ pub fn editor_options(paths: &Paths, trainer: &Path) -> EditorOptions {
             let options = DriveOptions {
                 kart_ramp: settings.kart_ramp,
                 keys: settings.keys,
+                tips_done: settings.tips_done,
                 ..DriveOptions::new(track)
             };
             Box::new(DriveScreen::new(&drive, options))

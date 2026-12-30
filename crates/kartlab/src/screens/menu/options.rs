@@ -12,6 +12,7 @@ use crate::panels::overlays::run_title;
 use crate::play::choices::KART_COLOR_NAMES;
 use crate::play::keys::{Action, Keys};
 use crate::play::settings::{CAMERAS, SCALES, Tempo};
+use crate::play::tips::Learned;
 use crate::sound::MAX_VOLUME;
 
 const ROW_W: i32 = 260;
@@ -28,6 +29,7 @@ enum Item {
     Camera,
     Light,
     Shake,
+    Tips,
     Scale,
     Fullscreen,
     Sound,
@@ -45,6 +47,7 @@ impl Item {
             Self::Camera => "Cámara",
             Self::Light => "Luz",
             Self::Shake => "Vibración de cámara",
+            Self::Tips => "Consejos",
             Self::Scale => "Ventana",
             Self::Fullscreen => "Pantalla completa",
             Self::Sound => "Sonido",
@@ -62,6 +65,7 @@ impl Item {
             Self::Camera => "En automática, cada modo usa la suya",
             Self::Light => "La hora del día en los circuitos",
             Self::Shake => "La sacudida de los golpes",
+            Self::Tips => "Te dicen qué pulsar, hasta que lo haces",
             Self::Scale => "Cuántas veces se amplía la imagen",
             Self::Fullscreen => "También con F11",
             Self::Sound => "También con F9",
@@ -88,6 +92,7 @@ const SECTIONS: [(&str, &[Item]); 5] = [
             Item::Camera,
             Item::Light,
             Item::Shake,
+            Item::Tips,
         ],
     ),
     ("Pantalla", &[Item::Scale, Item::Fullscreen]),
@@ -228,6 +233,7 @@ impl OptionsPage {
             Item::Camera => camera_name(&settings.camera).to_owned(),
             Item::Light => light_name(settings.light).to_owned(),
             Item::Shake => yes_or_no(settings.shake).to_owned(),
+            Item::Tips => yes_or_no(settings.tips_done != Learned::ALL).to_owned(),
             Item::Scale => settings.scale.map_or_else(
                 || "Automática".to_owned(),
                 |s| format!("{s}×  ({}×{})", 320 * s, 180 * s),
@@ -261,6 +267,14 @@ impl OptionsPage {
             }
             Item::Light => settings.light = cycled(&Variant::ALL, &settings.light, delta),
             Item::Shake => settings.shake = !settings.shake,
+            // They go away on their own too, and this brings them back.
+            Item::Tips => {
+                settings.tips_done = if settings.tips_done == Learned::ALL {
+                    Learned::default()
+                } else {
+                    Learned::ALL
+                };
+            }
             Item::Scale => {
                 let sizes: Vec<Option<u32>> = [None].into_iter().chain(SCALES.map(Some)).collect();
                 settings.scale = cycled(&sizes, &settings.scale, delta);

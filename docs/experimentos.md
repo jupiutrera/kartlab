@@ -40,7 +40,7 @@ Los entrenamientos de noviembre de 2026 se hicieron con la versión en Python. L
 ## 2026-12-24 · la IA aprende a derrapar (unas 100 pruebas)
 
 - **Commit:** `d7eb2a9`
-- **Run:** `runs/2026-12-24_1242_random-tracks/`. Los de prueba no se guardan.
+- **Run:** `runs/2026-12-24_1242_random-tracks/`. Los de prueba no se guardan. Es la IA de serie: una copia con 8 versiones está en `assets/ia/de-serie/`.
 - **Configuración:** `configs/random_tracks.yaml`. Respecto al anterior:
   - tercer número en la acción, el botón de derrape, y cuatro más en la observación (botón, lado, turbo ganado y turbo que queda): 22 en total;
   - 12M pasos, 32 entornos, tandas de 256 pasos, lotes de 2.048 y tasa de aprendizaje de 10⁻³ que baja a 0;

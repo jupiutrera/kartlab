@@ -122,6 +122,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         tempo: settings.tempo.factor(),
         shakes: settings.shake,
         keys: settings.keys,
+        tips_done: settings.tips_done,
         ..DriveOptions::new(track)
     };
     let mut screen = if options.duel {

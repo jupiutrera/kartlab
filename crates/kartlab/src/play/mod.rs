@@ -14,6 +14,7 @@ pub mod session;
 pub mod settings;
 pub mod standings;
 pub mod swarm;
+pub mod tips;
 pub mod training;
 pub mod versions;
 pub mod wrongway;

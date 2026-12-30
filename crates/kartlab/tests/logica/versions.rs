@@ -2,10 +2,13 @@
 
 use std::fs;
 
+use kart_core::tracksets::resolve_track;
 use kart_train::run::RunPaths;
-use kartlab::play::runs::checkpoints;
+use kartlab::paths::Paths;
+use kartlab::play::rival::best_laps;
+use kartlab::play::runs::{checkpoints, env_config};
 use kartlab::play::versions::{
-    PROGRESSION_TARGETS, Pick, VersionLibrary, best_generalist_run, eval_success_rate,
+    PROGRESSION_TARGETS, Pick, VersionLibrary, best_generalist_run, built_in, eval_success_rate,
     latest_run_with_checkpoints, pick_checkpoints,
 };
 
@@ -152,4 +155,30 @@ fn new_versions_are_noticed_every_few_seconds() {
     fs::remove_dir_all(run.checkpoints()).unwrap();
     assert!(!library.refresh(10.0));
     assert_eq!(library.steps(), [1, 2]);
+}
+
+/// What a new player races against and watches learn.
+#[test]
+fn the_ai_of_the_game_is_whole_and_drives_well() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let run = built_in(&Paths::new(root)).expect("assets/ia/de-serie");
+    let config = env_config(&run).unwrap();
+    let steps = checkpoints(&run);
+    let picked = pick_checkpoints(&steps, &PROGRESSION_TARGETS);
+    assert_eq!(picked.len(), PROGRESSION_TARGETS.len() + 1, "{steps:?}");
+    let mut library = VersionLibrary::new(run.clone());
+    for step in steps {
+        assert_eq!(library.load(Pick::Steps(step)).unwrap().steps, step);
+    }
+    assert_eq!(eval_success_rate(&run), Some(1.0));
+    let best = library.load(Pick::Best).unwrap();
+    for track in ["harbor", "canyon", "eval:7"] {
+        let track = resolve_track(track).unwrap();
+        let laps = best_laps(&best, &track, &config);
+        assert!(laps.is_some(), "{}", track.name);
+    }
+    let size = |file: std::path::PathBuf| std::fs::metadata(file).unwrap().len();
+    let models = std::fs::read_dir(run.checkpoints()).unwrap();
+    let all: u64 = models.map(|file| size(file.unwrap().path())).sum();
+    assert!(all < 2_000_000, "it goes in the repository");
 }

@@ -53,6 +53,7 @@ use crate::play::runs::env_config;
 use crate::play::settings::Settings;
 use crate::play::standings::{Controls, RaceOptions};
 use crate::play::swarm::pick_versions;
+use crate::play::tips::{Learned, Tips};
 use crate::play::versions::{Pick, VersionLibrary};
 use crate::screens::hands;
 use crate::screens::menu::MenuScreen;
@@ -141,6 +142,8 @@ pub struct ViewerOptions {
     pub shakes: bool,
     /// What the player drives with, besides the arrows and Space.
     pub keys: Keys,
+    /// What there is no need to tell the player.
+    pub tips_done: Learned,
 }
 
 impl ViewerOptions {
@@ -165,6 +168,7 @@ impl ViewerOptions {
             tempo: 1.0,
             shakes: true,
             keys: Keys::default(),
+            tips_done: Learned::ALL,
         }
     }
 }
@@ -313,6 +317,7 @@ impl ViewerScreen {
             laps: options.laps.max(1),
             versus: options.versus,
             controls: Controls::default(),
+            tips: Tips::new(options.tips_done, options.keys),
             interrupted: false,
             from_menu: options.from_menu,
             brain: options.brain,
@@ -672,6 +677,10 @@ impl ViewerScreen {
         }
         if now.keys != before.keys {
             self.keys = now.keys;
+            self.shared.tips.keys = now.keys;
+        }
+        if now.tips_done != before.tips_done {
+            self.shared.tips = Tips::new(now.tips_done, now.keys);
         }
     }
 
@@ -1041,6 +1050,7 @@ impl Activity for ViewerScreen {
         }
         let ms = start.elapsed().as_secs_f64() * 1000.0;
         self.shared.game.time("simulación", ms);
+        self.shared.tips.save(self.home.as_ref());
         for cue in self.shared.cues.drain(..) {
             ctx.sound.play(cue);
         }

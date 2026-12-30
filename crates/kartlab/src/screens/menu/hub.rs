@@ -15,6 +15,7 @@ use crate::play::aitimes::AiTimes;
 use crate::play::runs::checkpoints;
 use crate::play::settings::{Game, Settings};
 use crate::play::training::{Folders, TrainingJob, live_run};
+use crate::play::versions::built_in;
 use crate::play::{pilots, rival};
 
 /// How long what was read from `runs/` is trusted (s).
@@ -194,9 +195,10 @@ impl Hub {
 
     // -- runs ------------------------------------------------------------------------------
 
-    /// The runs with a saved version, newest first.
+    /// The runs with a saved version, newest first, and the AI of the game at the end.
     pub fn runs(&mut self) -> &[RunPaths] {
         let folder = self.paths.runs();
+        let paths = &self.paths;
         self.runs.get(self.t, || {
             let mut found: Vec<RunPaths> = std::fs::read_dir(folder)
                 .into_iter()
@@ -209,6 +211,7 @@ impl Hub {
                 .filter(|run| run.config().exists() && !checkpoints(run).is_empty())
                 .collect();
             found.sort_by(|a, b| b.root.cmp(&a.root));
+            found.extend(built_in(paths));
             found
         })
     }

@@ -27,8 +27,11 @@ use kart_render::surface::Surface;
 use kart_train::run::RunPaths;
 use kartlab::app::{Activity, Context, Event, Key, Stage};
 use kartlab::panels::choices::Choice;
+use kartlab::paths::Paths;
 use kartlab::play::keys::{Action, Keys};
 use kartlab::play::session::{COUNTDOWN_FRAMES, State};
+use kartlab::play::settings::Settings;
+use kartlab::play::tips::{Learned, Tip};
 use kartlab::screens::drive::{DriveOptions, DriveScreen};
 use kartlab::screens::live::{LiveOptions, LiveScreen, place_label};
 use kartlab::sound::Cue;
@@ -616,6 +619,31 @@ fn going_the_wrong_way_is_said_in_both_views_until_the_kart_turns_round() {
         s.tap(Key::Tab); // the autopilot knows the way
         s.frames(1);
         assert!(!s.get().wrong_way());
+    }
+}
+
+/// Above the messages from above, and between the minimap and the speed in the 3D view.
+#[test]
+fn a_beginner_is_told_what_to_press_until_it_is_done() {
+    for (name, from_above) in [("3d", false), ("above", true)] {
+        let folder = Folder::new();
+        let options = DriveOptions {
+            from_above,
+            tips_done: Learned::default(),
+            ..DriveOptions::new(track("harbor"))
+        };
+        let paths = Paths::new(folder.path());
+        let mut s = Session::new(DriveScreen::new(&paths, options));
+        let shown = |s: &DriveScreen| s.tips().shown();
+        s.frames(100);
+        assert_eq!(shown(&s.get()).unwrap().0, Tip::Throttle);
+        s.drive_by_keys(|s| shown(s).is_some_and(|(tip, age)| tip == Tip::Drift && age > 0.5));
+        assert_picture(&s.stage.canvas, &format!("drive_tip_{name}.png"), 0);
+        let known = Settings::load(&paths.settings()).tips_done;
+        assert!(known.has(Tip::Throttle) && !known.has(Tip::Drift));
+        s.tap(Key::Tab); // the autopilot needs no advice
+        s.frames(1);
+        assert_eq!(shown(&s.get()), None);
     }
 }
 

@@ -24,7 +24,9 @@ use kartlab::play::drivers::PolicyDriver;
 use kartlab::play::keys::{Action, Keys};
 use kartlab::play::pilots;
 use kartlab::play::sabotage::Trick;
+use kartlab::play::settings::Settings;
 use kartlab::play::standings::{DIFFICULTIES, HumanRace, RaceOptions};
+use kartlab::play::tips::{Learned, Tip};
 use kartlab::screens::viewer::{Mode, Show, ViewerOptions, ViewerScreen, bar, help};
 use kartlab::sound::Cue;
 
@@ -867,6 +869,28 @@ fn going_the_wrong_way_is_said_in_a_race_too() {
     viewer.race(|race| race.human.kart.heading += std::f64::consts::PI);
     viewer.frames(1);
     assert!(!viewer.wrong_way());
+}
+
+/// The race says it too, and writes down what the player has done.
+#[test]
+fn a_beginner_is_told_how_to_go_during_the_countdown() {
+    let run = run("vstips");
+    let paths = Paths::new(&run.home);
+    let mut beginner = options(&run, Some(Mode::Versus));
+    beginner.home = Some(paths.clone());
+    beginner.tips_done = Learned::default();
+    let mut viewer = Viewer::open(beginner);
+    viewer.frames(60);
+    common::assert_picture(&viewer.stage.canvas, "vsai_tip.png", 0);
+    let known = || {
+        Settings::load(&paths.settings())
+            .tips_done
+            .has(Tip::Throttle)
+    };
+    assert!(!known());
+    viewer.hold(Key::Up);
+    viewer.frames(200);
+    assert!(known());
 }
 
 #[test]

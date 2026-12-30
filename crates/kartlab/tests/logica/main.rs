@@ -10,6 +10,7 @@ mod sabotage;
 mod session;
 mod settings;
 mod swarm;
+mod tips;
 mod training;
 mod versions;
 mod wrongway;
