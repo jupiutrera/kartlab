@@ -72,26 +72,26 @@ pub fn fmt_decimal(value: f64, digits: usize) -> String {
     })
 }
 
+/// Minutes and seconds, these with `digits` decimals. Seconds that round up to 60 are a minute.
+fn fmt_time(seconds: f64, digits: usize) -> String {
+    let mut minutes = (seconds / 60.0).floor() as i64;
+    let width = if digits == 0 { 2 } else { digits + 3 };
+    let mut rest = format!("{:0width$.digits$}", seconds.rem_euclid(60.0));
+    if rest.starts_with("60") {
+        minutes += 1;
+        rest.replace_range(..1, "0");
+    }
+    comma(&format!("{minutes}:{rest}"))
+}
+
 /// A lap time as `1:23,45`; `-:--,--` when there is none.
 pub fn fmt_clock(seconds: Option<f64>) -> String {
-    let Some(seconds) = seconds else {
-        return "-:--,--".to_owned();
-    };
-    let minutes = (seconds / 60.0).floor();
-    comma(&format!(
-        "{}:{:05.2}",
-        minutes as i64,
-        seconds.rem_euclid(60.0)
-    ))
+    seconds.map_or_else(|| "-:--,--".to_owned(), |seconds| fmt_time(seconds, 2))
 }
 
 /// Minutes and whole seconds, for long times: `3:07`.
 pub fn fmt_minutes(seconds: f64) -> String {
-    format!(
-        "{}:{:02.0}",
-        (seconds / 60.0).floor() as i64,
-        seconds.rem_euclid(60.0)
-    )
+    fmt_time(seconds, 0)
 }
 
 /// `count` with its noun in the right number: `1 vuelta`, `3 vueltas`.

@@ -46,7 +46,7 @@ Los datos de referencia de `tests/golden/` se grabaron con Python y se quedan co
 | `test_palette.py` | `render/foundations.rs` (tablas de luz y niebla grabadas), `render src/sprites.rs` | Nada relevante. |
 | `test_pixel_hud.py` | `app/panels.rs`, `render/hud.rs`, `app/visor.rs` (`panels_keep_clear_of_each_other_and_notices_of_them_all`, `the_help_fits_the_canvas`), `app/conducir.rs` (imágenes comparadas) | Nada relevante. |
 | `test_pixel_screens.py` | `app/panels.rs`, `app/visor.rs` (`every_mode_drives_and_draws`), `app/conducir.rs` | Nada relevante. |
-| `test_pixelui.py` | `render/foundations.rs`, `app/glyphs.rs`, `app/window.rs` (ampliación y posición del ratón) | La prohibición de fuentes vectoriales: no hay ninguna. El coste por fotograma se mide con `kartlab render-bench`. |
+| `test_pixelui.py` | `render/foundations.rs`, `app/glyphs.rs`, `app/window.rs` (ampliación y posición del ratón) | La prohibición de fuentes vectoriales: no hay ninguna. El coste por fotograma se mide con `kartlab render-bench`. Un tiempo de 59,999 s se lee «1:00,00», y no «0:60,00» como en Python: es una diferencia buscada. |
 | `test_policyfile.py` | `train/parity.rs` y `app/logica/parity.rs` (la red da lo mismo que en Python), `train/training.rs` (`wrong_configurations_are_refused`, con `normalize_obs`) | Convertir un run de `.zip`: es del conversor de Python y está con él en la etiqueta. |
 | `test_progress.py` | `rules/progress.rs` | Nada. |
 | `test_race.py` | `rules/driving.rs`, `rules/environment.rs`, `rules/progress.rs`, `parity/core.rs` | Nada relevante. |
