@@ -8,7 +8,11 @@ A kart game where the AI learns to drive by itself, by trial and error. Train it
 
 ## Getting started
 
-It runs on Windows and Linux. You need [Rust](https://rustup.rs/): on Windows its installer also asks for the Visual Studio Build Tools (C++); on Debian or Ubuntu, install `libasound2-dev`.
+It runs on Windows and Linux, with nothing to install. Download the package for your system from the [latest release](https://github.com/jupiutrera/kartlab/releases/latest), unpack it in a folder you can write to and open `kartlab`. The first time, Windows warns that it does not know the program, because it is not signed: "More info" → "Run anyway". On Linux you need a distribution from 2024 or later.
+
+### From the code
+
+You need [Rust](https://rustup.rs/): on Windows its installer also asks for the Visual Studio Build Tools (C++); on Debian or Ubuntu, install `libasound2-dev`.
 
 ```sh
 git clone https://github.com/jupiutrera/kartlab.git
@@ -17,6 +21,10 @@ cargo run --release
 ```
 
 The first time it takes a minute or two to compile. On Windows you can also open `Jugar.bat`.
+
+The commands on this page are for the code. With the downloaded game, open a terminal in its folder and write `./kartlab` where it says `cargo run --release --`, as in `./kartlab drive --track canyon`.
+
+### Your first game
 
 Everything works right away: the game comes with an AI already trained, «IA de serie». To train your own, in the menu, «La IA» → «Entrenar a la IA» → «Aprender todos los circuitos»; it takes about three minutes. At the end it takes an exam: three laps on each of 20 tracks it has never seen. If it completes at least 18 without leaving the road, yours races; if not, the one that comes with the game still does. In Opciones → «IA» you choose which one to use, whether it passed or not.
 

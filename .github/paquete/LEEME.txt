@@ -1,0 +1,50 @@
+KART LAB
+========
+
+Un juego de karts en el que la IA aprende a conducir sola, por prueba y error.
+
+
+PARA JUGAR
+
+1. Saca esta carpeta del fichero comprimido y ponla donde puedas escribir, por
+   ejemplo en Documentos.
+2. Windows: abre kartlab.exe.
+   Linux: abre kartlab, o escribe ./kartlab en un terminal.
+
+La primera vez, Windows avisa de que no conoce el programa, porque no va
+firmado. Pulsa «Más información» y luego «Ejecutar de todas formas».
+
+En Windows se abre también una ventana negra. Es del juego: si la cierras, se
+cierra él.
+
+
+TECLAS
+
+Flechas o WASD    girar, acelerar y frenar
+Espacio o Mayús   derrapar, con el volante girado
+Esc               pausa
+C                 cámara
+F11               pantalla completa
+H                 todas las teclas
+
+
+TUS COSAS
+
+Todo se guarda en esta carpeta. Para pasar a una versión nueva, copia de la
+vieja lo que tengas de esta lista:
+
+settings.json     opciones
+records           récords
+tracks            tus circuitos
+pilots, runs      lo que ha aprendido la IA
+
+Para quitar el juego, borra la carpeta.
+
+Los vídeos necesitan ffmpeg (https://ffmpeg.org). El resto, nada más.
+
+
+MÁS
+
+Guía, código y fallos: https://github.com/jupiutrera/kartlab
+Licencia MIT (LICENSE). Las de las bibliotecas que lleva dentro, en
+LICENCIAS.txt.

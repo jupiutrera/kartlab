@@ -8,7 +8,11 @@ Un juego de karts en el que la IA aprende a conducir sola, por prueba y error. P
 
 ## Empezar
 
-Funciona en Windows y en Linux. Hace falta [Rust](https://rustup.rs/): en Windows, su instalador pide además las Build Tools de Visual Studio (C++); en Debian o Ubuntu, el paquete `libasound2-dev`.
+Funciona en Windows y en Linux, sin instalar nada. Descarga el paquete de tu sistema de la [última versión](https://github.com/jupiutrera/kartlab/releases/latest), descomprímelo en una carpeta donde puedas escribir y abre `kartlab`. La primera vez, Windows avisa de que no conoce el programa, porque no va firmado: «Más información» → «Ejecutar de todas formas». En Linux hace falta una distribución de 2024 o posterior.
+
+### Desde el código
+
+Hace falta [Rust](https://rustup.rs/): en Windows, su instalador pide además las Build Tools de Visual Studio (C++); en Debian o Ubuntu, el paquete `libasound2-dev`.
 
 ```sh
 git clone https://github.com/jupiutrera/kartlab.git
@@ -17,6 +21,10 @@ cargo run --release
 ```
 
 La primera vez tarda uno o dos minutos en compilar. En Windows también vale con abrir `Jugar.bat`.
+
+Los comandos de esta página son para el código. Con el juego descargado, abre un terminal en su carpeta y escribe `./kartlab` donde pone `cargo run --release --`: por ejemplo, `./kartlab drive --track canyon`.
+
+### La primera partida
 
 Todo funciona desde el principio: el juego trae una IA ya entrenada, la «IA de serie». Para entrenar la tuya, en el menú, «La IA» → «Entrenar a la IA» → «Aprender todos los circuitos»; tarda unos tres minutos. Al acabar hace un examen: tres vueltas en 20 circuitos que no ha visto nunca. Si completa al menos 18 sin salirse, corre la tuya; si no, sigue corriendo la de serie. En Opciones → «IA» eliges cuál usar, apruebe o no.
 
