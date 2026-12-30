@@ -124,4 +124,5 @@ Sin ventana (CI, capturas): `--frames N --screenshot f.png` en cualquier orden c
 - Commits pequeños y frecuentes, cada vez que un paso funciona y pasan los tests. Conventional Commits en español (`feat:`, `fix:`, `test:`, `docs:`, `refactor:`, `chore:`, `ci:`).
 - Push al acabar cada bloque. Nunca force push a `main` ni reescribir historial publicado.
 - PR con `gh`: qué se ha hecho, cómo probarlo y captura si hay algo visual. No fusionar sin la revisión del usuario.
+- Versiones: se sube `version` en `Cargo.toml` y, ya en `main`, la etiqueta `v<version>`. `.github/workflows/release.yml` hace los paquetes de Windows y de Linux, los prueba y deja la versión en borrador; publicarla es cosa del usuario. Una carpeta nueva que lea el juego se añade en `.github/paquete/empaquetar.sh`.
 - Nunca subir modelos (salvo la IA de serie, `assets/ia/de-serie/`, de menos de 2 MB), vídeos, `runs/`, ficheros de más de 10 MB ni secretos (`.env`).

@@ -1,0 +1,102 @@
+name: Versión
+
+# Al subir una etiqueta v* hace los paquetes de Windows y de Linux, los prueba y deja la
+# versión en borrador. Publicarla es cosa de una persona, en la página de versiones de GitHub.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  # Un cambio de los paquetes se prueba antes de aceptarlo. No crea ninguna versión.
+  pull_request:
+    paths: [".github/workflows/release.yml", ".github/paquete/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  paquete:
+    name: ${{ matrix.package }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          # Con +crt-static no hace falta instalar las bibliotecas de Visual C++
+          - os: windows-latest
+            package: kartlab-windows.zip
+            program: kartlab.exe
+            flags: -C target-feature=+crt-static
+          # El programa pide la glibc de donde se compila o una posterior: esta es de 2024
+          - os: ubuntu-24.04
+            package: kartlab-linux.tar.gz
+            program: kartlab
+            flags: ""
+    env:
+      CARGO_TERM_COLOR: never
+      RUSTFLAGS: ${{ matrix.flags }}
+      PACKAGE: ${{ matrix.package }}
+      PROGRAM: ${{ matrix.program }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: La etiqueta es la versión de Cargo.toml
+        if: github.ref_type == 'tag'
+        run: grep -x "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+
+      - name: Instalar Rust
+        run: rustup toolchain install
+
+      - name: Instalar ALSA
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+
+      - name: Compilar
+        run: cargo build --release --locked
+
+      - name: Empaquetar
+        run: bash .github/paquete/empaquetar.sh "target/release/$PROGRAM" "$PACKAGE"
+
+      # Fuera del repositorio, para que no encuentre nada que no vaya en el paquete
+      - name: Probar el paquete
+        run: |
+          mkdir "$RUNNER_TEMP/prueba"
+          cd "$RUNNER_TEMP/prueba"
+          case "$PACKAGE" in
+            *.zip) 7z x "$GITHUB_WORKSPACE/$PACKAGE" > /dev/null ;;
+            *) tar -xzf "$GITHUB_WORKSPACE/$PACKAGE" ;;
+          esac
+          cd kartlab
+          "./$PROGRAM" evaluate --run assets/ia/de-serie | tee examen.txt
+          grep -q "Éxito: 100 %" examen.txt
+          "./$PROGRAM" --mute --frames 60 --screenshot menu.png
+          "./$PROGRAM" drive --track canyon --mute --frames 120 --screenshot conducir.png
+          ls -l
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.package }}
+          path: ${{ matrix.package }}
+          if-no-files-found: error
+
+  borrador:
+    name: Versión en borrador
+    if: github.ref_type == 'tag'
+    needs: paquete
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - name: Crear el borrador
+        run: >
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag
+          --title "KART LAB ${GITHUB_REF_NAME#v}" --notes-file .github/paquete/notas.md
+          kartlab-windows.zip kartlab-linux.tar.gz
