@@ -375,6 +375,44 @@ fn the_help_closes_with_esc_before_the_editor_does() {
     assert!(s.stage.is_over());
 }
 
+/// It covers the map: nothing done with it open is meant for what is under it.
+#[test]
+fn with_the_help_open_nothing_changes_the_design() {
+    let mut s = Session::shipped("ejemplo");
+    s.key(Key::PageUp); // something to undo and to save
+    let (before, saved) = (s.spec(), std::fs::read(s.path()).unwrap());
+    let (corner, edge) = (s.corner(4), s.midpoint(0));
+    s.key(Key::Char('h'));
+    s.click_with(corner, MouseButton::Right);
+    s.wheel(corner, 1.0);
+    for key in [Key::Delete, Key::PageDown, Key::Char('d'), Key::F(2)] {
+        s.key(key);
+    }
+    s.ctrl('z');
+    s.ctrl('s');
+    s.frame();
+    assert!(s.app().help_shown() && s.app().prompt().is_none());
+    assert_eq!(s.spec(), before);
+    assert_eq!(std::fs::read(s.path()).unwrap(), saved);
+
+    s.click(edge);
+    assert!(!s.app().help_shown(), "a click closes it");
+    assert_eq!(s.spec(), before, "and does nothing else");
+    s.click(edge);
+    assert_eq!(s.spec().corners.len(), before.corners.len() + 1);
+}
+
+#[test]
+fn the_warning_of_unsaved_changes_is_not_left_under_the_help() {
+    let mut s = Session::blank();
+    s.key(Key::Char('h'));
+    s.stage.request_quit();
+    assert!(!s.stage.is_over() && s.message().contains("Sin guardar"));
+    assert!(!s.app().help_shown());
+    s.stage.request_quit();
+    assert!(s.stage.is_over());
+}
+
 #[test]
 fn leaving_with_unsaved_changes_asks_twice() {
     let mut s = Session::shipped("ejemplo");
