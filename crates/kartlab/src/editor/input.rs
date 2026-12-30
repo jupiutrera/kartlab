@@ -244,12 +244,14 @@ impl EditorApp {
             return;
         }
         if let Some(corner) = self.pick_corner(pos) {
-            let step = RADIUS_STEP * if shift { 5.0 } else { 1.0 };
             (self.selected, self.selected_crossing) = (Some(corner), None);
-            let count = notches.round_ties_even().abs().max(1.0);
-            let radius = self.spec().corners[corner][2] + step * count.copysign(notches);
-            self.model.set_radius(corner, radius, self.now);
-            self.changed();
+            let whole = self.wheel.add(notches);
+            if whole != 0 {
+                let step = RADIUS_STEP * if shift { 5.0 } else { 1.0 };
+                let radius = self.spec().corners[corner][2] + step * f64::from(whole);
+                self.model.set_radius(corner, radius, self.now);
+                self.changed();
+            }
         } else {
             self.view
                 .zoom_at(floats(pos), ZOOM_WHEEL_FACTOR.powf(notches));

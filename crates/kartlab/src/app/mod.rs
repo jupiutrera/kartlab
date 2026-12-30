@@ -16,7 +16,7 @@ use kart_render::{CANVAS_H, CANVAS_W, ui};
 
 use crate::sound::{Music, Ride, Sound};
 
-pub use input::{Event, Input, Key, MouseButton};
+pub use input::{Event, Input, Key, MouseButton, Notches};
 
 /// A stall longer than this is not caught up: the game goes on from where it was (s).
 const MAX_FRAME: f64 = 0.1;

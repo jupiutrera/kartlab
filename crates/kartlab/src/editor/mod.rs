@@ -33,7 +33,7 @@ use kart_render::rect::Rect;
 use kart_render::surface::Surface;
 use kart_render::{CANVAS_H, CANVAS_W};
 
-use crate::app::{Activity, Context, Event, Pointer};
+use crate::app::{Activity, Context, Event, MouseButton, Notches, Pointer};
 use crate::play::aitimes::Answer;
 use analysis::Checked;
 pub use model::{EditorModel, new_track};
@@ -175,7 +175,8 @@ pub struct EditorApp {
     selected_crossing: Option<usize>,
     hover: Option<Hover>,
     mouse: Option<(i32, i32)>,
-    drag: Option<(Drag, crate::app::MouseButton)>,
+    drag: Option<(Drag, MouseButton)>,
+    wheel: Notches,
     help: bool,
     prompt: Option<TextPrompt>,
     toast: Option<Toast>,
@@ -210,6 +211,7 @@ impl EditorApp {
             hover: None,
             mouse: None,
             drag: None,
+            wheel: Notches::default(),
             help: false,
             prompt: None,
             toast: None,

@@ -30,7 +30,7 @@ use kart_render::surface::Surface;
 use kart_render::ui::{self, rgb};
 use kart_train::run::RunPaths;
 
-use crate::app::{Activity, Context, Event, Key, MouseButton, Wish};
+use crate::app::{Activity, Context, Event, Key, MouseButton, Notches, Wish};
 use crate::paths::Paths;
 use crate::play::settings::Settings;
 use crate::play::training::TrainingJob;
@@ -124,6 +124,7 @@ pub struct MenuScreen {
     overlay: Option<Overlay>,
     /// The game on top of the menu, or the last one there was.
     played: Option<Flow>,
+    wheel: Notches,
     frames: u64,
 }
 
@@ -140,6 +141,7 @@ impl MenuScreen {
             open,
             overlay: None,
             played: None,
+            wheel: Notches::default(),
             frames: 0,
         }
     }
@@ -566,7 +568,12 @@ impl Activity for MenuScreen {
                 Event::KeyDown(key) => page.key(key, hub),
                 Event::MouseMove(pos) => page.motion(pos, hub),
                 Event::MouseDown(pos, MouseButton::Left) => page.click(pos, hub),
-                Event::Wheel(_, notches) if notches != 0.0 => page.wheel(notches > 0.0, hub),
+                Event::Wheel(_, notches) => {
+                    let whole = self.wheel.add(notches);
+                    for _ in 0..whole.abs() {
+                        page.wheel(whole > 0, hub);
+                    }
+                }
                 _ => {}
             }
         }

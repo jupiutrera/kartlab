@@ -146,6 +146,33 @@ fn the_wheel_changes_the_radius_over_a_corner_and_zooms_elsewhere() {
     assert_eq!(s.spec(), before);
 }
 
+/// A touchpad sends each notch in small parts, and each of them used to count as a whole one.
+#[test]
+fn a_touchpad_changes_the_radius_as_much_as_a_wheel() {
+    let mut s = Session::shipped("ejemplo");
+    let corner = s.corner(4);
+    let radius = |s: &Session| s.spec().corners[4][2];
+    let before = radius(&s);
+    for _ in 0..9 {
+        s.wheel(corner, 0.1);
+    }
+    assert_eq!(radius(&s), before);
+    s.wheel(corner, 0.1);
+    assert_eq!(radius(&s), before + 2.0);
+    // The other way starts from zero, whatever was left.
+    for _ in 0..9 {
+        s.wheel(corner, 0.1);
+    }
+    for _ in 0..10 {
+        s.wheel(corner, -0.1);
+    }
+    assert_eq!(radius(&s), before);
+    // Elsewhere every part counts: the zoom is smooth.
+    let zoom = s.app().view().zoom;
+    s.wheel((110, 95), 0.1);
+    assert!(s.app().view().zoom > zoom);
+}
+
 #[test]
 fn the_view_moves_with_the_middle_button_or_space_and_never_edits() {
     let mut s = Session::shipped("ejemplo");

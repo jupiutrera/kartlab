@@ -39,7 +39,7 @@ pub use race::Race;
 pub use versus::Versus;
 pub use watch::{Watch, bar};
 
-use crate::app::{Activity, Context, Event, Key, MouseButton, Stepper, Wish};
+use crate::app::{Activity, Context, Event, Key, MouseButton, Notches, Stepper, Wish};
 use crate::panels::brain::{BrainPanel, Side};
 use crate::panels::chart::{MetricsReader, RewardChart};
 use crate::panels::choices::{Choice, Choices};
@@ -267,8 +267,7 @@ pub struct ViewerScreen {
     keys: Keys,
     fade: Option<Fade>,
     stepper: Stepper,
-    /// Part of a notch of the wheel not yet used.
-    wheel: f64,
+    wheel: Notches,
     eval_index: Option<usize>,
     rng: Rng,
     /// Whether the run has been asked to close.
@@ -351,7 +350,7 @@ impl ViewerScreen {
             keys: options.keys,
             fade: None,
             stepper: Stepper::default(),
-            wheel: 0.0,
+            wheel: Notches::default(),
             eval_index: None,
             rng: Rng::new(0),
             closed: false,
@@ -995,11 +994,9 @@ impl Activity for ViewerScreen {
         match *event {
             Event::KeyDown(key) => self.key(key, ctx),
             Event::Wheel(_, notches) if in_scene && !self.help_open => {
-                self.wheel += notches;
-                let whole = self.wheel.trunc();
-                self.wheel -= whole;
-                if whole != 0.0 {
-                    self.show.scene().wheel(whole as i32, &mut self.shared);
+                let whole = self.wheel.add(notches);
+                if whole != 0 {
+                    self.show.scene().wheel(whole, &mut self.shared);
                 }
             }
             Event::MouseDown(pos, MouseButton::Left) => {

@@ -439,6 +439,14 @@ fn the_keys_the_wheel_and_the_mouse_choose_in_the_list() {
     assert_eq!(menu.entry(), "salir");
     menu.wheel(-1.0);
     assert_eq!(menu.entry(), "jugar");
+    // A touchpad sends each notch in small parts, and a wheel that spins, several at once.
+    for _ in 0..10 {
+        assert_eq!(menu.entry(), "jugar");
+        menu.wheel(-0.1);
+    }
+    assert_eq!(menu.entry(), "ia");
+    menu.wheel(2.0);
+    assert_eq!(menu.entry(), "salir");
     menu.keys(&[Key::End]);
     assert_eq!(menu.entry(), "salir");
     menu.move_to((70, 99));
