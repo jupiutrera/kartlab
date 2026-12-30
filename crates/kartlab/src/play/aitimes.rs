@@ -10,7 +10,8 @@ use kart_core::timetrial::Signature;
 use kart_core::track::Track;
 use kart_train::run::RunPaths;
 
-use super::{goals, pilots, rival};
+use super::rival::{self, Stop};
+use super::{goals, pilots};
 use crate::paths::Paths;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,8 +24,9 @@ pub enum Answer {
         /// It does the turbos of the goals, so they can be done there.
         turbos: bool,
     },
-    /// No AI drives it without leaving the road.
-    Lost,
+    /// No AI drives it without leaving the road: where the one that races stops, if there is
+    /// one.
+    Lost(Option<Stop>),
 }
 
 /// A circuit and who drives it: the AI that races on any circuit and those that have learned
@@ -88,7 +90,7 @@ impl AiTimes {
             usual: usual.cloned(),
         };
         if jobs.send(job).is_err() {
-            self.asked[index].1 = Answer::Lost;
+            self.asked[index].1 = Answer::Lost(None);
         }
         Some(index)
     }
@@ -122,13 +124,14 @@ fn start() -> Worker {
     let (done, answers) = channel();
     std::thread::spawn(move || {
         for job in todo {
-            let answer = rival::find(&job.paths, &job.track, job.usual.as_ref()).map_or(
-                Answer::Lost,
-                |(_, laps)| Answer::Lap {
+            let usual = job.usual.as_ref();
+            let answer = match rival::find(&job.paths, &job.track, usual) {
+                Some((_, laps)) => Answer::Lap {
                     time: laps.best().lap_time,
                     turbos: laps.turbos >= goals::TURBOS,
                 },
-            );
+                None => Answer::Lost(usual.and_then(|run| rival::stop(run, &job.track))),
+            };
             if done.send((job.index, answer)).is_err() {
                 return;
             }

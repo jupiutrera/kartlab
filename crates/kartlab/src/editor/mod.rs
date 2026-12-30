@@ -20,6 +20,7 @@ mod overlays;
 mod panel;
 pub mod prompt;
 mod slug;
+mod trial;
 pub mod viewport;
 
 use std::path::{Path, PathBuf};
@@ -33,9 +34,12 @@ use kart_render::surface::Surface;
 use kart_render::{CANVAS_H, CANVAS_W};
 
 use crate::app::{Activity, Context, Event, Pointer};
+use crate::play::aitimes::Answer;
 use analysis::Checked;
 pub use model::{EditorModel, new_track};
 pub use prompt::{Purpose, TextPrompt};
+pub use trial::TestDriver;
+use trial::Trial;
 pub use viewport::Viewport;
 
 const TITLE: &str = "KART LAB: editor de circuitos";
@@ -48,6 +52,8 @@ const PANEL: Rect = Rect::new(CANVAS_W - PANEL_W, 0, PANEL_W, CANVAS_H);
 const ROW: i32 = 8;
 const PAD: i32 = 3;
 const STATS_TOP: i32 = 47;
+/// The AI tries a design that has not changed for this long (s).
+const SETTLED: f64 = 0.3;
 
 /// A screen that does something with a design, to be opened on top of the editor.
 pub type TryOut = Box<dyn Fn(TrackSpec, Arc<Track>) -> Box<dyn Activity>>;
@@ -61,6 +67,8 @@ pub struct EditorOptions {
     pub try_out: Option<TryOut>,
     /// What F6 opens.
     pub learn: Option<TryOut>,
+    /// The AI that tries every design. `None`: nobody does.
+    pub driver: Option<TestDriver>,
 }
 
 impl Default for EditorOptions {
@@ -70,6 +78,7 @@ impl Default for EditorOptions {
             root: PathBuf::from("."),
             try_out: None,
             learn: None,
+            driver: None,
         }
     }
 }
@@ -155,6 +164,11 @@ pub struct EditorApp {
     root: PathBuf,
     try_out: Option<TryOut>,
     learn: Option<TryOut>,
+    trial: Option<Trial>,
+    /// What the AI does on the design as drawn; `None` if nobody tries it.
+    ai: Option<Answer>,
+    /// When the design last changed.
+    changed_at: f64,
     view: Viewport,
     /// Chosen corner and chosen crossing: at most one of the two.
     selected: Option<usize>,
@@ -187,6 +201,9 @@ impl EditorApp {
             root: options.root,
             try_out: options.try_out,
             learn: options.learn,
+            trial: options.driver.map(Trial::new),
+            ai: None,
+            changed_at: f64::NEG_INFINITY,
             view: Viewport::new(MAP.size()),
             selected: None,
             selected_crossing: None,
@@ -217,6 +234,11 @@ impl EditorApp {
     /// The verdict on the design as of the last frame.
     pub fn analysis(&self) -> &Analysis {
         &self.checked.analysis
+    }
+
+    /// What the AI does on the design as of the last frame.
+    pub fn ai(&self) -> Option<Answer> {
+        self.ai
     }
 
     pub fn path(&self) -> Option<&Path> {
@@ -269,6 +291,7 @@ impl EditorApp {
     /// Call after any change to the design.
     fn changed(&mut self) {
         self.stale = true;
+        self.changed_at = self.now;
         let (corners, crossings) = (self.spec().corners.len(), self.spec().crossings.len());
         self.selected = self.selected.filter(|&i| i < corners);
         self.selected_crossing = self.selected_crossing.filter(|&k| k < crossings);
@@ -280,6 +303,18 @@ impl EditorApp {
         if std::mem::take(&mut self.stale) {
             self.checked = Checked::new(self.model.spec());
         }
+    }
+
+    /// Have the AI try a valid design once nobody is changing it.
+    fn follow_trial(&mut self, interactive: bool) {
+        let held = matches!(self.drag, Some((Drag::Corner { .. }, _)));
+        let settled = !held && (!interactive || self.now - self.changed_at >= SETTLED);
+        let valid = self.checked.analysis.problems.is_empty();
+        self.ai = self
+            .trial
+            .as_mut()
+            .filter(|_| valid)
+            .and_then(|trial| trial.follow(self.model.spec(), settled, interactive));
     }
 
     fn follow_window(&self, ctx: &mut Context) {
@@ -311,6 +346,9 @@ impl Activity for EditorApp {
     fn resumed(&mut self, ctx: &mut Context) {
         // Whatever was held or pointed at when the other screen opened is gone.
         self.mouse = ctx.input.mouse;
+        if let Some(trial) = &mut self.trial {
+            trial.forget();
+        }
         // If the window was closed from the other screen, the warning is there to be read.
         if self.now > self.quit_armed_until {
             self.toast = None;
@@ -326,6 +364,7 @@ impl Activity for EditorApp {
     fn frame(&mut self, canvas: &mut Surface, ctx: &mut Context) {
         self.now = ctx.now;
         self.refresh();
+        self.follow_trial(ctx.interactive);
         if self
             .toast
             .as_ref()

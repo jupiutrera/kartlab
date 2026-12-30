@@ -464,6 +464,23 @@ La IA de serie hace entre 3 y 10 turbos amarillos o magenta por vuelta en los tr
 
 ---
 
+## F19. La IA prueba tu circuito
+
+**Qué es:** en el editor, al soltar una esquina, se ve lo que tarda la IA en ese circuito o dónde se sale.
+
+- **Cuándo:** con el circuito válido y 0,3 s sin cambios. Mientras arrastras una esquina o hay problemas no conduce nadie. Cambiar el decorado no cuenta como cambio.
+- **Quién:** la misma IA que en las carreras o, si es más rápida, la que haya aprendido ese circuito con F6. Al volver de otra pantalla se pregunta de nuevo.
+- **El tiempo** es el mismo que da el menú en la tarjeta del circuito: su mejor vuelta lanzada (`play/aitimes.rs`).
+- **La X** es el último punto del kart antes de darse por perdido, sea porque se sale o porque se atasca. Si el circuito se puede aprender, el panel recuerda que F6 le enseña.
+- **En otro hilo.** Si el diseño cambia antes de que llegue la respuesta, no se enseña: cada una va con su diseño. Volver con Ctrl + Z a uno ya probado no lo repite.
+
+### Aceptación
+- El tiempo y la X son los de la misma IA conduciendo fuera del editor.
+- Una respuesta atrasada nunca sale sobre otro diseño.
+- Sin ninguna IA, el panel es el de siempre.
+
+---
+
 ## Rechazadas
 
 - **Tu clon:** sin el usuario no se puede comprobar que se parezca a él; el teclado promediado y el derrape (que la IA no tiene) lo dejan en un mal conductor.

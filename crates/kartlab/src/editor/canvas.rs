@@ -10,6 +10,7 @@ use kart_render::ui::{self, Icon, Text, rgb};
 
 use super::analysis::{Road, runs};
 use super::{EditorApp, Hover, MAP};
+use crate::play::aitimes::Answer;
 
 const GRID_STEPS: [f64; 10] = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0];
 /// The smallest spacing of the grid on screen, and the shortest scale bar (px).
@@ -51,6 +52,7 @@ impl EditorApp {
         self.draw_polygon(canvas);
         self.draw_problems(canvas);
         self.draw_handles(canvas);
+        self.draw_stop(canvas);
         self.draw_scale(canvas);
     }
 
@@ -267,6 +269,24 @@ impl EditorApp {
             for &point in &problem.points {
                 let (sx, sy) = self.view.to_screen(point);
                 thin_circle(canvas, red, (round(sx), round(sy)), 6 + pulse);
+            }
+        }
+    }
+
+    /// An X where the AI leaves the road or gets stuck, larger than those of the crossings.
+    /// The panel says what it is.
+    fn draw_stop(&self, canvas: &mut Surface) {
+        let Some(Answer::Lost(Some(stop))) = self.ai else {
+            return;
+        };
+        let (sx, sy) = self.view.to_screen(stop.at);
+        let (sx, sy) = (round(draw::steady(sx)), round(draw::steady(sy)));
+        for (colour, grow) in [(ui::NIGHT, 1), (ui::CYAN, 0)] {
+            for k in -4..=4 {
+                for across in [k, -k] {
+                    let dot = Rect::new(sx + k, sy + across, 2, 1);
+                    canvas.fill_rect(dot.inflated(2 * grow, 2 * grow), rgb(colour));
+                }
             }
         }
     }

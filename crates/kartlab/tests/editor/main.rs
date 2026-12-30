@@ -9,3 +9,4 @@ mod harness;
 mod model;
 mod pictures;
 mod saving;
+mod trial;

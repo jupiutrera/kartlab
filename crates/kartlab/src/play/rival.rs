@@ -129,16 +129,45 @@ impl RivalLaps {
     }
 }
 
+/// Where an AI that does not drive a track stops.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stop {
+    /// In the world (m).
+    pub at: [f64; 2],
+    /// It leaves the road there; if not, it gets stuck.
+    pub off: bool,
+}
+
 /// The laps of `version` if it drives [`RIVAL_LAPS`] from the line, starting from standstill,
 /// without leaving the road. It then goes on for a few more, to choose the best of them.
 pub fn best_laps(version: &Version, track: &Arc<Track>, config: &EnvConfig) -> Option<RivalLaps> {
-    let mut driver = PolicyDriver::new(version.clone(), Arc::clone(track), config).ok()?;
+    drive(version, track, config).ok()?.ok()
+}
+
+/// Where the best version of a run stops on `track`. `None` if it drives it.
+pub fn stop(run: &RunPaths, track: &Arc<Track>) -> Option<Stop> {
+    let (version, config) = (load_best_version(run).ok()?, env_config(run).ok()?);
+    drive(&version, track, &config).ok()?.err()
+}
+
+/// The laps of [`best_laps`], or where it stops. The outer error is for a policy that cannot
+/// drive in `config`.
+fn drive(
+    version: &Version,
+    track: &Arc<Track>,
+    config: &EnvConfig,
+) -> Result<Result<RivalLaps, Stop>, String> {
+    let mut driver = PolicyDriver::new(version.clone(), Arc::clone(track), config)?;
     driver.place(0.0, START_SIDE);
     let limit = track.half_width + config.off_track_tolerance;
     let mut recorder = LapRecorder::default();
     recorder.begin(driver.racer());
     let mut laps: Vec<Record> = Vec::new();
     let mut turbos = vec![0];
+    let mut stop = Stop {
+        at: track.points[0],
+        off: false,
+    };
     while laps.len() < DRIVEN_LAPS {
         let before = driver.drift().copied();
         let event = driver.step();
@@ -149,7 +178,14 @@ pub fn best_laps(version: &Version, track: &Arc<Track>, config: &EnvConfig) -> O
         let off = racer.position.lateral.abs() > limit;
         let expected = (laps.len() + 1).max(RIVAL_LAPS as usize) as f64;
         let patience = expected * track.length / MIN_AVERAGE_SPEED;
-        if off || event == Some(Event::Restart) || racer.time > patience {
+        if event == Some(Event::Restart) {
+            break; // it is back at the line: it stopped where it was before
+        }
+        stop = Stop {
+            at: [racer.kart.x, racer.kart.y],
+            off,
+        };
+        if off || racer.time > patience {
             break;
         }
         if let Some(lap) = recorder.update(racer) {
@@ -157,9 +193,10 @@ pub fn best_laps(version: &Version, track: &Arc<Track>, config: &EnvConfig) -> O
             turbos.push(0);
         }
     }
-    let laps = RivalLaps::choose(laps)?;
     let turbos = turbos.into_iter().max().unwrap_or(0);
-    Some(RivalLaps { turbos, ..laps })
+    Ok(RivalLaps::choose(laps)
+        .map(|laps| RivalLaps { turbos, ..laps })
+        .ok_or(stop))
 }
 
 /// The run whose best version is the fastest on `track`, with its laps. `None` if none of them

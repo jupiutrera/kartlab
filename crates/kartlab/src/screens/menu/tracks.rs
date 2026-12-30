@@ -564,7 +564,7 @@ impl TrackPage {
             Some(Answer::Lap { time, .. }) => {
                 (format!("La IA: {}", fmt_clock(Some(time))), ui::CYAN)
             }
-            Some(Answer::Lost) => ("La IA no lo sabe".to_owned(), ui::STONE_LIGHT),
+            Some(Answer::Lost(_)) => ("La IA no lo sabe".to_owned(), ui::STONE_LIGHT),
             Some(Answer::Pending) => ("La IA: …".to_owned(), ui::STONE_LIGHT),
             None => (String::new(), ui::TEXT),
         };
@@ -605,7 +605,7 @@ impl Card {
     fn medal(&self, ai: Option<Answer>) -> Option<Medal> {
         match ai? {
             Answer::Lap { time, .. } => Medal::of(self.record?, time),
-            Answer::Pending | Answer::Lost => None,
+            Answer::Pending | Answer::Lost(_) => None,
         }
     }
 
@@ -616,7 +616,7 @@ impl Card {
         match ai {
             Some(Answer::Lap { turbos, .. }) => self.done.list(Some(gold), turbos),
             Some(Answer::Pending) => self.done.list(Some(false), true),
-            Some(Answer::Lost) | None => self.done.list(None, false),
+            Some(Answer::Lost(_)) | None => self.done.list(None, false),
         }
     }
 }

@@ -221,9 +221,11 @@ cargo run --release -- track validate tracks/ejemplo.json
 cargo run --release -- track export --showcase canyon --out tracks/mi-canon.json
 ```
 
-![Editor de circuitos](docs/img/editor.png)
+![Editor de circuitos, con una X donde se sale la IA](docs/img/editor.png)
 
 Se dibuja con el ratón y se comprueba al momento. El panel dice si el circuito es válido y, si no, qué falla y dónde; un clic en el mensaje lleva al sitio.
+
+En cuanto sueltas una esquina, la IA prueba el circuito. El panel dice lo que tarda en una vuelta o, si no la acaba, que se sale, y una X marca dónde.
 
 | Gesto o tecla | Qué hace |
 | --- | --- |

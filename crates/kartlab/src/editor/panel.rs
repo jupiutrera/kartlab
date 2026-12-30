@@ -4,9 +4,11 @@ use kart_core::trackcheck::MIN_RADIUS;
 use kart_render::palette::Ink;
 use kart_render::rect::Rect;
 use kart_render::surface::Surface;
-use kart_render::ui::{self, Icon, LINE, Text, rgb};
+use kart_render::ui::{self, Icon, LINE, Text, fmt_clock, rgb};
 
 use super::{EditorApp, PAD, PANEL, PanelButton, ROW, STATS_TOP, files};
+use crate::play::aitimes::Answer;
+use crate::play::rival::Stop;
 
 const HINTS: [&str; 3] = ["H  AYUDA", "F5  PROBAR", "CTRL+S  GUARDAR"];
 const CUT_HINTS: [&str; 3] = ["C  HACER CRUCE", "H  AYUDA", "F5  PROBAR"];
@@ -161,11 +163,47 @@ impl EditorApp {
         }
     }
 
+    /// What the AI does on the design. The X is the one on the map.
+    fn draw_trial(&self, canvas: &mut Surface, answer: Answer, x: i32, y: i32, inner: i32) {
+        let stop = match answer {
+            Answer::Lost(stop) => stop,
+            Answer::Pending | Answer::Lap { .. } => {
+                let time = match answer {
+                    Answer::Lap { time, .. } => fmt_clock(Some(time)),
+                    _ => "…".to_owned(),
+                };
+                ui::text(canvas, "LA IA", x, y, ui::STONE_LIGHT);
+                let time = Text::new(&time).ink(ui::CYAN).right();
+                time.draw(canvas, x + inner, y);
+                return;
+            }
+        };
+        let what = match stop {
+            Some(Stop { off: true, .. }) => "LA IA SE SALE",
+            Some(_) => "LA IA SE ATASCA",
+            None => "LA IA NO LO SABE",
+        };
+        let lead = if stop.is_some() { 8 } else { 0 };
+        if stop.is_some() {
+            ui::icon(canvas, Icon::Cross, x, y + 1, ui::CYAN);
+        }
+        ui::text(canvas, what, x + lead, y, ui::TEXT);
+        if self.learn.is_some() && self.spec().crossings.is_empty() {
+            // Its accents need the room.
+            ui::text(canvas, "F6  ENSÉÑALE", x, y + LINE + 2, ui::STONE_LIGHT);
+        }
+    }
+
     fn draw_problem_list(&mut self, canvas: &mut Surface, x: i32, y: i32, inner: i32, limit: i32) {
         self.issue_rows.clear();
         let problems = &self.checked.analysis.problems;
         if problems.is_empty() {
-            ui::paragraph(canvas, "SIN PROBLEMAS", x, y, inner, ui::TEXT);
+            match self.ai {
+                Some(answer) => self.draw_trial(canvas, answer, x, y, inner),
+                None => {
+                    ui::paragraph(canvas, "SIN PROBLEMAS", x, y, inner, ui::TEXT);
+                }
+            }
             return;
         }
         // No heading: the banner already counts them, and with a bridge there is no line to
