@@ -15,7 +15,10 @@ use kart_render::{CANVAS_H, CANVAS_W};
 
 use crate::app::{Activity, Context, Event, Key};
 use crate::panels::map::{CircuitMap, HEADER, header, hints};
+use crate::paths::Paths;
+use crate::play::practice::{BestLap, Practice};
 use crate::play::rival::{LOSS, Stretch, WIN, compare, losses};
+use crate::screens::drive::{DriveOptions, DriveScreen};
 use crate::sound::{Cue, Music};
 
 const STRIP: i32 = 153;
@@ -28,18 +31,88 @@ const EVEN: Ink = ui::STONE_LIGHT;
 
 pub struct LossesScreen {
     picture: Surface,
+    track: Arc<Track>,
+    /// Where time is lost, the worst first.
+    worst: Vec<Stretch>,
+    practice: Option<Setup>,
+}
+
+/// What it takes to go over one of the stretches.
+struct Setup {
+    paths: Paths,
+    options: DriveOptions,
+    mine: BestLap,
+    ai: Record,
 }
 
 impl LossesScreen {
     pub fn new(track: &Arc<Track>, mine: &Record, ai: &Record) -> Self {
         let stretches = compare(mine, ai, track.length);
+        let mut worst = losses(&stretches);
+        worst.truncate(MARKS);
+        let mut picture = paint(track, &stretches, &worst, mine.lap_time - ai.lap_time);
+        keys(&mut picture, 0);
         Self {
-            picture: paint(track, &stretches, mine.lap_time - ai.lap_time),
+            picture,
+            track: Arc::clone(track),
+            worst,
+            practice: None,
         }
+    }
+
+    /// With this the player can go over the stretches with a number.
+    pub fn with_practice(
+        mut self,
+        paths: &Paths,
+        options: DriveOptions,
+        mine: BestLap,
+        ai: Record,
+    ) -> Self {
+        keys(&mut self.picture, self.worst.len());
+        self.practice = Some(Setup {
+            paths: paths.clone(),
+            options,
+            mine,
+            ai,
+        });
+        self
+    }
+
+    /// Drive the stretch at `index` of the worst ones.
+    fn drive(&self, index: usize, ctx: &mut Context) {
+        let (Some(setup), Some(&zone)) = (&self.practice, self.worst.get(index)) else {
+            return;
+        };
+        ctx.sound.play(Cue::Accept);
+        let (mine, ai) = (setup.mine.clone(), setup.ai.clone());
+        let practice = Practice::new(&self.track, zone, index + 1, mine, ai);
+        let options = setup.options.clone();
+        let screen = DriveScreen::with_practice(&setup.paths, options, practice);
+        ctx.open(Box::new(screen));
     }
 }
 
-fn paint(track: &Track, stretches: &[Stretch], total: f64) -> Surface {
+/// The row of keys, with those for `stretches` of them.
+fn keys(canvas: &mut Surface, stretches: usize) {
+    canvas.fill_rect(
+        Rect::new(0, KEYS, CANVAS_W, CANVAS_H - KEYS),
+        rgb(ui::NIGHT),
+    );
+    let mut keys = vec![("Esc", "volver")];
+    match stretches {
+        0 => {}
+        1 => keys.insert(0, ("Intro", "entrenar ese tramo")),
+        2 => keys
+            .splice(0..0, [("Intro", "entrenar el peor"), ("2", "el otro")])
+            .for_each(drop),
+        _ => keys
+            .splice(0..0, [("Intro", "entrenar el peor"), ("2 3", "los otros")])
+            .for_each(drop),
+    }
+    hints(canvas, KEYS + 1, &keys);
+}
+
+fn paint(track: &Track, stretches: &[Stretch], worst: &[Stretch], total: f64) -> Surface {
     let field = Rect::new(12, HEADER + 6, CANVAS_W - 24, STRIP - HEADER - 12);
     let map = CircuitMap::new(track, field);
     let mut canvas = map.background.clone();
@@ -60,9 +133,14 @@ fn paint(track: &Track, stretches: &[Stretch], total: f64) -> Surface {
             .collect();
         draw::lines(&mut canvas, rgb(ink), false, &points, width);
     }
-    let worst = losses(stretches);
+    // The ends of those with a number.
+    for s in worst.iter().flat_map(|zone| [zone.from, zone.to]) {
+        let reach = f64::from(map.radius + 2) / f64::from(map.radius) * track.half_width;
+        let ends = [reach, -reach].map(|side| map.on_road(track, s, side));
+        draw::lines(&mut canvas, rgb(ui::YELLOW), false, &ends, 1);
+    }
     // The worst on top.
-    for (index, zone) in worst.iter().take(MARKS).enumerate().rev() {
+    for (index, zone) in worst.iter().enumerate().rev() {
         mark(&mut canvas, &map, track, zone, index + 1);
     }
 
@@ -89,11 +167,6 @@ fn paint(track: &Track, stretches: &[Stretch], total: f64) -> Surface {
         canvas.fill_rect(Rect::new(x, STRIP + 4, 10, 5), rgb(ink));
         ui::text(&mut canvas, name, x + 14, STRIP + 3, ui::TEXT);
     }
-    canvas.fill_rect(
-        Rect::new(0, KEYS, CANVAS_W, CANVAS_H - KEYS),
-        rgb(ui::NIGHT),
-    );
-    hints(&mut canvas, KEYS + 1, &[("Esc", "volver")]);
     canvas
 }
 
@@ -128,7 +201,8 @@ fn mark(canvas: &mut Surface, map: &CircuitMap, track: &Track, zone: &Stretch, n
             .fold(f64::INFINITY, f64::min)
     };
     let (left, right) = (beside(1.0), beside(-1.0));
-    let (x, y) = if clear(left) > clear(right) {
+    // Halfway between two pieces of road both sides are the same but for the last decimal.
+    let (x, y) = if clear(left) > clear(right) + 0.5 {
         left
     } else {
         right
@@ -144,9 +218,16 @@ fn mark(canvas: &mut Surface, map: &CircuitMap, track: &Track, zone: &Stretch, n
 
 impl Activity for LossesScreen {
     fn event(&mut self, event: &Event, ctx: &mut Context) {
-        if let Event::KeyDown(Key::Escape | Key::Enter | Key::Char('m')) = event {
-            ctx.sound.play(Cue::Back);
-            ctx.close();
+        let can = self.practice.is_some() && !self.worst.is_empty();
+        match event {
+            Event::KeyDown(Key::Enter | Key::Char('1')) if can => self.drive(0, ctx),
+            Event::KeyDown(Key::Char('2')) => self.drive(1, ctx),
+            Event::KeyDown(Key::Char('3')) => self.drive(2, ctx),
+            Event::KeyDown(Key::Escape | Key::Enter | Key::Char('m')) => {
+                ctx.sound.play(Cue::Back);
+                ctx.close();
+            }
+            _ => {}
         }
     }
 

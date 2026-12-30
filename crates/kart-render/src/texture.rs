@@ -216,6 +216,38 @@ impl FloorTexture {
     }
 }
 
+impl FloorTexture {
+    /// Paint a line `width` metres thick between two points, on every level where it is a texel.
+    pub fn line(&mut self, from: (f64, f64), to: (f64, f64), width: f64, ink: Ink) {
+        let (from, to) = (self.to_texel(from.0, from.1), self.to_texel(to.0, to.1));
+        for (level, mip) in self.levels.iter_mut().enumerate() {
+            let scale = 0.5f64.powi(level as i32);
+            let half = width * self.tpm * scale / 2.0;
+            if half < 0.4 {
+                break;
+            }
+            let [a, b] = [from, to].map(|(u, v)| (u * scale, v * scale));
+            let along = (b.0 - a.0, b.1 - a.1);
+            let length = (along.0 * along.0 + along.1 * along.1).max(1e-9);
+            let range = |a: f64, b: f64, size: usize| {
+                let low = (a.min(b) - half).floor().clamp(0.0, size as f64);
+                let high = (a.max(b) + half).ceil().clamp(0.0, size as f64);
+                low as usize..high as usize
+            };
+            for row in range(a.1, b.1, mip.height) {
+                for column in range(a.0, b.0, mip.width) {
+                    let at = (column as f64 + 0.5 - a.0, row as f64 + 0.5 - a.1);
+                    let share = (at.0 * along.0 + at.1 * along.1) / length;
+                    let off = (at.0 * along.1 - at.1 * along.0).abs() / length.sqrt();
+                    if (0.0..=1.0).contains(&share) && off <= half {
+                        mip.texels[row * mip.width + column] = ink;
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The nearest centerline segment of 1 m cells close to the road.
 struct CoarseField {
     width: usize,

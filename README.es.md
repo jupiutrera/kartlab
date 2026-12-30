@@ -108,6 +108,10 @@ Tres vueltas con cuenta atrás. Tu mejor vuelta en cada circuito se guarda en `r
 
 Si la IA sabe el circuito, su fantasma corre a tu lado, vuelta contra vuelta: en la primera sale parada, como tú, y en las otras dos da las mejores que sabe. La más rápida marca el **oro**. La plata está a un 5 % y el bronce a un 12 %. Al acabar, «Comparar» (o la M) abre un mapa con los tramos donde ganas y donde pierdes.
 
+![Entrenando el peor tramo, con tu vuelta y la IA por delante](docs/img/peor-tramo.png)
+
+**Entrena tu peor tramo.** En ese mapa, Intro te lleva al sitio donde más tiempo pierdes, y 2 y 3 a los dos siguientes. Lo repites sin parar: sales lanzado unos 3 s antes, contra tu propia vuelta y contra la IA, y ves el tiempo de cada intento. Dos líneas amarillas marcan dónde empieza y dónde acaba. R repite el intento y Esc sale. El récord no se toca.
+
 ![Elegir circuito: tu récord, la medalla y el tiempo de la IA](docs/img/circuitos.png)
 
 Al elegir circuito se ve lo que ya tienes en cada uno: tu récord, la medalla y si la IA lo sabe, con su mejor vuelta.

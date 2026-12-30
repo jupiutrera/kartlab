@@ -39,7 +39,10 @@ use crate::play::duel::{Duel, Verdict};
 use crate::play::keys::Keys;
 use crate::play::launch::Launch;
 use crate::play::pilots;
-use crate::play::rival::{self, LapRecorder, Medal, RivalLaps};
+use crate::play::practice::{self, BestLap, Practice};
+use crate::play::rival::{
+    self, LapRecorder, Medal, RIVAL_LAPS, RivalLaps, Stretch, compare, losses,
+};
 use crate::play::session::{BANNER_SECONDS, COUNTDOWN_FRAMES, Row, State, TrialSession};
 use crate::play::settings::Settings;
 use crate::play::tips::{Learned, Tips};
@@ -48,6 +51,7 @@ use crate::screens::duel as duel_hud;
 use crate::screens::hands;
 use crate::screens::losses::LossesScreen;
 use crate::screens::menu::MenuScreen;
+use crate::screens::practice as practice_hud;
 use crate::sound::{self, Cue, Music, Sound};
 
 const TITLE: &str = "KART LAB: conducción libre";
@@ -242,9 +246,14 @@ pub struct DriveScreen {
     beginners: Vec<Ghost>,
     /// Which of them have left their X on the ground, one bit each.
     wrecks: u32,
-    /// The laps of this session, and the best of them.
+    /// A stretch to go over again and again.
+    practice: Option<Practice>,
+    /// An attempt has just started: the camera has to be behind the kart already.
+    settle: bool,
+    /// The laps of this session: the last one, and the best of them.
     recorder: LapRecorder,
-    best: Option<Record>,
+    last: Option<Record>,
+    best: Option<BestLap>,
     /// The medal just won, and the step it was won on.
     medal: Option<(Medal, u64)>,
     wall: sound::Contact,
@@ -301,6 +310,22 @@ impl DriveScreen {
         screen
     }
 
+    /// One stretch of the circuit again and again. Esc goes back to where it was opened from.
+    pub fn with_practice(paths: &Paths, options: DriveOptions, practice: Practice) -> Self {
+        let options = DriveOptions {
+            time_trial: false,
+            autopilot: false,
+            from_menu: false,
+            ..options
+        };
+        let mut screen = Self::with_records(RecordStore::new(paths.records()), options);
+        screen.practice = Some(practice);
+        screen.home = Some(paths.clone());
+        screen.restart();
+        screen.notify("R repite el intento, Esc sale");
+        screen
+    }
+
     fn build(store: RecordStore, paths: Option<Paths>, options: DriveOptions) -> Self {
         let track = options.track.clone();
         let racer = Racer::new(track.clone(), Start::default());
@@ -345,7 +370,10 @@ impl DriveScreen {
             duel: None,
             beginners: Vec::new(),
             wrecks: 0,
+            practice: None,
+            settle: false,
             recorder: LapRecorder::default(),
+            last: None,
             best: None,
             medal: None,
             wall: sound::Contact::default(),
@@ -470,6 +498,11 @@ impl DriveScreen {
         self.duel.as_ref()
     }
 
+    /// The stretch the player goes over, if this is what they do.
+    pub fn practice(&self) -> Option<&Practice> {
+        self.practice.as_ref()
+    }
+
     /// The laps of the AI to beat, if it can drive this track.
     pub fn rival(&self) -> Option<&RivalLaps> {
         self.rival.as_ref()
@@ -527,10 +560,15 @@ impl DriveScreen {
     /// 250 ms) to say so first: false while the loading notice is up.
     fn build_view(&mut self, canvas: &mut Surface, ctx: &Context) -> bool {
         if self.from_above {
-            self.above.get_or_insert_with(|| Above {
-                view: TopDownView::new(&self.track, (CANVAS_W, CANVAS_H)),
-                hud: Hud::new(&self.track),
-            });
+            if self.above.is_none() {
+                let mut view = TopDownView::new(&self.track, (CANVAS_W, CANVAS_H));
+                for [from, to] in self.practice_lines() {
+                    let colour = rgb(practice_hud::LINE);
+                    view.paint_line(from, to, practice_hud::LINE_WIDTH, colour);
+                }
+                let hud = Hud::new(&self.track);
+                self.above = Some(Above { view, hud });
+            }
         } else if self.game.is_none() {
             if ctx.interactive && !self.loading {
                 self.loading = true;
@@ -544,6 +582,10 @@ impl DriveScreen {
             let mut game = GameView::new(self.track.clone(), self.camera, self.variant);
             game.diagnostics = self.diagnostics;
             game.shakes = self.options.shakes;
+            for [from, to] in self.practice_lines() {
+                let (width, ink) = (practice_hud::LINE_WIDTH, practice_hud::LINE);
+                game.world.texture.line(from, to, width, ink);
+            }
             self.game = Some(game);
             self.wrecks = 0;
             self.built = true;
@@ -552,19 +594,33 @@ impl DriveScreen {
         true
     }
 
+    /// The two lines of the stretch, across the road. On a bridge they would be on the ground
+    /// under it.
+    fn practice_lines(&self) -> Vec<[(f64, f64); 2]> {
+        let lines = self.practice.iter().flat_map(Practice::lines);
+        lines
+            .filter(|&s| self.track.height_at(s) == 0.0)
+            .map(|s| practice_hud::across(&self.track, s))
+            .collect()
+    }
+
     fn restart(&mut self) {
         let (s, lateral) = self.start;
-        self.racer.reset(Start {
+        let start = Start {
             s,
             lateral,
             ..Start::default()
-        });
+        };
+        let practice = self.practice.as_mut();
+        self.settle = practice.is_some();
+        self.racer.reset(practice.map_or(start, Practice::begin));
         self.ghost = Ghost::default();
         self.rival_ghost = Ghost::default();
         if let Some(trial) = &mut self.trial {
             trial.begin(&self.racer, !self.autopilot_on);
         }
         self.recorder.begin(&self.racer);
+        self.last = None;
         self.best = None;
         self.medal = None;
         self.ending = None;
@@ -693,6 +749,43 @@ impl DriveScreen {
         sound.play(cue);
     }
 
+    /// Something happens in an attempt at a stretch.
+    fn on_practice(&mut self, event: practice::Event, sound: &mut Sound) {
+        let Some(practice) = &self.practice else {
+            return;
+        };
+        let cue = match event {
+            practice::Event::Enter => Cue::Count,
+            practice::Event::Done { beaten: true, .. } => Cue::Record,
+            practice::Event::Done { best: true, .. } => Cue::Lap,
+            practice::Event::Done { .. } => Cue::Back,
+        };
+        sound.play(cue);
+        if let practice::Event::Done { time, .. } = event {
+            let text = practice_hud::announcement(practice, time);
+            self.notify(text);
+        }
+    }
+
+    /// The player's own lap and that of the AI, both from the start of the attempt.
+    fn update_practice(&mut self) {
+        let mine = self.options.kart_ramp;
+        let ramp = if mine == GHOST_RAMP { 0 } else { GHOST_RAMP };
+        let ghost = std::mem::take(&mut self.ghost);
+        let rival_ghost = std::mem::take(&mut self.rival_ghost);
+        let Some(practice) = &self.practice else {
+            return;
+        };
+        let (lap, time) = practice.my_ghost();
+        let lap = self.show_ghost.then_some(lap);
+        let ghost = self.follow_at(time, lap, "Tu vuelta", ramp, ghost);
+        let ramp = RIVAL_RAMPS[usize::from(mine == RIVAL_RAMPS[0])];
+        let (lap, time) = practice.ai_ghost();
+        let lap = self.show_rival.then_some(lap);
+        let rival_ghost = self.follow_at(time, lap, "IA", ramp, rival_ghost);
+        (self.ghost, self.rival_ghost) = (ghost, rival_ghost);
+    }
+
     /// The karts of the duel at this moment of the lap, and the X of the beginners that are out.
     fn update_duel(&mut self) {
         let Some(duel) = &self.duel else {
@@ -801,6 +894,9 @@ impl DriveScreen {
         if self.duel.is_some() {
             return self.update_duel();
         }
+        if self.practice.is_some() {
+            return self.update_practice();
+        }
         let mine = self.options.kart_ramp;
         let ramp = if mine == GHOST_RAMP { 0 } else { GHOST_RAMP };
         let record = self
@@ -852,6 +948,9 @@ impl DriveScreen {
     // -- physics ----------------------------------------------------------------------------
 
     fn physics_step(&mut self, input: &Input, sound: &mut Sound) {
+        if self.practice.as_ref().is_some_and(Practice::is_over) {
+            self.restart();
+        }
         let mut finished = false;
         if let Some(session) = &mut self.session {
             if let Some(beep) = sound::countdown(session.frame, COUNTDOWN_FRAMES) {
@@ -924,6 +1023,12 @@ impl DriveScreen {
     }
 
     fn follow_laps(&mut self, sound: &mut Sound) {
+        if let Some(practice) = &mut self.practice {
+            if let Some(event) = practice.follow(&self.racer) {
+                self.on_practice(event, sound);
+            }
+            return;
+        }
         let laps = self.racer.laps();
         let lap = self.recorder.update(&self.racer);
         let Some(trial) = &mut self.trial else {
@@ -937,9 +1042,13 @@ impl DriveScreen {
             return;
         };
         if let Some(event) = trial.update(&self.racer, !self.autopilot_on) {
-            let best = self.best.as_ref().map(|best| best.lap_time);
-            if event.valid && best.is_none_or(|best| event.lap_time < best) {
-                self.best = lap;
+            let before = std::mem::replace(&mut self.last, lap.clone());
+            let best = self.best.as_ref().map(|best| best.lap.lap_time);
+            if event.valid
+                && best.is_none_or(|best| event.lap_time < best)
+                && let Some(lap) = lap
+            {
+                self.best = Some(BestLap { lap, before });
             }
             self.on_lap(event, sound);
         }
@@ -953,6 +1062,8 @@ impl DriveScreen {
             "Piloto automático"
         } else if self.duel.is_some() {
             "Duelo"
+        } else if self.practice.is_some() {
+            "Entrenar un tramo"
         } else if self.trial.is_some() {
             "Contrarreloj"
         } else {
@@ -1066,6 +1177,11 @@ impl DriveScreen {
                 Some(medal) => (format!("Medalla: {}", medal.name()), medal_ink(medal)),
                 None => ("Sin medalla".to_owned(), ui::STONE_LIGHT),
             });
+            if let Some(worst) = self.losses().first() {
+                let lost = ui::fmt_decimal(worst.lost, 2);
+                let text = format!("La IA te saca {lost} s en tu peor tramo");
+                rows.push((text, ui::TEXT));
+            }
         } else if self.paths.is_some()
             && let Some(advice) = rival::advice(&self.track)
         {
@@ -1079,14 +1195,29 @@ impl DriveScreen {
         self.rival.is_some() && self.best.is_some()
     }
 
-    /// A record or the lives of a duel depend on what the player does.
+    /// The lap of the AI to compare the best one with: the first lap of both starts from
+    /// standstill.
+    fn matching_lap(&self) -> Option<(&BestLap, &Record)> {
+        let best = self.best.as_ref()?;
+        let laps = best.before.as_ref().map_or(0, |_| RIVAL_LAPS);
+        Some((best, self.rival.as_ref()?.after(laps)))
+    }
+
+    /// Where the best lap loses time, the worst first.
+    fn losses(&self) -> Vec<Stretch> {
+        self.matching_lap().map_or(Vec::new(), |(best, ai)| {
+            losses(&compare(&best.lap, ai, self.track.length))
+        })
+    }
+
+    /// A record, the lives of a duel or the time of an attempt depend on what the player does.
     fn at_stake(&self) -> bool {
-        self.trial.is_some() || self.duel.is_some()
+        self.trial.is_some() || self.duel.is_some() || self.practice.is_some()
     }
 
     /// Whether K changes between driving freely and against the clock.
     fn may_change_mode(&self) -> bool {
-        !self.options.time_trial && self.duel.is_none()
+        !self.options.time_trial && self.duel.is_none() && self.practice.is_none()
     }
 
     /// The help or the menu over the game, if one is open.
@@ -1142,6 +1273,9 @@ impl DriveScreen {
         } else {
             self.game_time(ctx)
         };
+        if std::mem::take(&mut self.settle) {
+            game.settle(&karts[0]);
+        }
         let pose = game.update(&karts, 0, dt);
         game.show_rays(self.show_rays.then(|| &karts[0]));
         let mut extra = vec![self.track.name.clone()];
@@ -1172,6 +1306,7 @@ impl DriveScreen {
             };
             info.label_panel = session.state() == State::Countdown || self.stopped();
         } else {
+            info.lap_panel = self.practice.is_none(); // it has its own
             let (camera, variant) = (self.camera.short_name(), self.variant.name());
             let what = format!("{} {:?} {camera} {variant}", info.label, info.extra);
             info.label_in = self.data_in(what, ctx.now);
@@ -1179,6 +1314,9 @@ impl DriveScreen {
         }
         info.label_panel &= self.pause.is_none(); // the menu goes there
         game.draw(canvas, &pose, &karts, Some(info), ctx.dt, ctx.now);
+        if let Some(practice) = &self.practice {
+            practice_hud::panel(canvas, &mut game.hud, practice);
+        }
         self.draw_session(canvas, &mut game.hud, None);
         if let Some(age) = self.wrong_way.age() {
             racehud::wrong_way(canvas, &mut game.hud, age, None);
@@ -1276,7 +1414,12 @@ impl DriveScreen {
         let trial = self.trial_hud();
         let mut rows: Vec<(&str, String, u8)> = Vec::new();
         // The panel of the duel and the results have the laps.
-        if self.duel.is_none() && !self.finished() {
+        if let Some(practice) = &self.practice {
+            let (time, ink) = practice_hud::time(practice);
+            rows.push(("INTENTO", practice.attempt.to_string(), ui::TEXT));
+            rows.push(("TIEMPO", time, ink));
+            rows.extend(practice_hud::rows(practice));
+        } else if self.duel.is_none() && !self.finished() {
             let lap = match trial.and_then(|trial| trial.laps) {
                 Some(laps) => format!("{}/{laps}", racer.laps() + 1),
                 None => (racer.laps() + 1).to_string(),
@@ -1284,7 +1427,7 @@ impl DriveScreen {
             rows.push(("VUELTA", lap, ui::TEXT));
             rows.push(("TIEMPO", fmt_clock(Some(racer.lap_time())), ui::TEXT));
         }
-        if self.session.is_none() && trial.is_none() {
+        if !self.at_stake() {
             let last = racer.lap_times.last().copied();
             let best = racer.best_lap();
             let gold = if best.is_some() {
@@ -1457,11 +1600,24 @@ impl DriveScreen {
     }
 
     /// The map of where the best lap wins and loses against the AI.
-    fn compare(&self, ctx: &mut Context) {
-        if let (Some(ai), Some(best)) = (&self.rival, &self.best) {
-            let losses = LossesScreen::new(&self.track, best, ai.best());
-            ctx.open(Box::new(losses));
+    fn compare(&mut self, ctx: &mut Context) {
+        let Some((best, ai)) = self.matching_lap() else {
+            return;
+        };
+        let mut map = LossesScreen::new(&self.track, &best.lap, ai);
+        if let Some(home) = &self.home {
+            let options = DriveOptions {
+                track: self.track.clone(),
+                camera: self.camera,
+                variant: self.variant,
+                from_above: self.from_above,
+                ..self.options.clone()
+            };
+            map = map.with_practice(home, options, best.clone(), ai.clone());
+            // The options can be changed from there too.
+            self.settings_before = Some(Settings::load(&home.settings()));
         }
+        ctx.open(Box::new(map));
     }
 
     /// The options, over the picture of the paused game.

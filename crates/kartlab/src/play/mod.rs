@@ -8,6 +8,7 @@ pub mod duel;
 pub mod keys;
 pub mod launch;
 pub mod pilots;
+pub mod practice;
 pub mod rival;
 pub mod runs;
 pub mod sabotage;

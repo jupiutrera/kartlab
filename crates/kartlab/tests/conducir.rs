@@ -14,7 +14,7 @@ use common::{assert_picture, golden, golden_json};
 use kart_core::autopilot::Autopilot;
 use kart_core::kart::KartParams;
 use kart_core::race::{Racer, Start};
-use kart_core::timetrial::{RecordStore, TimeTrial, record_filename};
+use kart_core::timetrial::{Record, RecordStore, Sample, TimeTrial, record_filename};
 use kart_core::track::Track;
 use kart_core::trackfile::load_track_file;
 use kart_core::tracksets::resolve_track;
@@ -29,11 +29,14 @@ use kartlab::app::{Activity, Context, Event, Key, Stage};
 use kartlab::panels::choices::Choice;
 use kartlab::paths::Paths;
 use kartlab::play::keys::{Action, Keys};
+use kartlab::play::practice::{BestLap, Practice};
+use kartlab::play::rival::{LapRecorder, compare, losses};
 use kartlab::play::session::{COUNTDOWN_FRAMES, State};
 use kartlab::play::settings::Settings;
 use kartlab::play::tips::{Learned, Tip};
 use kartlab::screens::drive::{DriveOptions, DriveScreen};
 use kartlab::screens::live::{LiveOptions, LiveScreen, place_label};
+use kartlab::screens::losses::LossesScreen;
 use kartlab::sound::{Cue, Music};
 
 // -- harness ------------------------------------------------------------------------------------
@@ -712,6 +715,121 @@ fn stepping_on_it_just_before_the_start_gives_a_turbo() {
         s.frames(frames + 5);
         assert!(!s.get().drift().pushing());
     }
+}
+
+/// The second lap of the autopilot on harbor and an AI that takes `share` of its time.
+fn flying_lap(share: f64) -> (BestLap, Record) {
+    let mut racer = Racer::new(track("harbor"), Start::default());
+    let pilot = Autopilot::new(&racer.track, &racer.params);
+    let mut recorder = LapRecorder::default();
+    recorder.begin(&racer);
+    let mut laps = Vec::new();
+    while laps.len() < 2 {
+        let (steer, throttle) = pilot.act(&racer);
+        racer.step(steer, throttle);
+        laps.extend(recorder.update(&racer));
+    }
+    let lap = laps.pop().expect("two laps");
+    let faster = |sample: &Sample| Sample {
+        t: sample.t * share,
+        ..*sample
+    };
+    let samples: Vec<Sample> = lap.samples().iter().map(faster).collect();
+    let ai = Record::from_samples(lap.lap_time * share, &samples, lap.signature.clone());
+    (
+        BestLap {
+            lap,
+            before: laps.pop(),
+        },
+        ai,
+    )
+}
+
+/// The worst stretch of a lap, over and over, with what is `lost` there.
+fn practice(folder: &Folder, lost: Option<f64>) -> Session<DriveScreen> {
+    let track = track("harbor");
+    let (mine, ai) = flying_lap(0.9);
+    let mut zone = losses(&compare(&mine.lap, &ai, track.length))[0];
+    zone.lost = lost.unwrap_or(zone.lost);
+    let practice = Practice::new(&track, zone, 1, mine, ai);
+    let paths = Paths::new(folder.path());
+    let options = DriveOptions::new(track);
+    Session::new(DriveScreen::with_practice(&paths, options, practice))
+}
+
+#[test]
+fn a_stretch_to_go_over_looks_right() {
+    let folder = Folder::new();
+    let (mine, ai) = flying_lap(0.9);
+    let (track, paths) = (track("harbor"), Paths::new(folder.path()));
+    let map = LossesScreen::new(&track, &mine.lap, &ai);
+    let map = map.with_practice(&paths, DriveOptions::new(track.clone()), mine, ai);
+    let mut stage = Stage::new(Box::new(map), false);
+    stage.frames(1);
+    assert_picture(&stage.canvas, "losses.png", 0);
+
+    let mut s = practice(&folder, None);
+    s.frames(1); // the camera is already behind the kart
+    assert_picture(&s.stage.canvas, "drive_practice_start.png", 0);
+    s.drive_by_keys(|s| s.practice().unwrap().age().is_some_and(|age| age > 0.5));
+    assert_picture(&s.stage.canvas, "drive_practice_done.png", 0);
+    s.drive_by_keys(|s| s.practice().unwrap().attempt == 2 && s.racer().time > 2.4);
+    s.tap(Key::Char('t'));
+    s.frames(1);
+    assert_picture(&s.stage.canvas, "drive_practice_above.png", 0);
+}
+
+#[test]
+fn the_attempts_at_a_stretch_go_on_until_the_player_leaves() {
+    let folder = Folder::new();
+    let mut s = practice(&folder, None);
+    let attempt = |s: &Session<DriveScreen>| s.get().practice().unwrap().attempt;
+    let start = s.get().racer().kart;
+    s.drive_by_keys(|s| s.practice().unwrap().attempt == 3);
+    assert!(s.get().practice().unwrap().best.is_some());
+    let gap = (s.get().racer().kart.x - start.x).hypot(s.get().racer().kart.y - start.y);
+    assert!(gap < 1.0, "from the same place: {gap}");
+    let heard = std::mem::take(&mut s.stage.ctx.sound.heard);
+    let beeps = heard.iter().filter(|&&cue| cue == Cue::Count).count();
+    assert_eq!(beeps, 2, "one for each time into the stretch");
+    // R starts it again without counting it, and nothing changes the circuit or the mode.
+    s.frames(60);
+    s.tap(Key::Char('r'));
+    s.frames(1);
+    assert!(s.get().racer().time < 0.1);
+    assert_eq!(attempt(&s), 3);
+    for key in [Key::Tab, Key::Char('k'), Key::Char('n'), Key::Char('1')] {
+        s.tap(key);
+    }
+    s.frames(1);
+    assert!(s.get().practice().is_some() && !s.get().autopilot_on());
+    assert!(s.get().trial().is_none() && s.get().racer().time > 0.0);
+    // Both ghosts can be put away.
+    assert!(s.get().ghost().is_some() && s.get().rival_ghost().is_some());
+    s.tap(Key::Char('f'));
+    s.tap(Key::Char('i'));
+    s.frames(1);
+    assert!(s.get().ghost().is_none() && s.get().rival_ghost().is_none());
+    // Paused nothing moves, and leaving closes it.
+    s.tap(Key::Escape);
+    let time = s.get().racer().time;
+    s.frames(30);
+    assert_eq!(s.get().racer().time, time);
+    s.tap(Key::Up);
+    s.tap(Key::Enter);
+    assert!(s.stage.is_over());
+    assert_eq!(folder.files(), 0, "no record");
+}
+
+/// As fast as the AI, once: it is told apart from a better attempt.
+#[test]
+fn matching_the_ai_in_a_stretch_is_heard() {
+    let folder = Folder::new();
+    let mut s = practice(&folder, Some(0.3));
+    s.drive_by_keys(|s| s.practice().unwrap().attempt == 3);
+    let heard = &s.stage.ctx.sound.heard;
+    let of = |wanted: Cue| heard.iter().filter(|&&cue| cue == wanted).count();
+    assert_eq!(of(Cue::Record), 1, "{heard:?}");
 }
 
 /// Nothing in the countdown, in a pause or over the results, and the last lap goes faster.

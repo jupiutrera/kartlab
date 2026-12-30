@@ -404,6 +404,15 @@ impl TopDownView {
         }
     }
 
+    /// Paint a line `width` metres thick between two points of the ground.
+    pub fn paint_line(&mut self, from: (f64, f64), to: (f64, f64), width: f64, colour: u32) {
+        for map in [&mut self.follow_map, &mut self.fit_map] {
+            let points = [from, to].map(|(x, y)| map.to_px(x, y));
+            let thick = map.thickness(width, 1);
+            draw::lines(&mut map.surface, colour, false, &points, thick);
+        }
+    }
+
     /// Draw one frame. With `follow` the view is centred on the world point `camera`, else it
     /// shows the whole track.
     pub fn draw(

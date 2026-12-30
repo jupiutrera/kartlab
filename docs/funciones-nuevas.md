@@ -239,7 +239,7 @@ Motor del jugador (o del kart que sigue la cámara), derrape (se agudiza con la 
 
 - En la tabla de resultados, **M**: `M comparar` (solo si hay IA y al menos una vuelta). El texto previsto, `M ver dónde pierdes`, ensanchaba la tabla hasta tapar los paneles.
 - Mapa cenital del circuito. Cada tramo de 25 m en verde si tardas menos que la IA, rojo si tardas más de 0,05 s más, gris si es parecido.
-- Los tramos seguidos en los que se pierde cuentan como uno, porque una curva suele ocupar varios. Marcas con número en los tres peores y el texto `Peor tramo: pierdes 0,82 s`. Arriba, `Total: -1,87 s contra la IA`.
+- Los tramos seguidos en los que se pierde cuentan como uno, porque una curva suele ocupar varios, pero nunca más de 250 m (F17). Marcas con número en los tres peores y el texto `Peor tramo: pierdes 0,82 s`. Arriba, `Total: -1,87 s contra la IA`.
 - `Esc volver`. La vuelta se guarda solo en memoria.
 - Fuera: gráficas, cursor, marcas de frenada, numerar curvas.
 
@@ -427,6 +427,24 @@ Si las tres ventanas son fáciles o difíciles solo se sabe jugando. Están en `
 
 ### Sin comprobar
 Si gusta: solo se ha medido, nadie la ha escuchado. Los tests dejan `musica-menu.wav`, `musica-carrera.wav` y `musica-ultima-vuelta.wav` en `target/sounds/`.
+
+---
+
+## F17. Entrena tu peor tramo
+
+**Qué es:** repetir sin parar el sitio donde más tiempo te saca la IA, contra tu propia vuelta.
+
+- **Se llega** desde la contrarreloj: los resultados dicen «La IA te saca 0,82 s en tu peor tramo», y en el mapa de «Comparar» Intro entrena el peor, y 2 y 3 los dos siguientes. Dos líneas amarillas marcan sus extremos, en el mapa y en la pista.
+- **Un tramo son 250 m como mucho,** unos diez segundos. Quien no derrapa pierde en toda la vuelta, y sin ese límite su peor tramo sería el circuito entero.
+- **Cada intento** (`play/practice.rs`) sale unos 3 s antes, donde estaba tu kart en esa vuelta y a la misma velocidad. Si el tramo está junto a la meta, sale desde el final de la vuelta anterior. Si tu mejor vuelta es la primera, sale parado, y se compara con la primera de la IA. Si en ese momento ibas por la hierba, sale un poco antes.
+- **Se ven** tu fantasma (F), el de la IA (I), el tiempo del intento, el mejor, el de tu vuelta y el de la IA. Al acabar, el tiempo se queda 1,6 s, en verde si mejoras, y empieza otro intento.
+- **Suena** un pitido al entrar en el tramo, y al salir, la campanilla de la vuelta si es tu mejor intento o la del récord si igualas a la IA.
+- **No toca el récord:** un intento no es una vuelta. Tampoco funcionan las teclas que cambian de circuito o de modo.
+
+### Aceptación
+- El intento empieza a menos de 5 cm del fantasma, y repetido por el mismo piloto da el mismo tiempo con 0,06 s de margen, también junto a la meta y en el circuito con puente.
+- Nunca empieza en la hierba.
+- Al salir se vuelve al mapa, y el fichero del récord es el mismo byte a byte.
 
 ---
 

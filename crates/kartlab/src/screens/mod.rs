@@ -10,5 +10,6 @@ pub mod learn;
 pub mod live;
 pub mod losses;
 pub mod menu;
+pub mod practice;
 pub mod swarm;
 pub mod viewer;
