@@ -16,7 +16,7 @@ use kartlab::play::versions::{
 use super::{Folder, fixed_policy};
 
 /// What `kartlab evaluate` leaves in a run after `laps` laps of these tracks.
-fn report(tracks: &[String], laps: u32, success: &str) -> String {
+pub fn report(tracks: &[String], laps: u32, success: &str) -> String {
     let driven: String = tracks
         .iter()
         .map(|track| format!("- track: {track}\n"))

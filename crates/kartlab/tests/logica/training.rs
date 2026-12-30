@@ -6,12 +6,15 @@ use std::process::Command;
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
 
+use kart_train::exam;
 use kartlab::play::training::{
-    Folders, JOB_FILE_NAME, STOP_WAIT, TrainingJob, estimate_minutes, estimate_text, first_comment,
-    hold_lock, last_metrics_steps, list_configs, live_run, load_config, trainer_command,
+    Folders, JOB_FILE_NAME, Outcome, STOP_WAIT, TrainingJob, estimate_minutes, estimate_text,
+    first_comment, hold_lock, last_metrics_steps, list_configs, live_run, load_config,
+    trainer_command,
 };
 
 use super::Folder;
+use super::versions::report;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_kartlab");
 
@@ -143,7 +146,8 @@ fn a_training_runs_to_its_end_and_leaves_no_job_files() {
         TrainingJob::start(Path::new(PROGRAM), &config(&folder, 1024), &folders, start).unwrap();
     assert!(folders.logs.join(JOB_FILE_NAME).exists());
     wait("the end", || !job.running());
-    assert_eq!(job.exit_code(), Some(0), "{:?}", job.log_tail(5));
+    let outcome = job.outcome();
+    assert_eq!(outcome, Some(Outcome::Finished), "{:?}", job.log_tail(5));
     assert_eq!(job.status_line(start), "Entrenamiento terminado: mini");
     let run = job.run().expect("the run folder");
     assert_eq!(job.steps(), 1024);
@@ -256,6 +260,47 @@ pub fn write_job(folders: &Folders, pid: u32, stop: &Path, format: u32) {
     });
     fs::create_dir_all(&folders.logs).unwrap();
     fs::write(folders.logs.join(JOB_FILE_NAME), job.to_string()).unwrap();
+}
+
+/// Nobody tells a later session how the trainer of an earlier one ended.
+#[test]
+fn an_adopted_training_ended_well_only_if_it_left_its_summary() {
+    let folder = Folder::new("ending");
+    let folders = Folders::in_root(&folder.0);
+    let stop = folders.logs.join("train-4.stop");
+    let now = SystemTime::now();
+    let ends = |leaves: &[(&str, &str)]| {
+        write_job(&folders, std::process::id(), &stop, 2);
+        let lock = hold_lock(&stop).unwrap();
+        let mut job = TrainingJob::adopt(&folders, now).unwrap();
+        assert_eq!(job.outcome(), None);
+        for (file, text) in leaves {
+            folder.write(&format!("runs/2026-01-01_0000_x/{file}"), text);
+        }
+        drop(lock);
+        job.update(now);
+        let said = (job.outcome().unwrap(), job.status_line(now));
+        assert!(!folders.logs.join(JOB_FILE_NAME).exists());
+        said
+    };
+    let broken = Outcome::Broken(None);
+    let cut = "previo: se cortó antes de acabar".to_owned();
+    assert_eq!(ends(&[]), (broken, cut.clone()), "it left nothing at all");
+    let half = [
+        ("config.yaml", "name: x\n"),
+        ("metrics.csv", "steps\n512\n"),
+    ];
+    assert_eq!(ends(&half), (broken, cut));
+    let finished = "Entrenamiento terminado: previo".to_owned();
+    let summary = ("summary.yaml", "steps: 512\n");
+    assert_eq!(ends(&[summary]), (Outcome::Finished, finished.clone()));
+
+    // One that does not pass the exam will not be the rival: better to say it now.
+    let graded = |rate| report(&exam::tracks(), exam::LAPS, rate);
+    let failed = "previo: acaba 9 de 20, aún no corre".to_owned();
+    let exam = "eval_best_model.yaml";
+    assert_eq!(ends(&[(exam, &graded("0.45"))]).1, failed);
+    assert_eq!(ends(&[(exam, &graded("0.9"))]).1, finished);
 }
 
 #[test]
