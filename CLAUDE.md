@@ -85,7 +85,8 @@ Sin ventana (CI, capturas): `--frames N --screenshot f.png` en cualquier orden c
 
 ## Pantallas (`kartlab`)
 
-- Una pantalla es una `Activity`; un modo del visor es una `Scene` (`screens/viewer/`).
+- Una pantalla es una `Activity`; un modo del visor es una `Scene` (`screens/viewer/`); un modo de conducir, un `Mode` (`screens/drive/mode.rs`), que lleva dentro todo lo que solo es suyo.
+- Lo que el jugador elige en Opciones entra en una pantalla con `DriveOptions::of_player` o `ViewerOptions::of_player`, nunca campo a campo.
 - Lo que tarda se hace después de pintar «Cargando…». Un fallo al abrir algo es un mensaje, nunca un cierre.
 - La física avanza a pasos de 1/60 s; sin ventana, un fotograma es un paso. La opción «Velocidad» solo cambia cuántos pasos hay por segundo de reloj, y lo que se mueve se dibuja adelantado lo que falta para el siguiente (`Stepper::left_over`).
 - Si añades una tecla, anótala en la ayuda de la pantalla y en las tablas de los dos README y, si es una letra de una pantalla donde se conduce, en `SHORTCUTS` (`play/keys.rs`): el jugador no puede elegirla para conducir.

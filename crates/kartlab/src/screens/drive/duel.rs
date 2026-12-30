@@ -1,22 +1,147 @@
-//! What a duel adds to the driving screen: which generation is on the track, how it is learning,
-//! and the table at the end. The rules are in [`crate::play::duel`].
+//! A duel on the driving screen: the karts of the generations, what there is to say about them,
+//! the panel with how the AI is learning and the table at the end. The rules are in
+//! [`crate::play::duel`].
 
+use kart_core::kart::DT;
+use kart_core::race::Racer;
 use kart_render::CANVAS_W;
 use kart_render::hud::{Hud, format_delta};
-use kart_render::palette::{Ink, rgb};
+use kart_render::palette::{Ink, kart_ink, rgb};
 use kart_render::rect::Rect;
 use kart_render::surface::Surface;
 use kart_render::ui::{self, Text, fmt_clock};
+use kart_render::view::GameView;
 
+use super::ghosts::{Around, Ghost};
+use super::mode::Round;
 use crate::panels::racehud::clear_of_panels;
+use crate::play::Banner;
 use crate::play::duel::{Duel, Generation, LIVES, Verdict, practice};
+use crate::play::session::COUNTDOWN_FRAMES;
+use crate::sound::Cue;
 
+/// The colours of the karts: the beginners, and then each generation the next one.
+const RAMPS: [usize; 4] = [3, 4, 5, 2];
+/// The arms of the X where a beginner ended (m).
+const WRECK_REACH: f64 = 1.6;
 /// Rows of the table: the last generations raced against.
 const TABLE_ROWS: usize = 6;
 const PANEL_W: i32 = 130;
 
+/// It lasts as many laps as the player does.
+pub(super) struct DuelRace {
+    pub duel: Duel,
+    pub round: Round,
+    /// The beginners, on the first lap.
+    pub beginners: Vec<Ghost>,
+    /// Which of them have left their X on the ground, one bit each.
+    wrecks: u32,
+}
+
+/// The colour of kart `k` of the duel: never that of the player, `mine`.
+fn ramp(k: usize, mine: usize) -> usize {
+    let free = RAMPS.into_iter().filter(|&ramp| ramp != mine);
+    free.cycle().nth(k).unwrap_or_default()
+}
+
+impl DuelRace {
+    pub fn new(duel: Duel) -> Self {
+        Self {
+            duel,
+            round: Round::new(u32::MAX),
+            beginners: Vec::new(),
+            wrecks: 0,
+        }
+    }
+
+    pub fn restart(&mut self) {
+        self.duel.restart();
+        self.round = Round::new(u32::MAX);
+        self.beginners.clear();
+    }
+
+    /// The ground has been painted again, without any X.
+    pub fn clean_ground(&mut self) {
+        self.wrecks = 0;
+    }
+
+    /// The player ends a lap. What to say and what to play.
+    pub fn on_lap(&mut self, lap: f64, by_hand: bool) -> (String, Cue) {
+        let (duel, session) = (&mut self.duel, &mut self.round.session);
+        session.valid &= by_hand;
+        let verdict = duel.on_lap(lap);
+        let (banner, cue) = match verdict {
+            Verdict::Waiting => (None, Cue::Lap),
+            Verdict::Beaten => (Some(Banner::Beaten), Cue::Record),
+            Verdict::Lost => (Some(Banner::Lost), Cue::LastLap),
+            Verdict::Won => (Some(Banner::Won), Cue::Finish),
+            Verdict::Over => (Some(Banner::Over), Cue::Finish),
+        };
+        session.banner = banner.map(|banner| (banner, session.steps));
+        if duel.is_over() {
+            session.finished_step = Some(session.steps);
+        }
+        let mut text = announcement(duel, verdict);
+        if session.valid && !duel.save_mark() {
+            text.push_str(", marca sin guardar");
+        }
+        (text, cue)
+    }
+
+    /// The gap to the generation on the track (s): negative is ahead of it.
+    pub fn gap(&self, racer: &Racer) -> Option<f64> {
+        let rival = self.duel.rival()?;
+        let driven = racer.progress.distance - f64::from(racer.laps()) * racer.track.length;
+        (driven > 1.0).then(|| racer.lap_time() - rival.drive.time_at(driven))
+    }
+
+    /// The rows of the results with their colours.
+    pub fn result_rows(&self) -> Vec<(String, Ink)> {
+        result_rows(&self.duel, self.round.session.valid)
+    }
+
+    /// The time of the lap for the beginners (s): they drive during the countdown too.
+    fn clock(&self, racer: &Racer) -> f64 {
+        let waiting = COUNTDOWN_FRAMES.saturating_sub(self.round.session.frame);
+        racer.lap_time() - f64::from(waiting) * DT
+    }
+
+    /// The karts at this moment of the lap: the beginners, and `rival` for the generation that
+    /// is on the track. `mine` is the colour of the player.
+    pub fn place(&mut self, around: &Around, racer: &Racer, mine: usize, rival: &mut Ghost) {
+        let clock = self.clock(racer);
+        let duel = &self.duel;
+        self.beginners
+            .resize_with(duel.beginners().len(), Ghost::default);
+        let generations = duel.beginners().iter().zip(&mut self.beginners);
+        for (k, (generation, ghost)) in generations.enumerate() {
+            let moment = (&generation.drive, clock + generation.head_start());
+            ghost.follow(around, Some(moment), &tag(duel, generation), ramp(k, mine));
+        }
+        let generation = duel.rival().filter(|_| !duel.is_over());
+        let name = generation.map_or(String::new(), |generation| tag(duel, generation));
+        let moment = generation.map(|generation| (&generation.drive, racer.lap_time()));
+        rival.follow(around, moment, &name, ramp(duel.beaten as usize, mine));
+    }
+
+    /// Paint on the ground the X of the beginners that are out.
+    pub fn mark_wrecks(&mut self, game: &mut GameView, racer: &Racer, mine: usize) {
+        let clock = self.clock(racer);
+        let first_lap = racer.laps() == 0;
+        for (k, generation) in self.duel.ladder.beginners.iter().enumerate() {
+            let ended = clock + generation.head_start() >= generation.lap_time();
+            if self.wrecks >> k & 1 == 0 && (!first_lap || ended) {
+                let (x, y) = generation.wreck();
+                let ink = kart_ink(ramp(k, mine));
+                game.world.texture.cross(x, y, WRECK_REACH, ink);
+                self.wrecks |= 1 << k;
+            }
+        }
+    }
+}
+
 /// The tag over the kart of a generation. The beginners carry how long they have practised.
-pub fn tag(duel: &Duel, generation: &Generation) -> String {
+fn tag(duel: &Duel, generation: &Generation) -> String {
     if generation.beginner {
         practice(generation.steps)
     } else if generation.veteran {
@@ -89,7 +214,7 @@ pub fn panel(canvas: &mut Surface, hud: &mut Hud, duel: &Duel, delta: Option<f64
 }
 
 /// What to say when a lap ends.
-pub fn announcement(duel: &Duel, verdict: Verdict) -> String {
+fn announcement(duel: &Duel, verdict: Verdict) -> String {
     let next = |rival: &Generation| {
         let (time, hours) = (fmt_clock(Some(rival.lap_time())), practice(rival.steps));
         if rival.veteran {
@@ -110,7 +235,7 @@ pub fn announcement(duel: &Duel, verdict: Verdict) -> String {
 }
 
 /// The table at the end: cells apart by two spaces, as the results card takes them.
-pub fn result_rows(duel: &Duel, valid: bool) -> Vec<(String, Ink)> {
+fn result_rows(duel: &Duel, valid: bool) -> Vec<(String, Ink)> {
     let mut rows = vec![("Gen  IA  Tú".to_owned(), ui::STONE_LIGHT)];
     let from = duel.laps.len().saturating_sub(TABLE_ROWS);
     rows.extend(duel.laps[from..].iter().map(|lap| {

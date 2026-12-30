@@ -132,10 +132,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         None => track(&options.track)?,
     };
     let screen = ViewerScreen::new(ViewerOptions {
-        run,
-        track: circuit,
         mode,
-        embedded: false,
         camera: options.camera.map(|camera| match camera {
             CameraName::Chase => CameraKind::Chase,
             CameraName::Broadcast => CameraKind::Broadcast,
@@ -159,14 +156,10 @@ pub fn run(options: &Options) -> Result<(), String> {
         rays: options.rays,
         brain: options.brain,
         diagnostics: options.diagnostics,
-        tempo: settings.tempo.factor(),
-        shakes: settings.shake,
-        keys: settings.keys,
-        tips_done: settings.tips_done,
         // A run asked for by name races on every circuit.
         pilots: options.run.is_none().then(|| paths.clone()),
         home: Some(paths),
-        from_menu: false,
+        ..ViewerOptions::of_player(run, circuit, &settings)
     })?;
     show(Box::new(screen), &options.window)
 }

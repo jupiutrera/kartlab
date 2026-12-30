@@ -119,11 +119,7 @@ pub fn run(options: &Options) -> Result<(), String> {
             Camera::Chase | Camera::Follow | Camera::Track => CameraKind::Chase,
         },
         variant: options.variant,
-        tempo: settings.tempo.factor(),
-        shakes: settings.shake,
-        keys: settings.keys,
-        tips_done: settings.tips_done,
-        ..DriveOptions::new(track)
+        ..DriveOptions::of_player(track, &settings)
     };
     let mut screen = if options.duel {
         let choice = match &options.track_file {

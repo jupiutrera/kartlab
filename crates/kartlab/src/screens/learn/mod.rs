@@ -378,10 +378,7 @@ impl LearnScreen {
         let options = ViewerOptions {
             mode: Some(Mode::Watch),
             embedded: true,
-            variant: settings.light,
-            tempo: settings.tempo.factor(),
-            shakes: settings.shake,
-            ..ViewerOptions::new(run, track)
+            ..ViewerOptions::of_player(run, track, &settings)
         };
         match ViewerScreen::new(options) {
             Ok(screen) => ctx.open(Box::new(screen)),
