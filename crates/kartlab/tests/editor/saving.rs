@@ -2,7 +2,7 @@
 
 use kart_core::trackfile::{TrackSpec, load_track_file};
 use kartlab::app::{Event, Key};
-use kartlab::editor::EditorOptions;
+use kartlab::editor::{EditorApp, EditorOptions, new_track};
 
 use crate::harness::{Folder, Session, shipped, shipped_spec};
 
@@ -58,29 +58,118 @@ fn ctrl_s_saves_to_the_opened_file_and_a_new_circuit_to_tracks() {
     assert_eq!(new.path(), target);
 }
 
+/// Drag the first corner to where the road cuts itself or a bend does not fit.
+fn spoil(s: &mut Session) {
+    let (corner, far) = (s.corner(0), s.px(330.0, 250.0));
+    s.drag(corner, far);
+}
+
 #[test]
-fn an_invalid_circuit_is_not_saved_and_the_file_stays() {
+fn a_design_with_problems_is_saved_as_a_draft_and_the_circuit_stays() {
     let mut s = Session::shipped("ejemplo");
-    let (start, target) = (s.corner(0), s.px(330.0, 250.0));
-    s.drag(start, target); // no frame: saving must not trust an old verdict
-    let other = s.track_file("otro.json");
-    assert!(!s.app_mut().save(Some(other.clone())));
-    assert_eq!(s.message(), "No se guarda: hay 1 problema");
+    spoil(&mut s); // no frame: saving must not trust an old verdict
     s.ctrl('s');
+    assert_eq!(s.message(), "Guardado como borrador: tiene 1 problema");
+    assert!(s.app().is_draft() && !s.app().model().dirty());
+    let draft = s.track_file("borradores/ejemplo.json");
+    assert_eq!(TrackSpec::load(&draft).unwrap(), s.spec());
+    assert_eq!(s.path(), s.track_file("ejemplo.json"));
     assert_eq!(
         std::fs::read_to_string(s.path()).unwrap(),
-        shipped("ejemplo")
+        shipped("ejemplo"),
+        "the game still has it"
     );
-    assert!(!other.exists() && s.app().model().dirty());
+    // Nor is it a circuit under another name, even if its own folder is given.
+    for (name, file) in [("Otro", "otro.json"), ("tracks/borradores/z", "z.json")] {
+        save_as(&mut s, name);
+        assert_eq!(s.path(), s.track_file(file));
+        assert!(!s.path().exists() && s.track_file(&format!("borradores/{file}")).exists());
+    }
+}
+
+#[test]
+fn the_editor_goes_on_with_a_draft_until_it_is_a_circuit() {
+    let mut s = Session::shipped("ejemplo");
+    spoil(&mut s);
+    s.ctrl('s');
+    let (half_done, draft) = (s.spec(), s.track_file("borradores/ejemplo.json"));
+
+    let mut s = Session::open(s.folder, "tracks/ejemplo.json");
+    assert_eq!(s.spec(), half_done);
+    assert!(s.message().starts_with("Abierto el borrador."));
+    assert!(s.app().is_draft() && !s.app().model().dirty());
+    // An undo is the circuit as it was, and saving it is the end of the draft.
+    s.ctrl('z');
+    assert_eq!(s.spec(), shipped_spec("ejemplo"));
+    assert!(s.app().model().dirty());
+    s.ctrl('s');
+    assert!(s.message().starts_with("Guardado tracks/ejemplo.json ("));
+    assert!(!s.app().is_draft() && !draft.exists());
+
+    let s = Session::open(s.folder, "tracks/ejemplo.json");
+    assert_eq!(s.message(), "Abierto tracks/ejemplo.json");
+    assert_eq!(s.app().model().undo_depth(), 0);
+}
+
+#[test]
+fn a_new_circuit_can_be_left_half_done() {
+    let mut s = Session::blank();
+    spoil(&mut s);
+    s.ctrl('s');
+    let draft = s.track_file("borradores/nuevo-circuito.json");
+    assert!(draft.exists() && !s.path().exists());
+
+    // Its name is taken from now on.
+    let new = EditorOptions {
+        new: true,
+        ..EditorOptions::default()
+    };
+    let mut other = Session::start(s.folder, new_track(), None, new);
+    other.ctrl('s');
+    let refusal = "Ya existe tracks/borradores/nuevo-circuito.json. Usa otro nombre";
+    assert_eq!(other.message(), refusal);
+
+    let mut s = Session::open(other.folder, "tracks/borradores/nuevo-circuito.json");
+    assert_eq!(
+        s.message(),
+        "Abierto tracks/borradores/nuevo-circuito.json",
+        "there is no circuit to go back to"
+    );
+    let (corner, back) = (s.corner(0), s.px(0.0, 0.0));
+    s.drag(corner, back);
+    s.ctrl('s');
+    let circuit = s.track_file("nuevo-circuito.json");
+    assert_eq!(s.path(), circuit);
+    assert!(load_track_file(&circuit).is_ok() && !draft.exists());
+}
+
+#[test]
+fn a_draft_that_cannot_be_deleted_is_reported() {
+    let mut s = Session::shipped("ejemplo");
+    let stuck = s.track_file("borradores/ejemplo.json");
+    std::fs::create_dir_all(stuck.join("dentro")).unwrap();
+    s.key(Key::PageUp);
+    s.ctrl('s');
+    assert_eq!(
+        s.message(),
+        "Guardado, pero no se pudo borrar tracks/borradores/ejemplo.json"
+    );
+    assert_eq!(TrackSpec::load(&s.path()).unwrap(), s.spec());
+    // Nor can that be opened as a design: the program says so.
+    assert!(EditorApp::open(&s.path(), EditorOptions::default()).is_err());
 }
 
 #[test]
 fn another_file_is_never_overwritten() {
-    let s = Session::blank();
+    let mut s = Session::blank();
     let target = s.track_file("nuevo-circuito.json");
     std::fs::write(&target, "{}").unwrap();
     assert!(!s.app_mut().save(None));
     assert!(s.message().contains("Ya existe"));
+    // Nor does a draft take the name of a circuit that is there.
+    spoil(&mut s);
+    assert!(!s.app_mut().save(None));
+    assert!(s.message().contains("Ya existe") && !s.track_file("borradores").exists());
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "{}");
 }
 

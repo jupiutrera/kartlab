@@ -20,7 +20,7 @@ const EQUALLY_STRAIGHT: f64 = 1e-6;
 /// |sin| of the angle between two segments below this: they are parallel and do not cross.
 const PARALLEL_EPS: f64 = 1e-9;
 
-pub(crate) fn dist(a: Point, b: Point) -> f64 {
+pub fn dist(a: Point, b: Point) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 

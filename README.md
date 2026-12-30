@@ -235,6 +235,8 @@ You draw with the mouse and it is checked as you go. The panel says whether the 
 
 As soon as you let go of a corner, the AI tries the track. The panel gives its lap time or, if it does not finish, says that it leaves the road, and an X marks where.
 
+A track with problems can be saved too, as a draft, in `tracks/borradores/`. The game goes on using the last one you saved without problems. When you open it again you go on from the draft, and Ctrl + Z takes you back to the saved track. Once it has no problems, save it again: it becomes the track and the draft is gone.
+
 | Gesture or key | What it does |
 | --- | --- |
 | Drag a corner | Moves it (with Ctrl, in steps of 5 m) |
@@ -249,9 +251,10 @@ As soon as you let go of a corner, the AI tries the track. The panel gives its l
 | C | Turns the point where the road cuts itself into a crossing |
 | Click an X | Chooses a crossing |
 | B, O | On the chosen crossing: level or bridge, and which road goes over |
+| Drag the start line | Moves it, only if there are crossings; if not, it goes by itself on the straightest stretch |
 | F2 | Changes the name |
 | Ctrl + Z, Ctrl + Y | Undo and redo |
-| Ctrl + S, Ctrl + Shift + S | Save and save as, in `tracks/` |
+| Ctrl + S, Ctrl + Shift + S | Save and save as, in `tracks/`; with problems, as a draft |
 | F5 or T | Drive the track |
 | F6 | Have the AI learn it |
 | H, Esc | Help; leave (twice if there are unsaved changes) |

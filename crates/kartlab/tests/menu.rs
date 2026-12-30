@@ -14,12 +14,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use kart_core::rng::Rng;
 use kart_core::timetrial::{Record, RecordStore, Sample, Signature, record_filename};
+use kart_core::trackfile::TrackSpec;
 use kart_core::tracksets::showcase_track;
 use kart_render::palette::{KART_RAMPS, rgb};
 use kart_render::surface::Surface;
 use kart_train::policy::{Policy, SavedPolicy};
 use kart_train::run::RunPaths;
 use kartlab::app::{Activity, Context, Event, Key, MouseButton, Stage, Wish};
+use kartlab::editor::new_track;
 use kartlab::panels::overlays::run_title;
 use kartlab::paths::Paths;
 use kartlab::play::keys::{Action, Keys};
@@ -1014,6 +1016,57 @@ fn the_editor_opens_a_new_circuit_and_a_broken_file_is_a_message() {
         (title.as_str(), menu.depth()),
         ("No se pudo abrir el circuito", 1)
     );
+}
+
+/// The key of every circuit on the page, from the first one.
+fn circuits(menu: &mut Menu) -> Vec<String> {
+    let chosen = |menu: &Menu| menu.screen.0.borrow().chosen().unwrap().to_owned();
+    let mut found = vec![chosen(menu)];
+    loop {
+        menu.press(Key::Right);
+        let next = chosen(menu);
+        if next == found[0] {
+            return found;
+        }
+        found.push(next);
+    }
+}
+
+#[test]
+fn a_design_left_half_done_is_only_in_the_editor() {
+    let folder = Folder::new("drafts");
+    let circuit = new_track();
+    let mut half_done = TrackSpec {
+        name: "A medias".to_owned(),
+        ..circuit.clone()
+    };
+    half_done.corners.swap(1, 2); // it cuts itself
+    folder.write("tracks/a.json", &circuit.to_json());
+    folder.write("tracks/borradores/a.json", &half_done.to_json());
+    half_done.corners[1][2] = 90.0; // nor does a corner fit: there is no road at all
+    folder.write("tracks/borradores/b.json", &half_done.to_json());
+    folder.write("tracks/c.json", &half_done.to_json());
+    folder.write("tracks/d.json", "{");
+    let mut menu = menu(&folder);
+    open(&mut menu, "editor");
+    menu.frames(40);
+    sheet::assert_strip(&[menu.canvas.clone()], "menu_drafts.png");
+    let drafts = ["a", "b"].map(|name| format!("file:tracks/borradores/{name}.json"));
+    let [a, b] = drafts;
+    let files = ["file:tracks/c.json", "file:tracks/d.json"].map(str::to_owned);
+    let [c, d] = files;
+    assert_eq!(circuits(&mut menu), [a, c, d, b, "new".to_owned()]);
+    // Its draft is what opens.
+    menu.press(Key::Enter);
+    load(&mut menu);
+    assert_eq!(menu.depth(), 2);
+    assert!(menu.ctx.window.title.starts_with("A medias, "));
+
+    let mut menu = self::menu(&folder);
+    open(&mut menu, "conduccion");
+    let raced = circuits(&mut menu);
+    assert!(raced.contains(&"file:tracks/a.json".to_owned()));
+    assert!(!raced.iter().any(|key| key.contains("borradores")));
 }
 
 #[test]

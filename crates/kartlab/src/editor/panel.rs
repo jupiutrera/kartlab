@@ -12,15 +12,19 @@ use crate::play::rival::Stop;
 
 const HINTS: [&str; 3] = ["H  AYUDA", "F5  PROBAR", "CTRL+S  GUARDAR"];
 const CUT_HINTS: [&str; 3] = ["C  HACER CRUCE", "H  AYUDA", "F5  PROBAR"];
+const START_HINTS: [&str; 3] = ["ARRASTRA LA META", "H  AYUDA", "F5  PROBAR"];
 const CROSSING_HINTS: [&str; 3] = ["B  PUENTE", "O  RAMA DE ARRIBA", "SUPR  QUITAR"];
 
 impl EditorApp {
     /// The keys worth knowing right now, listed at the bottom.
     pub fn hints(&self) -> [&'static str; 3] {
+        let problems = &self.checked.analysis.problems;
         if self.selected_crossing.is_some() {
             CROSSING_HINTS
-        } else if self.checked.analysis.problems.iter().any(|p| p.is_cut()) {
+        } else if problems.iter().any(|p| p.is_cut()) {
             CUT_HINTS
+        } else if problems.iter().any(|p| p.is_of_start()) {
+            START_HINTS
         } else {
             HINTS
         }
@@ -65,6 +69,10 @@ impl EditorApp {
         let right = PANEL.right() - PAD - 1;
         let inner = right - x;
         ui::text(canvas, "EDITOR", x, 4, ui::YELLOW);
+        if self.draft {
+            let mark = Text::new("BORRADOR").ink(ui::ORANGE).right();
+            mark.draw(canvas, right, 4);
+        }
 
         let dirty = self.model.dirty();
         let name = ui::ellipsize(&self.spec().name, inner - if dirty { 7 } else { 0 });

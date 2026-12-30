@@ -468,7 +468,7 @@ La IA de serie hace entre 3 y 10 turbos amarillos o magenta por vuelta en los tr
 
 **Qué es:** en el editor, al soltar una esquina, se ve lo que tarda la IA en ese circuito o dónde se sale.
 
-- **Cuándo:** con el circuito válido y 0,3 s sin cambios. Mientras arrastras una esquina o hay problemas no conduce nadie. Cambiar el decorado no cuenta como cambio.
+- **Cuándo:** con el circuito válido y 0,3 s sin cambios. Mientras arrastras una esquina o la meta, o si hay problemas, no conduce nadie. Cambiar el decorado no cuenta como cambio.
 - **Quién:** la misma IA que en las carreras o, si es más rápida, la que haya aprendido ese circuito con F6. Al volver de otra pantalla se pregunta de nuevo.
 - **El tiempo** es el mismo que da el menú en la tarjeta del circuito: su mejor vuelta lanzada (`play/aitimes.rs`).
 - **La X** es el último punto del kart antes de darse por perdido, sea porque se sale o porque se atasca. Si el circuito se puede aprender, el panel recuerda que F6 le enseña.
@@ -478,6 +478,25 @@ La IA de serie hace entre 3 y 10 turbos amarillos o magenta por vuelta en los tr
 - El tiempo y la X son los de la misma IA conduciendo fuera del editor.
 - Una respuesta atrasada nunca sale sobre otro diseño.
 - Sin ninguna IA, el panel es el de siempre.
+
+---
+
+## F20. Borradores y línea de meta en el editor
+
+**Qué es:** se puede guardar un circuito a medio hacer y, si tiene cruces, elegir dónde va la meta.
+
+- **Borradores.** Ctrl + S con problemas escribe el diseño en `tracks/borradores/`, con el nombre de su circuito. El fichero de `tracks/` no cambia, así que el juego nunca ve un circuito a medias.
+- **Al abrir** un circuito con borrador se sigue por el borrador, y Ctrl + Z devuelve el circuito guardado. El panel dice «BORRADOR» y el menú «Editar circuito» también. Para jugar o aprender no salen.
+- **Al guardar sin problemas** se escribe el circuito y se borra el borrador. Si no se puede borrar, se avisa: si no, la próxima vez se abriría.
+- **El nombre queda cogido:** ni otro circuito ni `--new` pueden usar el de un borrador.
+- **La meta** se arrastra y va por la carretera, al punto más cercano al ratón. Solo con cruces: sin ellos el fichero no la lleva y el juego la pone en el tramo más recto.
+- **En un puente**, si la meta pasa de un lado a otro de una rama, se cambia también cuál se llama primera. La carretera de arriba sigue siendo la misma.
+- **Si la meta queda en mal sitio** (en una curva, fuera de la carretera, cerca de un cruce o en una rampa), la carretera se sigue viendo y el panel dice «Arrastra la meta».
+
+### Aceptación
+- Un diseño con problemas nunca cambia el fichero de un circuito, tampoco con «guardar como».
+- Lo que se guarda como borrador se vuelve a leer igual.
+- Arrastrar la meta es un solo paso de Ctrl + Z y no mueve nada más.
 
 ---
 

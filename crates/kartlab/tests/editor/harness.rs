@@ -93,9 +93,23 @@ impl Session {
             root: folder.project(),
             ..options
         };
-        let app = Rc::new(RefCell::new(EditorApp::new(spec, file, options)));
+        Self::show(folder, EditorApp::new(spec, file, options))
+    }
+
+    fn show(folder: Folder, app: EditorApp) -> Self {
+        let app = Rc::new(RefCell::new(app));
         let stage = Stage::new(Box::new(Shared(app.clone())), false);
         Self { stage, app, folder }
+    }
+
+    /// Open a file of the project as the menu does.
+    pub fn open(folder: Folder, file: &str) -> Self {
+        let options = EditorOptions {
+            root: folder.project(),
+            ..EditorOptions::default()
+        };
+        let app = EditorApp::open(&folder.project().join(file), options);
+        Self::show(folder, app.expect("the file opens"))
     }
 
     /// A copy of a design saved in the project as `tracks/<name>.json`.

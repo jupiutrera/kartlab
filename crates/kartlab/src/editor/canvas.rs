@@ -9,7 +9,7 @@ use kart_render::surface::Surface;
 use kart_render::ui::{self, Icon, Text, rgb};
 
 use super::analysis::{Road, runs};
-use super::{EditorApp, Hover, MAP};
+use super::{Drag, EditorApp, Hover, MAP};
 use crate::play::aitimes::Answer;
 
 const GRID_STEPS: [f64; 10] = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0];
@@ -185,9 +185,17 @@ impl EditorApp {
         }
     }
 
-    /// Two rows of squares across the road at sample 0, where the loader puts the start.
+    /// Two rows of squares across the road at the start line.
     fn draw_start_line(&self, canvas: &mut Surface, road: &Road) {
-        let (p, q) = (road.centre[0], road.centre[1]);
+        let held = matches!(self.drag, Some((Drag::Start, _)));
+        let light = if held || self.hover == Some(Hover::Start) {
+            ui::ORANGE
+        } else {
+            ui::WHITE
+        };
+        let start = road.start(self.spec());
+        let p = road.centre[start];
+        let q = road.centre[(start + 1) % road.centre.len()];
         let heading = (q[1] - p[1]).atan2(q[0] - p[0]);
         let (tx, ty) = (heading.cos(), heading.sin());
         let (nx, ny) = (-ty, tx);
@@ -199,7 +207,7 @@ impl EditorApp {
                 let colour = if (row + column) % 2 == 1 {
                     ui::NIGHT
                 } else {
-                    ui::WHITE
+                    light
                 };
                 let (s0, s1) = (f64::from(row - 1) * square, f64::from(row) * square);
                 let l0 = -width / 2.0 + f64::from(column) * square;

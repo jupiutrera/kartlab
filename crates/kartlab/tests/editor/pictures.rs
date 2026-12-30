@@ -77,6 +77,14 @@ fn play(session: &mut Session, op: &[Value]) {
     }
 }
 
+/// What a session does otherwise on purpose: its message, and whether it is left unsaved.
+/// A design with problems was not saved at all; now it is a draft.
+const CHANGED: [(&str, &str, bool); 1] = [(
+    "refused_save",
+    "Guardado como borrador: tiene 1 problema",
+    false,
+)];
+
 #[test]
 fn sessions_look_and_end_as_recorded() {
     let scenarios: Vec<Value> = golden_json("editor/scenarios.json");
@@ -102,13 +110,16 @@ fn sessions_look_and_end_as_recorded() {
             app.selected_crossing(),
             app.model().dirty(),
         );
-        let recorded = (
+        let mut recorded = (
             scenario["spec"].as_str().expect("a design").to_owned(),
             scenario["message"].as_str().map(str::to_owned),
             index(&scenario["selected"]),
             index(&scenario["crossing"]),
             scenario["dirty"].as_bool().expect("a flag"),
         );
+        if let Some((_, message, dirty)) = CHANGED.iter().find(|(changed, ..)| *changed == name) {
+            (recorded.1, recorded.4) = (Some((*message).to_owned()), *dirty);
+        }
         if left != recorded {
             wrong.push(format!("{name}: {left:#?}\nrecorded: {recorded:#?}"));
         }

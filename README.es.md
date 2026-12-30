@@ -235,6 +235,8 @@ Se dibuja con el ratón y se comprueba al momento. El panel dice si el circuito 
 
 En cuanto sueltas una esquina, la IA prueba el circuito. El panel dice lo que tarda en una vuelta o, si no la acaba, que se sale, y una X marca dónde.
 
+Un circuito con problemas también se guarda, como borrador, en `tracks/borradores/`. El juego sigue usando el último que guardaste sin problemas. Al volver a abrirlo sigues por el borrador, y Ctrl + Z te devuelve al circuito guardado. Cuando ya no tenga problemas, guárdalo otra vez: pasa a ser el circuito y el borrador desaparece.
+
 | Gesto o tecla | Qué hace |
 | --- | --- |
 | Arrastrar una esquina | La mueve (con Ctrl, de 5 en 5 m) |
@@ -249,9 +251,10 @@ En cuanto sueltas una esquina, la IA prueba el circuito. El panel dice lo que ta
 | C | Convierte en cruce el punto donde la carretera se corta |
 | Clic en una X | Elige un cruce |
 | B, O | En el cruce elegido: a nivel o puente, y qué carretera va por arriba |
+| Arrastrar la meta | La cambia de sitio, solo si hay cruces; si no, se pone sola en el tramo más recto |
 | F2 | Cambia el nombre |
 | Ctrl + Z, Ctrl + Y | Deshacer y rehacer |
-| Ctrl + S, Ctrl + Mayús + S | Guardar y guardar como, en `tracks/` |
+| Ctrl + S, Ctrl + Mayús + S | Guardar y guardar como, en `tracks/`; si tiene problemas, como borrador |
 | F5 o T | Probar el circuito conduciendo |
 | F6 | Que la IA lo aprenda |
 | H, Esc | Ayuda; salir (dos veces si hay cambios sin guardar) |

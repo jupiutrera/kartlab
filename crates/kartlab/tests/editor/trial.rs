@@ -83,6 +83,15 @@ fn a_design_says_how_long_the_ai_takes_as_the_menu_does() {
     // Also with a crossing, although it cannot learn those.
     let mut eight = session(&shipped_spec("ocho"));
     assert!(matches!(answer(&mut eight), Some(Answer::Lap { .. })));
+    // With its start line held further back on the same straight nobody drives, until it is let go.
+    let [x, y] = eight.spec().start.unwrap();
+    let (line, further) = (eight.px(x, y), eight.px(x - 8.0, y - 14.0));
+    eight.move_to(line);
+    eight.down(line, MouseButton::Left);
+    eight.move_to(further);
+    assert_eq!(answer(&mut eight), Some(Answer::Pending));
+    eight.up(further, MouseButton::Left);
+    assert!(matches!(answer(&mut eight), Some(Answer::Lap { .. })));
 }
 
 /// The last place of a kart that drives until it leaves the road.
