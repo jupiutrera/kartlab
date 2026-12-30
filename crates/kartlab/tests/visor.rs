@@ -150,7 +150,7 @@ impl Viewer {
             Show::Title(scene) => scene.driver.as_ref(),
             Show::Watch(scene) => scene.driver.as_ref(),
             Show::Progression(scene) => scene.driver.as_ref(),
-            Show::Race(scene) => scene.drivers.get(scene.focus),
+            Show::Race(scene) => scene.race.drivers.get(scene.focus),
             Show::Versus(scene) => scene.race.as_ref().map(|race| &race.drivers[0]),
         };
         read(driver.expect("a kart driven by the AI"))
@@ -278,8 +278,8 @@ fn every_mode_drives_and_draws() {
         assert_eq!(viewer.mode(), Some(mode));
         assert!(viewer.colours() > 16, "{mode:?}");
         assert!(viewer.time() > 0.0, "{mode:?}");
-        if let Show::Race(race) = viewer.get().show() {
-            assert_eq!(race.drivers.len(), VERSIONS.len());
+        if let Show::Race(scene) = viewer.get().show() {
+            assert_eq!(scene.race.drivers.len(), VERSIONS.len());
         }
     }
 }
@@ -542,7 +542,10 @@ fn one_lap_is_not_called_laps() {
 /// Which karts of the race are computing V(s).
 fn tracking(viewer: &Viewer) -> Vec<bool> {
     match viewer.get().show() {
-        Show::Race(race) => race.drivers.iter().map(PolicyDriver::tracking).collect(),
+        Show::Race(scene) => {
+            let drivers = scene.race.drivers.iter();
+            drivers.map(PolicyDriver::tracking).collect()
+        }
         _ => panic!("not racing"),
     }
 }

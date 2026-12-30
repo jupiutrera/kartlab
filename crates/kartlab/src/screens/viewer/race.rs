@@ -10,9 +10,9 @@ use super::scene::{Scene, Shared, Shot, short_label};
 use crate::app::Key;
 use crate::panels::brain::Side;
 use crate::panels::overlays::{Standing, card, countdown, standings, version_name};
-use crate::play::drivers::{Event, PolicyDriver};
+use crate::play::drivers::PolicyDriver;
+use crate::play::ghosts::GhostRace;
 use crate::play::session::COUNTDOWN_FRAMES;
-use crate::play::standings::grid_slot;
 use crate::play::versions::{PROGRESSION_TARGETS, Pick, pick_checkpoints};
 use crate::sound::{self, Cue};
 
@@ -25,10 +25,8 @@ const FINISH_SECONDS: f64 = 4.0;
 
 pub struct Race {
     picks: Vec<u64>,
-    /// The versions on the grid, the best first; the colour of each is its place here.
-    pub drivers: Vec<PolicyDriver>,
-    /// Laps each of them has done.
-    pub laps_done: Vec<u32>,
+    /// The versions, the best first; the colour of each is its place here.
+    pub race: GhostRace,
     pub focus: usize,
     /// Steps since the countdown began.
     pub frame: u32,
@@ -41,8 +39,7 @@ impl Race {
     pub(super) fn new(shared: &Shared) -> Self {
         Self {
             picks: pick_checkpoints(shared.library.steps(), &PROGRESSION_TARGETS),
-            drivers: Vec::new(),
-            laps_done: Vec::new(),
+            race: GhostRace::default(),
             focus: 0,
             frame: 0,
             end: None,
@@ -63,61 +60,44 @@ impl Race {
             self.failed = true;
             shared.notify("No se pudo cargar la IA");
         }
-        for (slot, driver) in drivers.iter_mut().rev().enumerate() {
-            let (s, lateral) = grid_slot(slot);
-            driver.place(s, lateral);
-        }
         self.focus = self.focus.min(drivers.len().saturating_sub(1));
-        self.laps_done = vec![0; drivers.len()];
-        self.drivers = drivers;
+        self.race = GhostRace::new(drivers, shared.laps);
         self.frame = 0;
         self.end = None;
         self.restarting = false;
         shared.game.reset_cameras();
     }
 
-    /// The karts, the one that has gone furthest first.
-    pub fn order(&self) -> Vec<usize> {
-        let distance = |i: usize| self.drivers[i].racer().progress.distance;
-        let mut order: Vec<usize> = (0..self.drivers.len()).collect();
-        order.sort_by(|&a, &b| distance(b).total_cmp(&distance(a)));
-        order
-    }
-
     /// Follow the kart `delta` places further down the grid list, round the ends.
     fn follow(&mut self, delta: isize) {
-        let count = self.drivers.len().max(1) as isize;
+        let count = self.race.drivers.len().max(1) as isize;
         self.focus = (self.focus as isize + delta).rem_euclid(count) as usize;
     }
 }
 
 impl Scene for Race {
     fn update(&mut self, shared: &mut Shared) -> bool {
-        if self.drivers.is_empty() && !self.failed {
+        if self.race.drivers.is_empty() && !self.failed {
             self.start(shared);
         }
         false
     }
 
     fn step(&mut self, shared: &mut Shared) -> bool {
-        if self.drivers.is_empty() {
+        if self.race.drivers.is_empty() {
             return false;
         }
         shared
             .cues
             .extend(sound::countdown(self.frame, COUNTDOWN_FRAMES));
         if self.frame >= COUNTDOWN_FRAMES {
-            let karts = self.drivers.iter_mut().zip(&mut self.laps_done);
-            for (i, (driver, laps)) in karts.enumerate() {
-                if driver.step() == Some(Event::Lap) {
-                    *laps += 1;
-                    if i == self.focus && self.end.is_none() && *laps < shared.laps {
-                        shared.cues.push(Cue::Lap);
-                    }
-                }
+            let lap = self.race.lap(self.focus);
+            self.race.step();
+            if self.end.is_none() && self.race.lap(self.focus) > lap {
+                shared.cues.push(Cue::Lap);
             }
             let limit = COUNTDOWN_FRAMES + MAX_SECONDS * FPS;
-            if self.end.is_none() && (self.laps_done[0] >= shared.laps || self.frame + 1 >= limit) {
+            if self.end.is_none() && (self.race.is_won() || self.frame + 1 >= limit) {
                 self.end = Some(self.frame);
                 shared.cues.push(Cue::Finish);
             }
@@ -141,10 +121,12 @@ impl Scene for Race {
     }
 
     fn shot(&self, shared: &Shared) -> Option<Shot> {
-        let followed = self.drivers.get(self.focus)?;
+        let followed = self.race.drivers.get(self.focus)?;
+        let entrant = self.race.entrant(self.focus);
         // No labels under the countdown digit: the standings say who is who.
         let racing = self.frame >= COUNTDOWN_FRAMES;
         let karts = self
+            .race
             .drivers
             .iter()
             .enumerate()
@@ -154,12 +136,11 @@ impl Scene for Race {
                 ..driver.visual()
             })
             .collect();
-        let racer = followed.racer();
         let info = HudInfo {
-            laps: i64::from(self.laps_done[self.focus].min(shared.laps - 1)),
-            lap_time: racer.lap_time(),
-            best_lap: followed.best_lap,
-            speed: racer.speed(),
+            laps: i64::from(self.race.lap(self.focus) - 1),
+            lap_time: entrant.lap_time_at(self.race.time()),
+            best_lap: entrant.best_lap(),
+            speed: followed.racer().speed(),
             label: "Carrera de versiones".to_owned(),
             extra: vec![
                 shared.track.name.clone(),
@@ -179,23 +160,23 @@ impl Scene for Race {
     }
 
     fn overlays(&mut self, canvas: &mut Surface, shared: &mut Shared) {
-        if self.drivers.is_empty() {
+        let drivers = &self.race.drivers;
+        if drivers.is_empty() {
             return;
         }
-        let order = self.order();
+        let order = self.race.order();
         let texts: Vec<(String, String)> = order
             .iter()
             .map(|&i| {
-                let lap = (self.laps_done[i] + 1).min(shared.laps);
-                let name = version_name(self.drivers[i].version.steps);
-                (name, format!("{lap}/{}", shared.laps))
+                let name = version_name(drivers[i].version.steps);
+                (name, format!("{}/{}", self.race.lap(i), shared.laps))
             })
             .collect();
         let rows: Vec<Standing> = order
             .iter()
             .zip(&texts)
             .map(|(&i, (label, note))| Standing {
-                ramp: self.drivers[i].ramp,
+                ramp: drivers[i].ramp,
                 label,
                 note,
             })
@@ -210,7 +191,7 @@ impl Scene for Race {
             i64::from(FPS),
         );
         if let Some(end) = self.end {
-            let winner = version_name(self.drivers[order[0]].version.steps);
+            let winner = version_name(drivers[order[0]].version.steps);
             let laps = ui::plural(u64::from(shared.laps), "vuelta", "vueltas");
             card(
                 canvas,
@@ -228,7 +209,7 @@ impl Scene for Race {
         match key {
             Key::Left => self.follow(1), // towards the slower versions
             Key::Right => self.follow(-1),
-            Key::Home => self.focus = self.drivers.len().saturating_sub(1),
+            Key::Home => self.focus = self.race.drivers.len().saturating_sub(1),
             Key::End => self.focus = 0,
             _ => return false,
         }
@@ -240,7 +221,7 @@ impl Scene for Race {
     }
 
     fn drivers(&mut self) -> (&mut [PolicyDriver], usize) {
-        (&mut self.drivers, self.focus)
+        (&mut self.race.drivers, self.focus)
     }
 
     fn brain_side(&self) -> Side {
