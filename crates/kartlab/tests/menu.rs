@@ -1300,6 +1300,35 @@ fn fullscreen_toggled_from_outside_is_remembered_and_the_scale_stays() {
     );
 }
 
+#[test]
+fn the_window_chosen_in_the_pause_of_a_game_stays_after_it() {
+    let folder = Folder::new("pause-window");
+    let mut menu = menu_with(&folder, |options| options.scale = Some(2));
+    let window = |menu: &Menu| (menu.ctx.window.scale, menu.ctx.window.fullscreen);
+    let game = |menu: &mut Menu, options: &[Key]| {
+        open(menu, "conduccion");
+        menu.press(Key::Enter);
+        load(menu);
+        menu.keys(&[Key::Escape, Key::Down, Key::Down, Key::Enter]);
+        menu.frames(1);
+        assert_eq!(menu.depth(), 3, "the options, over the pause");
+        menu.keys(options);
+        menu.keys(&[Key::Escape, Key::Escape]);
+        leaves(menu, &LEAVE);
+        menu.frames(1);
+    };
+    // Nothing touched: the size of the command line goes on.
+    game(&mut menu, &[Key::Right]);
+    assert_eq!(window(&menu), (Some(2), false));
+    // The second section: the size, automatic until now, and full screen.
+    game(&mut menu, &[Key::Right, Key::Down, Key::Right]);
+    assert_eq!(window(&menu), (Some(1), false));
+    game(&mut menu, &[Key::Right, Key::Down, Key::Down, Key::Right]);
+    assert_eq!(window(&menu), (Some(1), true));
+    let saved = Settings::load(&folder.0.join("settings.json"));
+    assert_eq!((saved.scale, saved.fullscreen), window(&menu));
+}
+
 // -- training ------------------------------------------------------------------------------------
 
 /// Open "Avanzado", which has every configuration. The first one is chosen.

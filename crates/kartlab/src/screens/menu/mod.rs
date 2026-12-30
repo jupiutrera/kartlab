@@ -376,6 +376,20 @@ impl MenuScreen {
 
     // -- the window -----------------------------------------------------------------------
 
+    /// What was on top may have saved other settings: the options of its pause, or those of a
+    /// race against the specialist. Those of the window that changed are for this session too.
+    fn reload_settings(&mut self) {
+        let hub = &mut self.hub;
+        let saved = Settings::load(&hub.paths.settings());
+        let before = std::mem::replace(&mut hub.settings, saved);
+        if hub.settings.scale != before.scale {
+            hub.scale = hub.settings.scale;
+        }
+        if hub.settings.fullscreen != before.fullscreen {
+            hub.fullscreen = hub.settings.fullscreen;
+        }
+    }
+
     /// F11 is handled outside: notice it, and remember it for the next session.
     fn notice_fullscreen(&mut self, ctx: &Context) {
         if ctx.window.fullscreen != self.hub.fullscreen {
@@ -504,9 +518,8 @@ impl Activity for MenuScreen {
             return ctx.close(); // the race is over
         }
         ctx.window.title = TITLE.to_owned();
+        self.reload_settings();
         self.apply_window(ctx);
-        // What was on top may have saved others: the options of a race against the specialist.
-        self.hub.settings = Settings::load(&self.hub.paths.settings());
         self.hub.invalidate();
         self.list.refresh(&mut self.hub);
         if let (Some(wish), Some(flow)) = (ctx.take_wish(), self.played.take()) {
